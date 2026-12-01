@@ -93,6 +93,8 @@ export const CONFIG_FILE = path.resolve(env("CONFIG") ?? path.join(roaming, APP_
  * @property {{enabled?: boolean, model?: string, claudeExe?: string, cwd?: string}} [scribe]
  * @property {{label?: string, exe?: string, userDataDir?: string, workspace?: string, titlePattern?: string}} [vscode]
  * @property {boolean} [keyboard]
+ * @property {{enabled?: boolean, idleMinutes?: number}} [cliSessions]
+ * @property {number} [cacheTtlMinutes]
  * @property {{org?: string}} [azureDevOps]
  * @property {{enabled?: boolean}} [github]
  * @property {string} [locale]
@@ -114,7 +116,7 @@ function readConfigFile() {
 const file = readConfigFile();
 /**
  * A sub-object of the config file, or an empty one.
- * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github"} K
+ * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions"} K
  * @param {K} k
  * @returns {NonNullable<ConfigFile[K]>}
  */
@@ -229,6 +231,16 @@ export const SCRIBE = {
   cwd: path.resolve(pick(resolvePath(env("SCRIBE_CWD")), resolvePath(scribe.cwd), path.join(DATA_DIR, "scribe-cwd"))),
 };
 
+// ---------- panel-owned sessions (claude -p driven by the panel instead of a VS Code tab) ----------
+const cliSessions = sub("cliSessions");
+export const CLI_SESSIONS = {
+  on: pick(envBool(env("CLI_SESSIONS")), cliSessions.enabled, true),
+  // An idle process (no turn running, nothing pending) is closed after this; the next message resumes it.
+  idleMin: Number(pick(envNum(env("CLI_IDLE_MIN")), cliSessions.idleMinutes, 15)),
+  // The stream-json protocol is not a documented public API: the panel warns when the CLI differs from this.
+  tested: "2.1.287",
+};
+
 // ---------- VS Code ----------
 const vs = sub("vscode");
 export const VSCODE = {
@@ -283,6 +295,8 @@ export const LOCALE = pickLocale(pick(env("LOCALE"), file.locale));
 // ---------- timings ----------
 export const STALE_HOURS = Number(pick(envNum(env("STALE_HOURS")), file.staleHours, 3));
 export const CONFLICT_HOURS = Number(pick(envNum(env("CONFLICT_HOURS")), file.conflictHours, 24));
+// Prompt cache lifetime used by Claude Code (1 h writes, measured in the transcripts). Drives the "cache expires in" badge.
+export const CACHE_TTL_MIN = Number(pick(envNum(env("CACHE_TTL_MIN")), file.cacheTtlMinutes, 60));
 export const PERMISSION_WAIT_S = Number(pick(envNum(env("PERMISSION_WAIT_S")), file.permissionWaitSeconds, 120));
 
 /** What the front end needs (embedded in the HTML, no secrets). */
@@ -302,6 +316,8 @@ export function publicConfig() {
     ado: !!ADO_ORG,
     tags: TAGS,
     locale: LOCALE,
+    sesiones_cli: CLI_SESSIONS.on,
+    roots: WORKSPACE_ROOTS,
   };
 }
 
@@ -325,5 +341,6 @@ export function describeConfig() {
     github: GITHUB_ON,
     vscode: VSCODE.exe,
     locale: LOCALE,
+    cli_sessions: CLI_SESSIONS.on ? { idle_minutes: CLI_SESSIONS.idleMin, tested_cli: CLI_SESSIONS.tested } : false,
   };
 }
