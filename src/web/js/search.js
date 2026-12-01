@@ -4,14 +4,17 @@ import { icon } from "./icons.js";
 import { projectColor } from "./store.js";
 import { esc, fmtTime } from "./ui.js";
 
+/** @type {{ q: string, days: number }} */
 let last = { q: "", days: 14 };
 /** @type {((id: string | undefined) => boolean) | null} */
 let onPick = null; // (session_id) => boolean: true si la sesion esta en el panel y se mostro ahi
 
+/** @param {(id: string | undefined) => boolean} pick */
 export function initSearch(pick) {
   onPick = pick;
 }
 
+/** @param {string} q */
 export async function openSearch(q) {
   let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("dlg-buscar"));
   if (!dlg) {
@@ -52,11 +55,15 @@ export async function openSearch(q) {
   if (q.trim().length >= 2) run(q, last.days);
 }
 
+/** @type {Record<string, string>} */
+const ACCENTS = { a: "[aáàä]", e: "[eéèë]", i: "[iíìï]", o: "[oóòö]", u: "[uúùü]" };
+
+/** @param {string} text @param {string[]} terms */
 function highlight(text, terms) {
   let h = esc(text);
   for (const t of terms) {
     const re = new RegExp(
-      `(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[aeiou]/g, (c) => ({ a: "[aáàä]", e: "[eéèë]", i: "[iíìï]", o: "[oóòö]", u: "[uúùü]" })[c])})`,
+      `(${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[aeiou]/g, (c) => ACCENTS[c] ?? c)})`,
       "gi",
     );
     h = h.replace(re, "<mark>$1</mark>");
@@ -64,6 +71,7 @@ function highlight(text, terms) {
   return h;
 }
 
+/** @param {string} q @param {number} days */
 async function run(q, days) {
   last = { q, days };
   const box = document.querySelector("#dlg-buscar [data-sres]");
@@ -73,6 +81,7 @@ async function run(q, days) {
     return;
   }
   box.innerHTML = `<div style="padding:24px"><div class="skeleton"></div><div class="skeleton" style="width:70%"></div><div class="muted">Revisando las conversaciones de los últimos ${days} días…</div></div>`;
+  /** @type {SearchPayload} */
   let r;
   try {
     r = await (await fetch(`/api/buscar?q=${encodeURIComponent(q)}&dias=${days}`, { cache: "no-store" })).json();
@@ -99,3 +108,4 @@ async function run(q, days) {
 }
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").SearchPayload} SearchPayload */

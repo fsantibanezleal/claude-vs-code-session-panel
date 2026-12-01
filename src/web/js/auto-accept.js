@@ -10,6 +10,7 @@ import { $, esc, toast } from "./ui.js";
 
 const TOKEN =
   /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
+/** @type {Record<string, string>} */
 const STATUS = {
   approved: "aprobado solo",
   failed: "no se pudo aprobar",
@@ -17,6 +18,7 @@ const STATUS = {
   resolved: "respondido aparte",
   retrying: "reintentando",
 };
+/** @type {Record<string, string>} */
 const REASON = {
   window_unknown: "ninguna ventana abierta contiene su carpeta",
   no_dialog: "no vi el diálogo",
@@ -27,18 +29,18 @@ const REASON = {
   not_verified: "el diálogo no se cerró",
 };
 
-/** @typedef {import("./errors.js").Json} Json */
-/** @type {{ available: boolean, all: boolean, sessions: string[], events: Json[], open: string[] }} */
-let state = { available: false, all: false, sessions: [], events: [], open: [] };
+/** @type {AutoAcceptStatus} */
+let state = { available: false, running: false, all: false, sessions: [], events: [], open: [] };
 /** @type {(id: string) => string} */
 let titleOf = (id) => id.slice(0, 8);
 let primed = false;
 const announced = new Set();
 
 /** Latest outcome per session (newest wins), for the session pill. */
+/** @type {Map<string, AutoAcceptEvent>} */
 export const lastBySession = new Map();
 
-/** Text of one outcome, for tooltips and notices. */
+/** Text of one outcome, for tooltips and notices. @param {AutoAcceptEvent | null | undefined} e */
 export function outcomeText(e) {
   if (!e) return "";
   const when = new Date(e.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -121,3 +123,5 @@ export function initAutoAccept({ title } = /** @type {{ title?: (id: string) => 
 }
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").AutoAcceptStatus} AutoAcceptStatus */
+/** @typedef {import("./api-types.js").AutoAcceptEvent} AutoAcceptEvent */

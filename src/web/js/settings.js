@@ -24,15 +24,20 @@ const TABS = [
 let tab = "apariencia";
 const NL = String.fromCharCode(10);
 
+/** @param {string} path @param {boolean} on */
 const sw = (path, on) =>
   `<label class="switch"><input type="checkbox" data-path="${path}" ${on ? "checked" : ""}><i></i></label>`;
+/** @param {string} title @param {string} hint @param {string} control */
 const field = (title, hint, control) =>
   `<div class="field"><div class="lbl"><b>${title}</b>${hint ? `<span>${hint}</span>` : ""}</div>${control}</div>`;
+/** @param {string} path @param {string} value @param {string[][]} opts */
 const select = (path, value, opts) =>
   `<select class="input" data-path="${path}">${opts.map(([v, l]) => `<option value="${v}" ${v === value ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+/** @param {string} path @param {number} value @param {number} min @param {number} max @param {number} [step] */
 const number = (path, value, min, max, step = 1) =>
   `<input class="input num" type="number" data-path="${path}" value="${value}" min="${min}" max="${max}" step="${step}">`;
 
+/** @param {string[]} knownRepos */
 function pane(knownRepos) {
   const s = settings;
   switch (tab) {
@@ -173,15 +178,17 @@ function pane(knownRepos) {
   }
 }
 
+/** @param {string} path dotted path into the settings, for example "notify.sound" @param {unknown} value */
 function setPath(path, value) {
   save((s) => {
     const parts = path.split(".");
-    let o = s;
-    for (const p of parts.slice(0, -1)) o = o[p];
-    o[parts.at(-1)] = value;
+    let o = /** @type {Record<string, unknown>} */ (/** @type {unknown} */ (s));
+    for (const p of parts.slice(0, -1)) o = /** @type {Record<string, unknown>} */ (o[p]);
+    o[parts.at(-1) ?? ""] = value;
   });
 }
 
+/** @param {() => string[]} knownRepos @param {() => void} onTestNotify */
 export function openSettings(knownRepos, onTestNotify) {
   const el = /** @type {HTMLElement} */ (document.getElementById("settings")); // static in index.html
   const stabs = /** @type {HTMLElement} */ (el.querySelector(".stabs")); // static in index.html
@@ -269,13 +276,15 @@ export function openSettings(knownRepos, onTestNotify) {
     }
     if (x.dataset.vname) {
       save((s) => {
-        s.views.find((v) => v.id === x.dataset.vname).name = x.value || "Vista";
+        const v = s.views.find((w) => w.id === x.dataset.vname);
+        if (v) v.name = x.value || "Vista";
       });
       return;
     }
     if (x.dataset.vicon) {
       save((s) => {
-        s.views.find((v) => v.id === x.dataset.vicon).icon = x.value.slice(0, 2) || "★";
+        const v = s.views.find((w) => w.id === x.dataset.vicon);
+        if (v) v.icon = x.value.slice(0, 2) || "★";
       });
       return;
     }

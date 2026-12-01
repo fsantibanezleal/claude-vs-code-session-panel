@@ -8,13 +8,18 @@ import { esc, toast } from "./ui.js";
 const TOKEN =
   /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
 const MAX = 25 * 1024 * 1024;
-const pend = new Map(); // session_id -> [{ id, file, name, url }]
+/** @typedef {{ id: number, file: File, name: string, url: string | null }} Attachment */
+/** @type {Map<string, Attachment[]>} */
+const pend = new Map(); // session_id -> pending attachments
 let seq = 0;
 
+/** @param {number} n */
 const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1)} MB`);
+/** @param {string} sid */
 const listFor = (sid) => pend.get(sid) ?? [];
 
 /** Chips de los adjuntos pendientes de una sesión (lo pinta el composer). */
+/** @param {string} sid */
 export function attsHtml(sid) {
   const l = listFor(sid);
   if (!l.length) return "";
@@ -29,8 +34,10 @@ export function attsHtml(sid) {
     .join("");
 }
 
+/** @param {string} sid */
 export const hasAtts = (sid) => listFor(sid).length > 0;
 
+/** @param {string} sid */
 function repaint(sid) {
   document.querySelectorAll(`[data-atts="${sid}"]`).forEach((el) => {
     el.innerHTML = attsHtml(sid);
@@ -38,6 +45,7 @@ function repaint(sid) {
   });
 }
 
+/** @param {string | undefined} sid @param {File[]} files */
 function addFiles(sid, files) {
   if (!sid) return;
   const l = listFor(sid);
@@ -56,7 +64,9 @@ function addFiles(sid, files) {
   repaint(sid);
 }
 
+/** @param {string | undefined} sid @param {number} id */
 function dropAtt(sid, id) {
+  if (!sid) return;
   const l = listFor(sid);
   const a = l.find((x) => x.id === id);
   if (a?.url) URL.revokeObjectURL(a.url);
@@ -68,10 +78,13 @@ function dropAtt(sid, id) {
 }
 
 /** Sube los adjuntos pendientes. Devuelve las rutas locales; si alguno falla, no envía nada y los conserva. */
+/** @param {string} sid @returns {Promise<string[]>} */
 export async function uploadAtts(sid) {
   const l = listFor(sid);
+  /** @type {string[]} */
   const paths = [];
   for (const a of l) {
+    /** @type {AttachmentResult} */
     let res;
     try {
       res = await (
@@ -90,6 +103,7 @@ export async function uploadAtts(sid) {
   return paths;
 }
 
+/** @param {string} sid */
 export function clearAtts(sid) {
   for (const a of listFor(sid)) if (a.url) URL.revokeObjectURL(a.url);
   pend.delete(sid);
@@ -97,15 +111,18 @@ export function clearAtts(sid) {
 }
 
 /** Texto final: lo escrito + la lista de rutas para que Claude las abra. */
+/** @param {string} text @param {string[]} paths */
 export function withAtts(text, paths) {
   if (!paths.length) return text;
   const head = paths.length === 1 ? "Adjunto (ábrelo con Read):" : "Adjuntos (ábrelos con Read):";
   return `${text ? `${text}\n\n` : ""}${head}\n${paths.map((p) => `- ${p}`).join("\n")}`;
 }
 
+/** @param {Element | Tgt | null | undefined} el @returns {string | undefined} */
 const sidOf = (el) =>
-  el?.closest("[data-replyform]")?.dataset.sid ??
-  el?.closest(".composer")?.querySelector("[data-replyform]")?.dataset.sid;
+  /** @type {HTMLElement | null | undefined} */ (el?.closest("[data-replyform]"))?.dataset.sid ??
+  /** @type {HTMLElement | null | undefined} */ (el?.closest(".composer")?.querySelector("[data-replyform]"))?.dataset
+    .sid;
 
 document.addEventListener("click", (e) => {
   const b = /** @type {Tgt} */ (e.target).closest("[data-attach]");
@@ -121,7 +138,7 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", (e) => {
   if (!(/** @type {Tgt} */ (e.target).matches?.("[data-attinput]"))) return;
   const files = /** @type {HTMLInputElement} */ (e.target).files;
-  addFiles(sidOf(e.target), files ? [...files] : []);
+  addFiles(sidOf(/** @type {Tgt} */ (e.target)), files ? [...files] : []);
   /** @type {HTMLInputElement} */ (e.target).value = "";
 });
 document.addEventListener("paste", (e) => {
@@ -129,7 +146,7 @@ document.addEventListener("paste", (e) => {
   const files = [...(e.clipboardData?.files ?? [])];
   if (!files.length) return;
   e.preventDefault();
-  addFiles(sidOf(e.target), files);
+  addFiles(sidOf(/** @type {Tgt} */ (e.target)), files);
 });
 document.addEventListener("dragover", (e) => {
   const c = /** @type {Tgt} */ (e.target).closest?.(".composer");
@@ -150,3 +167,4 @@ document.addEventListener("drop", (e) => {
 });
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").AttachmentResult} AttachmentResult */

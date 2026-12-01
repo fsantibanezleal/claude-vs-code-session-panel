@@ -1,4 +1,5 @@
 // Iconos SVG de trazo (24x24, estilo Lucide). Heredan el color del texto: currentColor.
+/** @type {Record<string, string>} */
 const P = {
   inbox:
     '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
@@ -69,13 +70,14 @@ const P = {
   zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
 };
 
-/** icon("pin") -> <svg>. `cls` agrega clases (p. ej. "spin"). */
+/** icon("pin") -> <svg>. `cls` agrega clases (p. ej. "spin"). @param {string} name @param {{ size?: number, cls?: string, title?: string }} [opts] */
 export function icon(name, { size = 16, cls = "", title = "" } = {}) {
   const body = P[name] ?? P.dot;
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="${title ? "false" : "true"}"${title ? ` role="img"><title>${title}</title>` : ">"}${body}</svg>`;
 }
 
 /** Icono que representa cada estado y vista. */
+/** @type {Record<string, string>} */
 export const STATE_ICON = {
   necesita_input: "hand",
   esperando: "message",
@@ -84,4 +86,5 @@ export const STATE_ICON = {
   vacia: "minus",
   cerrada: "x",
 };
+/** @type {Record<string, string>} */
 export const VIEW_ICON = { todo: "layers", pendientes: "flag", sinver: "eye", trabajando: "activity", hoy: "sun" };

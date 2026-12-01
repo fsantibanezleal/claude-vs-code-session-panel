@@ -22,8 +22,10 @@ function persist() {
   }, 300);
 }
 
+/** @param {string | null | undefined} sid */
 export const getDraft = (sid) => (sid && mem.get(sid)?.text) || "";
 
+/** @param {string | null | undefined} sid @param {string | null | undefined} text */
 export function setDraft(sid, text) {
   if (!sid) return;
   if (text?.trim()) mem.set(sid, { text, at: Date.now() });
@@ -31,6 +33,7 @@ export function setDraft(sid, text) {
   persist();
 }
 
+/** @param {string | null | undefined} sid */
 export const clearDraft = (sid) => setDraft(sid, "");
 
 // Guarda mientras escribes en cualquier caja de respuesta (bandeja o cajón).

@@ -4,8 +4,9 @@ import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
 import { renderMarkdown as renderMd } from "./markdown.js";
 import { token } from "./token.js";
-import { ago, esc, toast } from "./ui.js";
+import { $, ago, esc, toast } from "./ui.js";
 
+/** @type {Record<string, string>} */
 export const TYPE_ICON = {
   markdown: "note",
   html: "grid",
@@ -15,6 +16,7 @@ export const TYPE_ICON = {
   datos: "table",
   texto: "note",
 };
+/** @type {Record<string, string>} */
 export const TYPE_LABEL = {
   markdown: "Markdown",
   html: "HTML",
@@ -26,7 +28,9 @@ export const TYPE_LABEL = {
 };
 
 /** URL del servidor para un archivo: /ver/C:/ruta/archivo.ext (cada segmento codificado). */
+/** @param {string} p */
 export const viewUrl = (p) => `/ver/${p.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/")}`;
+/** @param {number | null | undefined} n */
 export const fmtSize = (n) =>
   n == null
     ? "—"
@@ -37,15 +41,16 @@ export const fmtSize = (n) =>
         : `${(n / 1048576).toFixed(1)} MB`;
 
 // ---------- Markdown completo (tablas, citas, imagenes relativas): static/markdown.js ----------
+/** @param {string} src @param {string} baseDir */
 export function renderMarkdown(src, baseDir) {
   return renderMd(src, { resolve: (u) => (u.startsWith("/") ? u : viewUrl(`${baseDir}/${u}`)) });
 }
 
 // ---------- Modal ----------
-/** @typedef {import("./errors.js").Json} Json */
-/** @type {{ list: Json[], idx: number }} */
+/** @type {{ list: Asset[], idx: number }} */
 let state = { list: [], idx: 0 };
 
+/** @param {Asset} asset @param {Asset[]} [list] */
 export function openViewer(asset, list = [asset]) {
   state = { list: list.filter((a) => a.servable || a.type === "office"), idx: 0 };
   state.idx = Math.max(
@@ -76,12 +81,14 @@ export function openViewer(asset, list = [asset]) {
   if (!dlg.open) dlg.showModal();
 }
 
+/** @param {number} d */
 function step(d) {
   if (state.list.length < 2) return;
   state.idx = (state.idx + d + state.list.length) % state.list.length;
   paint();
 }
 
+/** @param {MouseEvent} e */
 async function onClick(e) {
   const b = /** @type {Tgt} */ (e.target).closest("[data-v]");
   if (!b) return;
@@ -125,9 +132,10 @@ function paint() {
       ${many ? `<nav class="vside">${state.list.map((x, i) => `<button class="vitem ${i === state.idx ? "on" : ""}" data-v="pick" data-i="${i}" title="${esc(x.path)}">${icon(TYPE_ICON[x.type] ?? "file", { size: 14 })}<span>${esc(x.name)}</span></button>`).join("")}</nav>` : ""}
       <div class="vcontent" id="vcontent"><div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:70%"></div></div></div>
     </div>`;
-  previewInto(a, dlg.querySelector("#vcontent"));
+  previewInto(a, $("#vcontent", dlg));
 }
 
+/** @param {Asset} a @param {HTMLElement} el */
 export async function previewInto(a, el) {
   if (!a.exists) {
     el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}El archivo ya no existe en esa ruta.</div>`;
@@ -170,6 +178,7 @@ export async function previewInto(a, el) {
 }
 
 /** Lista compacta de archivos para el detalle de una sesion. */
+/** @param {Asset[]} assets */
 export function assetList(assets) {
   return `<ul class="assets">${assets
     .map(
@@ -187,8 +196,10 @@ export function assetList(assets) {
 }
 
 /** Explorador de Windows en la carpeta del archivo, con el archivo seleccionado (no lo ejecuta). */
+/** @param {string} p */
 export async function abrirCarpeta(p) {
   try {
+    /** @type {ActionResult} */
     const j = await (
       await fetch("/api/revelar", {
         method: "POST",
@@ -206,3 +217,5 @@ export async function abrirCarpeta(p) {
 }
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").Asset} Asset */
+/** @typedef {import("./api-types.js").ActionResult} ActionResult */

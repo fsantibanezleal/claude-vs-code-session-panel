@@ -5,20 +5,26 @@ import { icon } from "./icons.js";
 import { projectColor } from "./store.js";
 import { esc, toast } from "./ui.js";
 
+/** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").DayActivity} DayActivity */
+
 let tab = "linea";
-/** @typedef {import("./errors.js").Json} Json */
 /** @type {string | null} */
 let day = null; // YYYY-MM-DD; null = hoy
-/** @type {Json | null} */
+/** @type {DayActivity | null} */
 let data = null;
 let mdText = "";
 
+/** @param {number} msv */
 const hm = (msv) => {
   const m = Math.round(msv / 60000);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
 };
+/** @param {number} n */
 const usd = (n) => `US$ ${n.toFixed(2)}`;
+/** @param {number} n */
 const fmtTok = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)} k` : String(n));
+/** @param {Date} d */
 const localDay = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -50,14 +56,16 @@ async function load() {
   if (dlg.open) paint(false);
 }
 
+/** @param {MouseEvent} e */
 async function onClick(e) {
-  const t = e.target.closest("[data-dtab]");
+  const target = /** @type {Tgt} */ (e.target);
+  const t = target.closest("[data-dtab]");
   if (t) {
-    tab = t.dataset.dtab;
+    tab = t.dataset.dtab ?? tab;
     paint(false);
     return;
   }
-  const nav = e.target.closest("[data-dnav]");
+  const nav = target.closest("[data-dnav]");
   if (nav) {
     const base = day ? new Date(`${day}T12:00:00`) : new Date();
     base.setDate(base.getDate() + Number(nav.dataset.dnav));
@@ -66,16 +74,17 @@ async function onClick(e) {
     await load();
     return;
   }
-  if (e.target.closest("[data-dclose]")) {
+  if (target.closest("[data-dclose]")) {
     /** @type {HTMLDialogElement} */ (document.getElementById("dlg-dia")).close();
     return;
   }
-  if (e.target.closest("[data-dcopy]")) {
+  if (target.closest("[data-dcopy]")) {
     await navigator.clipboard?.writeText(mdText);
     toast("Resumen copiado", "copy");
   }
 }
 
+/** @param {boolean} loading */
 function paint(loading) {
   const dlg = /** @type {HTMLDialogElement} */ (document.getElementById("dlg-dia"));
   const isToday = !day;
@@ -102,7 +111,7 @@ function paint(loading) {
     <div class="dbody">${loading || !data ? `<div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div></div>` : body(data)}</div>`;
 }
 
-/** @param {Json} data */
+/** @param {DayActivity} data */
 function body(data) {
   if (!data.sessions.length)
     return `<div class="empty">${icon("clock", { size: 32 })}Sin actividad registrada este día.</div>`;
@@ -112,7 +121,7 @@ function body(data) {
   return timeline(data);
 }
 
-/** @param {Json} data */
+/** @param {DayActivity} data */
 function timeline(data) {
   const start = Date.parse(data.day_start);
   const end = Math.min(start + 864e5, Date.parse(data.now));
@@ -120,7 +129,9 @@ function timeline(data) {
   const first = Math.min(...data.sessions.flatMap((s) => s.segments.map((x) => Date.parse(x.a))), end - 3600e3);
   const from = Math.max(start, Math.floor(first / 3600e3) * 3600e3);
   const to = Math.max(from + 3600e3, Math.ceil(end / 3600e3) * 3600e3);
+  /** @param {number} t */
   const pct = (t) => ((t - from) / (to - from)) * 100;
+  /** @type {number[]} */
   const hours = [];
   for (let h = from; h <= to; h += 3600e3) hours.push(h);
   const step = hours.length > 14 ? 2 : 1;
@@ -150,7 +161,7 @@ function timeline(data) {
   </div>`;
 }
 
-/** @param {Json} data */
+/** @param {DayActivity} data */
 function costView(data) {
   const rows = [...data.sessions].sort((a, b) => b.cost_usd - a.cost_usd);
   const max = Math.max(...rows.map((r) => r.cost_usd), 0.01);

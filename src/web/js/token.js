@@ -21,7 +21,7 @@ async function renovar() {
   return false;
 }
 
-/** Copia de init con el token vigente, si la peticion lo llevaba. null si no lo lleva. */
+/** Copia de init con el token vigente, si la peticion lo llevaba. null si no lo lleva. @param {RequestInit | undefined} init @returns {RequestInit | null} */
 function conToken(init) {
   const h = init?.headers;
   if (!h) return null;
@@ -42,7 +42,7 @@ window.fetch = async (input, init) => {
   if (!first) return origFetch(input, init);
   const res = await origFetch(input, first);
   if (res.status !== 403 || !(await renovar())) return res;
-  return origFetch(input, conToken(init));
+  return origFetch(input, conToken(init) ?? undefined);
 };
 
 export const token = () => actual;

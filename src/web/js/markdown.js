@@ -5,11 +5,17 @@
 // separadores, enlaces e imagenes. Los enlaces relativos se resuelven con opts.resolve(url) -> href | null
 // (null: se muestra el texto, sin enlace).
 
-const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
-  );
+/**
+ * @typedef {object} MarkdownOptions
+ * @property {(url: string) => string | null | undefined} [resolve] href of a relative link or image, or null
+ * @property {(url: string) => string | null | undefined} [mention] the file a link or a path points to, when it is a mentioned file
+ * @property {number} [headingOffset] levels added to the headings (the chat uses 2: # becomes h3), capped at h6
+ */
+
+/** @type {Record<string, string>} */
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** @param {unknown} s */
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 const ABSOLUTE = /^(https?:|vscode:|mailto:|#)/i;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```+|:::)\s*([\w-]*)/;
@@ -21,9 +27,17 @@ const RUTA = String.raw`(?:[A-Za-z]:[\\/])?(?:[\w.\-]+[\\/])*[\w.\-]+\.(?:md|htm
 const ARCHIVO_EN_TEXTO = new RegExp(String.raw`(^|[\s(>«"])(` + RUTA + String.raw`)(?![\w\-\\/]|\.\w)`, "gi");
 const ARCHIVO_SOLO = new RegExp(`^${RUTA}$`, "i");
 
-/** Texto en linea a HTML: codigo y enlaces se apartan antes de escapar y aplicar enfasis. */
+/**
+ * Texto en linea a HTML: codigo y enlaces se apartan antes de escapar y aplicar enfasis.
+ * @param {unknown} text
+ * @param {MarkdownOptions} opts
+ * @param {boolean} [links]
+ * @returns {string}
+ */
 function inline(text, opts, links = true) {
+  /** @type {string[]} */
   const slots = [];
+  /** @param {string} html */
   const keep = (html) => `\u0000${slots.push(html) - 1}\u0000`;
   let t = String(text ?? "");
   t = t.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, c) => {
@@ -70,7 +84,7 @@ function inline(text, opts, links = true) {
     // Nombres de archivo sueltos en el texto (sin sintaxis de enlace) que son documentos de la sesión.
     if (opts.mention) {
       t = t.replace(ARCHIVO_EN_TEXTO, (full, pre, fn) => {
-        const m = opts.mention(fn);
+        const m = opts.mention?.(fn);
         return m
           ? pre +
               keep(
@@ -91,9 +105,10 @@ function inline(text, opts, links = true) {
   return t.replace(/\u0000(\d+)\u0000/g, (m, i) => slots[Number(i)] ?? m);
 }
 
-/** Celdas de una fila de tabla: respeta \| y los | dentro de `codigo`. */
+/** Celdas de una fila de tabla: respeta \| y los | dentro de `codigo`. @param {string} line @returns {string[]} */
 function cells(line) {
   const s = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  /** @type {string[]} */
   const out = [];
   let cur = "",
     tick = 0;
@@ -123,12 +138,15 @@ function cells(line) {
   return out;
 }
 
+/** @param {string[]} head @param {string} sep @param {string[][]} rows @param {MarkdownOptions} opts */
 function table(head, sep, rows, opts) {
   const align = cells(sep).map((c) =>
     c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "",
   );
+  /** @param {string} tag @param {string} c @param {number} j */
   const cell = (tag, c, j) => `<${tag}${align[j] ? ` style="text-align:${align[j]}"` : ""}>${inline(c, opts)}</${tag}>`;
   const width = head.length;
+  /** @param {string[]} r @returns {string[]} */
   const fit = (r) => (r.length >= width ? r.slice(0, width) : r.concat(Array(width - r.length).fill("")));
   return (
     `<div class="tbl"><table><thead><tr>${head.map((c, j) => cell("th", c, j)).join("")}</tr></thead>` +
@@ -143,22 +161,29 @@ function table(head, sep, rows, opts) {
   );
 }
 
-/** Lista (con anidamiento por sangria) a partir de sus items { indent, ordered, start, text }. */
+/** @typedef {{ indent: number, ordered: boolean, start: number, text: string }} ListItem */
+
+/**
+ * Lista (con anidamiento por sangria) a partir de sus items { indent, ordered, start, text }.
+ * @param {ListItem[]} items
+ * @param {MarkdownOptions} opts
+ */
 function list(items, opts) {
   let html = "";
+  /** @type {{ indent: number, tag: string }[]} */
   const stack = [];
-  const top = () => stack[stack.length - 1];
-  const open = (it) => {
+  const top = () => /** @type {{ indent: number, tag: string }} */ (stack[stack.length - 1]);
+  const open = (/** @type {ListItem} */ it) => {
     const tag = it.ordered ? "ol" : "ul";
     html += it.ordered && it.start !== 1 ? `<ol start="${it.start}">` : `<${tag}>`;
     stack.push({ indent: it.indent, tag });
   };
   for (const it of items) {
     const tag = it.ordered ? "ol" : "ul";
-    while (stack.length && it.indent < top().indent) html += `</li></${stack.pop().tag}>`;
+    while (stack.length && it.indent < top().indent) html += `</li></${stack.pop()?.tag}>`;
     if (stack.length && it.indent === top().indent) {
       if (top().tag !== tag) {
-        html += `</li></${stack.pop().tag}>`;
+        html += `</li></${stack.pop()?.tag}>`;
         open(it);
       } else html += "</li>";
     } else open(it);
@@ -167,19 +192,23 @@ function list(items, opts) {
       ? `<li class="task"><input type="checkbox" disabled${task[1] !== " " ? " checked" : ""}> ${inline(task[2], opts)}`
       : `<li>${inline(it.text, opts)}`;
   }
-  while (stack.length) html += `</li></${stack.pop().tag}>`;
+  while (stack.length) html += `</li></${stack.pop()?.tag}>`;
   return html;
 }
 
 /**
  * Markdown a HTML. opts.resolve(url): href para enlaces relativos (o null); opts.headingOffset: suma niveles a los
  * titulos (el chat usa 2: # -> h3), con tope en h6.
+ * @param {unknown} src
+ * @param {MarkdownOptions} [opts]
+ * @returns {string}
  */
 export function renderMarkdown(src, opts = {}) {
   const lines = String(src ?? "")
     .replace(/\r/g, "")
     .split("\n");
   const off = opts.headingOffset ?? 0;
+  /** @type {string[]} */
   const out = [];
   let i = 0;
   while (i < lines.length) {
@@ -188,6 +217,7 @@ export function renderMarkdown(src, opts = {}) {
     if (fence) {
       const close = fence[1].startsWith("`") ? "```" : ":::";
       const lang = fence[2];
+      /** @type {string[]} */
       const body = [];
       i++;
       while (i < lines.length && !lines[i].trim().startsWith(close)) body.push(lines[i++]);
@@ -201,6 +231,7 @@ export function renderMarkdown(src, opts = {}) {
       const head = cells(l),
         sep = lines[i + 1];
       i += 2;
+      /** @type {string[][]} */
       const rows = [];
       while (i < lines.length && ROW.test(lines[i])) rows.push(cells(lines[i++]));
       out.push(table(head, sep, rows, opts));
@@ -219,12 +250,14 @@ export function renderMarkdown(src, opts = {}) {
       continue;
     }
     if (/^\s*>/.test(l)) {
+      /** @type {string[]} */
       const q = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
       out.push(`<blockquote>${renderMarkdown(q.join("\n"), opts)}</blockquote>`);
       continue;
     }
     if (LIST.test(l)) {
+      /** @type {ListItem[]} */
       const items = [];
       while (i < lines.length) {
         const m = lines[i].match(LIST);
@@ -249,6 +282,7 @@ export function renderMarkdown(src, opts = {}) {
       i++;
       continue;
     }
+    /** @type {string[]} */
     const para = [];
     while (
       i < lines.length &&

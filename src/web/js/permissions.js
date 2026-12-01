@@ -13,13 +13,17 @@ import { $, esc, toast } from "./ui.js";
 
 export const TOKEN =
   /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
+/** @type {Record<string, string>} */
 const KIND = { command: "Comando", edit: "Edición", plan: "Plan", choice: "Pregunta", tool: "Herramienta" };
 
+/** @type {PendingItem[]} */
 let pend = []; // pendientes actuales (del endpoint)
+/** @type {Map<string, SessionRow>} */
 let sessionsById = new Map();
 const openDet = new Set(); // sesiones con el detalle desplegado
 let collapsed = false; // barra plegada a mano
 
+/** @param {string} url @param {unknown} body @returns {Promise<ActionResult>} */
 async function post(url, body) {
   const res = await fetch(url, {
     method: "POST",
@@ -29,10 +33,13 @@ async function post(url, body) {
   return res.json().catch(() => ({ ok: false, reason: "red" }));
 }
 
+/** @param {SessionRow[]} [sessions] */
 export async function loadPerms(sessions) {
   if (sessions) sessionsById = new Map(sessions.map((s) => [s.session_id, s]));
   try {
-    pend = (await (await fetch("/api/pendientes", { cache: "no-store" })).json()).pendientes ?? [];
+    /** @type {PendingPayload} */
+    const payload = await (await fetch("/api/pendientes", { cache: "no-store" })).json();
+    pend = payload.pendientes ?? [];
   } catch {
     return;
   }
@@ -67,6 +74,7 @@ function paint() {
   </div>`;
 }
 
+/** @param {PendingItem} r */
 function detailHtml(r) {
   const d = r.detail ?? {};
   if (r.kind === "edit")
@@ -79,6 +87,7 @@ function detailHtml(r) {
   return "";
 }
 
+/** @param {PendingItem} r */
 function item(r) {
   const s = sessionsById.get(r.session_id);
   const body = detailHtml(r);
@@ -106,12 +115,14 @@ function item(r) {
 }
 
 // Approve/Reject one prompt: the server activates the session's tab itself (no link) and presses Yes/No.
+/** @param {PendingItem} r @param {string | undefined} decision */
 const answer = (r, decision) =>
   post(`/api/sesiones/${r.session_id}/responder`, {
     decision: decision === "allow" ? "yes" : "no",
     expect: r.id ?? undefined,
   });
 
+/** @param {string | undefined} sid @param {string | undefined} decision */
 async function decideOne(sid, decision) {
   const r = pend.find((x) => x.session_id === sid);
   if (!r) return;
@@ -130,6 +141,7 @@ async function decideOne(sid, decision) {
   setTimeout(() => loadPerms(), 1200);
 }
 
+/** @param {string | undefined} decision */
 async function decideBulk(decision) {
   const binary = pend.filter((r) => !r.manual);
   const target = decision === "allow" ? binary.filter((r) => !r.risky) : binary;
@@ -163,7 +175,7 @@ export function initPerms() {
       }
       const li = /** @type {Tgt} */ (e.target).closest("[data-pid]");
       if (/** @type {Tgt} */ (e.target).closest("[data-perm-toggle]") && li) {
-        const id = li.dataset.pid;
+        const id = li.dataset.pid ?? "";
         openDet.has(id) ? openDet.delete(id) : openDet.add(id);
         paint();
         return;
@@ -186,3 +198,7 @@ export function initPerms() {
 }
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").ActionResult} ActionResult */
+/** @typedef {import("./api-types.js").PendingItem} PendingItem */
+/** @typedef {import("./api-types.js").PendingPayload} PendingPayload */
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */

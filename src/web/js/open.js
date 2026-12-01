@@ -17,33 +17,34 @@ const TOKEN =
 const L = CFG.vscode_label;
 const SESSION_LINK = /^vscode:\/\/anthropic\.claude-code\/open\?(?:[^#]*&)?session=([0-9a-f-]{36})/i;
 
-/** Why an action on a VS Code chat did not happen, in words (shared by open, reply, approve). */
+/** Why an action on a VS Code chat did not happen, in words (shared by open, reply, approve). @param {string | null | undefined} reason */
 export function actionWhy(reason) {
-  return (
-    {
-      window_unknown: `ninguna ventana abierta de ${L} contiene la carpeta de esta sesión (abre su workspace)`,
-      owner_ambiguous: `dos ventanas de ${L} contienen su carpeta`,
-      ambiguous: "hay más de una pestaña con ese título",
-      focus_refused: `Windows no dejó traer su ventana de ${L} al frente`,
-      not_revealed: `${L} no mostró la sesión`,
-      tab_not_selected: "no pude activar su pestaña",
-      no_vscode: `${L} no está abierto`,
-      not_open: "la sesión ya no está abierta",
-      not_found: "sesión desconocida",
-      no_dialog: "no vi el diálogo en su pestaña",
-      no_button: "no encontré el botón",
-      not_applied: "hice clic pero la pregunta sigue abierta",
-      changed: "la sesión ya pasó a otro pedido: revísalo de nuevo",
-      title_mismatch: `${L} mostró otra pestaña`,
-      focus_lost: "otra ventana tomó el foco",
-      not_confirmed: `${L} no registró el mensaje tras 3 intentos`,
-      timeout: "la automatización tardó demasiado",
-      worker_unavailable: "no arrancó la automatización de Windows",
-      keyboard_disabled: "la automatización está apagada (keyboard: false)",
-    }[reason] ?? `no se pudo (${reason ?? "sin detalle"})`
-  );
+  /** @type {Record<string, string>} */
+  const why = {
+    window_unknown: `ninguna ventana abierta de ${L} contiene la carpeta de esta sesión (abre su workspace)`,
+    owner_ambiguous: `dos ventanas de ${L} contienen su carpeta`,
+    ambiguous: "hay más de una pestaña con ese título",
+    focus_refused: `Windows no dejó traer su ventana de ${L} al frente`,
+    not_revealed: `${L} no mostró la sesión`,
+    tab_not_selected: "no pude activar su pestaña",
+    no_vscode: `${L} no está abierto`,
+    not_open: "la sesión ya no está abierta",
+    not_found: "sesión desconocida",
+    no_dialog: "no vi el diálogo en su pestaña",
+    no_button: "no encontré el botón",
+    not_applied: "hice clic pero la pregunta sigue abierta",
+    changed: "la sesión ya pasó a otro pedido: revísalo de nuevo",
+    title_mismatch: `${L} mostró otra pestaña`,
+    focus_lost: "otra ventana tomó el foco",
+    not_confirmed: `${L} no registró el mensaje tras 3 intentos`,
+    timeout: "la automatización tardó demasiado",
+    worker_unavailable: "no arrancó la automatización de Windows",
+    keyboard_disabled: "la automatización está apagada (keyboard: false)",
+  };
+  return why[reason ?? ""] ?? `no se pudo (${reason ?? "sin detalle"})`;
 }
 
+/** @param {string} url @param {unknown} body @returns {Promise<ActionResult>} */
 async function post(url, body) {
   const r = await fetch(url, {
     method: "POST",
@@ -53,8 +54,10 @@ async function post(url, body) {
   return r.json().catch(() => ({ ok: false, reason: `http_${r.status}` }));
 }
 
+/** @param {string} id @param {string} url @param {string} okMsg */
 async function revealSession(id, url, okMsg) {
   toast(`Abriendo en ${L}…`, "external");
+  /** @type {ActionResult} */
   let j;
   try {
     j = await post(`/api/sesiones/${id}/abrir`, {
@@ -75,6 +78,7 @@ async function revealSession(id, url, okMsg) {
   toast(j.focused === false ? `${okMsg} (su ventana no pasó al frente)` : okMsg, "external");
 }
 
+/** @param {string} url @param {string} [okMsg] @param {{ send?: boolean }} [opts] */
 export async function openVs(url, okMsg = `Abierto en ${L}`, { send = false } = {}) {
   if (!String(url ?? "").startsWith("vscode://")) {
     location.href = url;
@@ -116,3 +120,4 @@ document.addEventListener(
 );
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {import("./api-types.js").ActionResult} ActionResult */

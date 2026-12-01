@@ -1,7 +1,9 @@
 // Ajustes del panel (localStorage). Todo lo personalizable vive aqui.
 const KEY = "monitor-sesiones:v2";
 
+/** @type {import("./api-types.js").SessionState[]} */
 export const STATES = ["necesita_input", "esperando", "trabajando", "en_pausa", "vacia", "cerrada"];
+/** @type {Record<import("./api-types.js").SessionState, string>} */
 export const STATE_LABEL = {
   necesita_input: "Te necesita",
   esperando: "Tu turno",
@@ -11,6 +13,7 @@ export const STATE_LABEL = {
   cerrada: "Cerrada",
 };
 
+/** @type {Record<string, string>} */
 export const FIELDS = {
   proyecto: "Proyecto (repos)",
   accion: "Qué está haciendo ahora",
@@ -26,6 +29,7 @@ export const FIELDS = {
 };
 
 // Vistas que vienen de fabrica; las del usuario se agregan a continuacion.
+/** @type {PanelView[]} */
 export const BUILTIN_VIEWS = [
   { id: "todo", name: "Todo", icon: "◎", filter: {} },
   { id: "pendientes", name: "Pendientes", icon: "⚑", filter: { pending: true } },
@@ -34,6 +38,42 @@ export const BUILTIN_VIEWS = [
   { id: "hoy", name: "Hoy", icon: "☀", filter: { today: true } },
 ];
 
+/**
+ * A filter of a view: the built-in views, the ones the person saves, and the ad hoc filters of the top bar.
+ * @typedef {object} ViewFilter
+ * @property {boolean} [pending]
+ * @property {boolean} [onlyUnseen]
+ * @property {boolean} [onlyPinned]
+ * @property {boolean} [today]
+ * @property {string[]} [states]
+ * @property {string[]} [repos]
+ * @property {string[]} [noteKinds]
+ * @property {string} [text]
+ */
+/** @typedef {{ id: string, name: string, icon: string, filter: ViewFilter }} PanelView */
+/**
+ * The panel settings kept in localStorage.
+ * @typedef {object} Settings
+ * @property {string} layout bandeja | tabla | tablero | archivos
+ * @property {string} assetType
+ * @property {string} theme
+ * @property {string} density
+ * @property {Record<string, boolean>} fields
+ * @property {string[]} quickReplies
+ * @property {PanelView[]} views
+ * @property {string} activeView
+ * @property {string[]} hiddenViews
+ * @property {Record<string, string>} projectColors
+ * @property {Record<string, string>} autoColors
+ * @property {{ groupBy: string, focus: boolean, order: Record<string, string[]> }} kanban
+ * @property {{ sort: string, dir: number }} table
+ * @property {Record<string, boolean>} collapsed
+ * @property {Record<string, boolean>} notify
+ * @property {Record<string, number>} thresholds
+ * @property {boolean} showArchived
+ */
+
+/** @type {Settings} */
 const DEFAULTS = {
   layout: "bandeja", // bandeja | tabla | tablero | archivos
   assetType: "todos", // filtro de la vista Archivos
@@ -74,16 +114,23 @@ const DEFAULTS = {
   showArchived: false,
 };
 
+/** Overlays the stored value on the defaults, key by key; arrays and scalars are replaced whole. @param {unknown} base @param {unknown} over @returns {unknown} */
 function merge(base, over) {
   if (Array.isArray(base) || typeof base !== "object" || base === null) return over ?? base;
-  const out = { ...base };
-  for (const k of Object.keys(over ?? {})) out[k] = merge(base[k], over[k]);
+  const b = /** @type {Record<string, unknown>} */ (base);
+  const o = /** @type {Record<string, unknown>} */ (over ?? {});
+  /** @type {Record<string, unknown>} */
+  const out = { ...b };
+  for (const k of Object.keys(o)) out[k] = merge(b[k], o[k]);
   return out;
 }
 
-export const settings = merge(DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}"));
+export const settings = /** @type {Settings} */ (merge(DEFAULTS, JSON.parse(localStorage.getItem(KEY) || "{}")));
+/** @type {Set<() => void>} */
 const listeners = new Set();
+/** @param {() => void} fn */
 export const onChange = (fn) => listeners.add(fn);
+/** @param {((s: Settings) => void) | undefined} [patchFn] */
 export function save(patchFn) {
   if (patchFn) patchFn(settings);
   localStorage.setItem(KEY, JSON.stringify(settings));
@@ -94,6 +141,7 @@ export const resetSettings = () => {
   location.reload();
 };
 export const exportSettings = () => JSON.stringify(settings, null, 2);
+/** @param {string} text */
 export function importSettings(text) {
   const obj = JSON.parse(text);
   localStorage.setItem(KEY, JSON.stringify(merge(DEFAULTS, obj)));
@@ -115,6 +163,7 @@ const PALETTE = [
   "#d9730d",
   "#5b6b85",
 ];
+/** @param {string | null | undefined} repo */
 export function projectColor(repo) {
   if (!repo) return "transparent";
   if (settings.projectColors[repo]) return settings.projectColors[repo];
