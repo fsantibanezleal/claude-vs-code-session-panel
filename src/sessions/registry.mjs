@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME } from "../config.mjs";
 import { errorField } from "../errors.mjs";
+import { procStartCheck } from "./proc-start.mjs";
 import { UUID_RE } from "./text.mjs";
 
 /** @param {number | undefined} pid */
@@ -51,10 +52,13 @@ export function readLiveRegistry() {
   }
   for (const f of files) {
     try {
-      const o = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+      const text = fs.readFileSync(path.join(dir, f), "utf8");
+      const o = JSON.parse(text);
+      // procStart is a FILETIME beyond 2^53: read it as a string from the raw text, never through JSON.parse.
+      const procStart = /"procStart":\s*(\d+)/.exec(text)?.[1];
       if (typeof o.sessionId !== "string" || !UUID_RE.test(o.sessionId)) continue;
       const sid = o.sessionId.toLowerCase();
-      const alive = pidAlive(o.pid);
+      const alive = pidAlive(o.pid) && procStartCheck.verdict(o.pid, procStart);
       const prev = out.get(sid);
       if (prev?.alive && !alive) continue;
       out.set(sid, {
