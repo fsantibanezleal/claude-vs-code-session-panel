@@ -321,4 +321,45 @@
  * @property {SearchResult[]} results
  */
 
+/**
+ * One VS Code window with its verdict: GET /api/vscode (src/automation/vscode-rescue.mjs diagnose, `ventanas`).
+ * @typedef {object} VsWindowState
+ * @property {string} titulo
+ * @property {number} pid
+ * @property {boolean} visible
+ * @property {boolean} minimizada
+ * @property {boolean} fuera_pantalla
+ * @property {boolean} cloaked on another virtual desktop
+ * @property {boolean} sana visible, on screen and not minimized
+ */
+
+/**
+ * GET /api/vscode: the VS Code state with its diagnosis, plus the sessions a restart would cut (page.mjs). A script
+ * that could not run answers { reason: "script_error" | "solo_windows", detail? }.
+ * @typedef {object} VsState
+ * @property {boolean} [ok]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ * @property {"sin_vscode" | "ok" | "minimizada" | "oculta" | "otro_escritorio" | "fantasma"} [diagnostico]
+ * @property {string} [texto]
+ * @property {number} [procesos] Code.exe processes
+ * @property {VsWindowState[]} [ventanas]
+ * @property {"mostrar" | "reiniciar" | null} [sugerencia] what to try first
+ * @property {{ vivas: number, trabajando: { id: string, title: string | null }[] }} [sesiones] open VS Code sessions, and those working now
+ */
+
+/**
+ * POST /api/vscode/mostrar and /api/vscode/reiniciar: the state after the action. `reason`: "ya_visible", "sin_ventanas",
+ * "otro_escritorio", "sigue_oculta", "sana" (restart refused), "no_cerro", "sin_ventana_tras_abrir", "sin_exe",
+ * "confirmar" (400), "keyboard_disabled", "solo_windows", "script_error".
+ * @typedef {object} VsActionReply
+ * @property {boolean} [ok]
+ * @property {string} [reason]
+ * @property {string} [detail]
+ * @property {string[]} [hechos] what "Traer al frente" did
+ * @property {number} [cerrados] processes closed by a restart
+ * @property {number} [quedan] processes left after a failed close
+ * @property {boolean} [abierto]
+ */
+
 export {};

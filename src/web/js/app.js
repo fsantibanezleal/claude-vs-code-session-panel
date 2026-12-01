@@ -30,6 +30,7 @@ import {
 } from "./ui.js";
 import { openViewer } from "./viewer.js";
 import { VIEWS } from "./views.js";
+import { initVscode } from "./vscode-rescue.js";
 
 /** @typedef {import("./api-types.js").SessionRow} SessionRow */
 /** @typedef {import("./api-types.js").SessionsPayload} SessionsPayload */
@@ -851,6 +852,7 @@ $("#scrim").addEventListener("click", () => {
 });
 $("#drawer [data-close]").addEventListener("click", closeDrawer);
 $("#btn-hoy").addEventListener("click", openDay);
+initVscode();
 $("#btn-help").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("#dlg-help")).showModal());
 $("#btn-bell").addEventListener("click", () => {
   save((s) => {

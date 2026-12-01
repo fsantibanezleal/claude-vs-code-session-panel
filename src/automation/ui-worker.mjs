@@ -185,8 +185,20 @@ async function send(op, args, timeoutMs) {
  * @returns {Promise<WorkerReply>}
  */
 export function request(op, args = {}, { timeoutMs = 25_000 } = {}) {
-  const run = () =>
-    send(op, args, timeoutMs).catch((e) => ({ ok: false, reason: "worker_error", detail: errorMessage(e) }));
+  return runExclusive(() =>
+    send(op, args, timeoutMs).catch((e) => ({ ok: false, reason: "worker_error", detail: errorMessage(e) })),
+  );
+}
+
+/**
+ * Runs any UI action in the same single queue as the worker requests: it starts after every earlier request or action
+ * ended, and the next one waits for it. For actions that fight over focus without going through the worker (the VS Code
+ * rescue runs its own script), so they never race an approval or a send. A rejection is returned to the caller only.
+ * @template T
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+export function runExclusive(run) {
   const p = queue.then(run, run);
   queue = p.catch(() => {});
   return p;

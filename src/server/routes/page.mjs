@@ -6,10 +6,15 @@
  *   GET /api/config       configuracion publica (perfil, rutas de flujos, interruptores)
  *   GET /health           ok
  *   GET /api/diagnostico  version, rutas efectivas e integraciones activas
+ *   GET  /api/vscode            estado de VS Code (procesos, ventanas, diagnostico) + sesiones que se cortarian
+ *   POST /api/vscode/mostrar    hace visibles, restaura y trae al frente sus ventanas (automation/vscode-rescue.mjs)
+ *   POST /api/vscode/reiniciar  { confirmar: true, force? }  cierra todos los Code.exe y lo abre de nuevo
+ *       (mostrar y reiniciar pasan por la cola unica de UI y se niegan con el teclado apagado)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { restartVscode, showVscode, vscodeState } from "../../automation/vscode-rescue.mjs";
 import { describeConfig, publicConfig, VERSION } from "../../config.mjs";
 import { collectSessions, resolveServable } from "../../sessions/index.mjs";
 import { hasConfiguredRoots, roots } from "../../sessions/workspace.mjs";
@@ -86,6 +91,27 @@ export function register(router, { token }) {
       workspace_roots_mode: hasConfiguredRoots() ? "configuradas" : "automaticas",
     }),
   );
+
+  // VS Code oculto o «fantasma» (docs/known-issues.md). Reiniciar corta los turnos en curso de las sesiones
+  // abiertas en VS Code: el panel muestra cuales y exige confirmar.
+  const vsSessions = () => {
+    const alive = collectSessions({ hours: 12 }).sessions.filter(
+      (s) => s.pid && s.entrypoint === "claude-vscode" && s.state !== "cerrada",
+    );
+    return {
+      vivas: alive.length,
+      trabajando: alive.filter((s) => s.state === "trabajando").map((s) => ({ id: s.session_id, title: s.title })),
+    };
+  };
+  router.get("/api/vscode", async (c) => c.json(200, { ...(await vscodeState()), sesiones: vsSessions() }));
+  router.post("/api/vscode/mostrar", async (c) => c.json(200, await showVscode()));
+  router.post("/api/vscode/reiniciar", async (c) => {
+    if (c.body.confirmar !== true) {
+      c.json(400, { ok: false, reason: "confirmar" });
+      return;
+    }
+    c.json(200, await restartVscode({ force: c.body.force === true }));
+  });
 
   // Only simple names inside web/js and web/css: no traversal is expressible.
   router.get(/^\/static\/(js|css)\/([a-z0-9_-]+\.(?:js|css|svg))$/i, (c) => {

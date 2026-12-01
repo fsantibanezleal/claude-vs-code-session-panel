@@ -135,7 +135,7 @@ const freePort = () =>
  * The fields of the JSON answers the probes read; every one is optional because a probe also checks error answers.
  * @typedef {{ escriba?: boolean, teclado?: boolean, claude_home?: string, data_dir?: string,
  *   sessions?: { session_id: string }[], turns?: unknown[], note?: string, available?: boolean, all?: boolean,
- *   ok?: boolean, reason?: string }} ResponseJson
+ *   ok?: boolean, reason?: string, choques?: unknown[], otras?: unknown[] }} ResponseJson
  * @typedef {{ status: number, ms: number, headers?: import("node:http").IncomingHttpHeaders, type?: string, text?: string,
  *   json?: ResponseJson | null, error?: string }} Res
  * @param {number} port @param {Req} [opts] @returns {Promise<Res>}
@@ -332,10 +332,18 @@ async function probe(port) {
     "/api/pendientes",
     "/api/permisos",
     "/api/choques",
+    "/api/vscode",
   ]) {
     const r = await request(port, { url });
     record(`GET ${url}`, r, isJson(r));
   }
+  const clashes = await request(port, { url: "/api/choques?ruta=repo/file.js&excluir=aaaaaaaa" });
+  record(
+    "GET /api/choques?ruta= also lists the other sessions that edited it",
+    clashes,
+    (isJson(clashes) && Array.isArray(clashes.json.choques) && Array.isArray(clashes.json.otras)) ||
+      clashes.text?.slice(0, 120),
+  );
   const hoy = await request(port, { url: "/api/hoy" });
   record("GET /api/hoy", hoy, hoy.status === 200 && hoy.type?.startsWith("text/markdown"));
 
@@ -389,6 +397,24 @@ async function probe(port) {
       },
     ],
   ];
+  // The VS Code rescue acts on windows like every UI action: refused while the keyboard is off, and a restart needs
+  // the explicit confirmation before anything else.
+  automationCases.push(
+    [
+      "show VS Code goes through the UI queue (off here)",
+      { method: "POST", url: "/api/vscode/mostrar", headers: auth, body: "{}" },
+    ],
+    [
+      "restart VS Code goes through the UI queue (off here)",
+      { method: "POST", url: "/api/vscode/reiniciar", headers: auth, body: JSON.stringify({ confirmar: true }) },
+    ],
+  );
+  const noConfirm = await request(port, { method: "POST", url: "/api/vscode/reiniciar", headers: auth, body: "{}" });
+  record(
+    "restart VS Code without the confirmation is a 400",
+    noConfirm,
+    (noConfirm.status === 400 && noConfirm.json?.reason === "confirmar") || noConfirm.text?.slice(0, 120),
+  );
   for (const [name, req] of automationCases) {
     const r = await request(port, req);
     record(
@@ -515,11 +541,28 @@ function runCli(env) {
   );
 }
 
+/** @param {NodeJS.ProcessEnv} env */
+function runCliHelp(env) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "sessions.mjs"), "--help"], {
+    cwd: ROOT,
+    env,
+    encoding: "utf8",
+    timeout: 30_000,
+    windowsHide: true,
+  });
+  record(
+    "node src/cli/sessions.mjs --help prints the usage (choques, vscode, terminar) and exits 0",
+    { status: r.status ?? "-", ms: "-" },
+    (r.status === 0 && /choques <ruta>/.test(r.stdout) && /terminar <id>/.test(r.stdout)) || `exit=${r.status}`,
+  );
+}
+
 // The page as a browser runs it: every module loads and initializes, every request it makes is answered, and the
 // fixture session and the top bar render. Edge or Chrome (or PANEL_BROWSER), headless, with a throwaway profile.
 const FACTS = `(() => ({
   session: document.body.innerText.includes("Smoke check") || document.body.innerText.includes("Smoke session"),
   topbar: !!document.querySelector("#btn-autoall")?.textContent.trim() && !!document.querySelector("#btn-perm")?.textContent.trim(),
+  vscodeButton: !!document.querySelector("#btn-vscode svg") && !!document.querySelector("#dlg-vscode #vs-mostrar"),
   title: document.title,
 }))()`;
 
@@ -548,7 +591,7 @@ async function frontEndProbe(port) {
   }
   const at = { status: "-", ms: Date.now() - t0 };
   const { problems: p } = out;
-  const f = /** @type {{ session?: boolean, topbar?: boolean } | null} */ (out.facts);
+  const f = /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean } | null} */ (out.facts);
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
   record("front end: no uncaught exception (every module loads)", at, p.exceptions.length === 0 || list(p.exceptions));
   record("front end: no console error", at, p.console.length === 0 || list(p.console));
@@ -562,6 +605,7 @@ async function frontEndProbe(port) {
     at,
     (!!f?.session && !!f?.topbar) || JSON.stringify(f),
   );
+  record("front end: the VS Code rescue button and its dialog are present", at, !!f?.vscodeButton || JSON.stringify(f));
 }
 
 // ---------- main ----------
@@ -594,6 +638,7 @@ try {
   } else {
     await probe(port);
     runCli(env);
+    runCliHelp(env);
     await frontEndProbe(port);
   }
   const failed = results.filter((r) => !r.ok);
