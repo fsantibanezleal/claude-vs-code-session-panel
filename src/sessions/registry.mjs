@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME } from "../config.mjs";
 import { errorField } from "../errors.mjs";
+import { UUID_RE } from "./text.mjs";
 
 /** @param {number | undefined} pid */
 function pidAlive(pid) {
@@ -51,11 +52,12 @@ export function readLiveRegistry() {
   for (const f of files) {
     try {
       const o = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
-      if (!o.sessionId) continue;
+      if (typeof o.sessionId !== "string" || !UUID_RE.test(o.sessionId)) continue;
+      const sid = o.sessionId.toLowerCase();
       const alive = pidAlive(o.pid);
-      const prev = out.get(o.sessionId);
+      const prev = out.get(sid);
       if (prev?.alive && !alive) continue;
-      out.set(o.sessionId, {
+      out.set(sid, {
         pid: o.pid,
         alive,
         cwd: o.cwd,

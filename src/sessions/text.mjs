@@ -5,6 +5,9 @@
  */
 import path from "node:path";
 
+/** A session id: the UUID Claude Code names its registry files, transcripts and sessions with. */
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * The input of a tool call in a transcript; each tool sends its own subset of these keys.
  * @typedef {object} ToolInput

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CLAUDE_HOME, DEPRIORITIZED_REPOS } from "../config.mjs";
-import { actionLabel, clip, humanPrompt, normPath, textOf } from "./text.mjs";
+import { actionLabel, clip, humanPrompt, normPath, textOf, UUID_RE } from "./text.mjs";
 import { reposIn, roots } from "./workspace.mjs";
 
 /** @typedef {import("./text.mjs").TranscriptRecord} TranscriptRecord */
@@ -352,9 +352,11 @@ export function recentTranscripts(hours) {
     }
     for (const f of files) {
       if (!f.endsWith(".jsonl")) continue;
+      const sessionId = f.slice(0, -6).toLowerCase();
+      if (!UUID_RE.test(sessionId)) continue;
       const p = path.join(base, d, f);
       try {
-        if (fs.statSync(p).mtimeMs >= limit) out.push({ sessionId: f.slice(0, -6), path: p });
+        if (fs.statSync(p).mtimeMs >= limit) out.push({ sessionId, path: p });
       } catch {}
     }
   }
