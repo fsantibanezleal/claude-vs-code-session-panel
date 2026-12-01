@@ -7,8 +7,21 @@ import { openVs } from "./open.js";
 import { TOKEN } from "./permissions.js";
 import { ago, esc, toast } from "./ui.js";
 
+/** @typedef {import("./project-types.js").Project} Project */
+/** @typedef {import("./project-types.js").Hilo} Hilo */
+/** @typedef {import("./project-types.js").HiloConTexto} HiloConTexto */
+/** @typedef {import("./project-types.js").ProjectsPayload} ProjectsPayload */
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */
+
 const L = CFG.vscode_label;
 
+/**
+ * POST a JSON body to a Projects route and read its reply (a network failure answers { ok: false, reason }).
+ * @template {keyof import("./project-types.js").PostReplies} U
+ * @param {U} url
+ * @param {Record<string, unknown>} body
+ * @returns {Promise<import("./project-types.js").PostReplies[U]>}
+ */
 export const api = (url, body) =>
   fetch(url, {
     method: "POST",
@@ -20,6 +33,7 @@ export const api = (url, body) =>
 
 // Abre un chat nuevo en VS Code con el prompt y lo envía (enviar-chat.ps1 verifica la ventana antes de pulsar
 // Enter). También lo deja en el portapapeles por si la extensión no lo recibe. Con Shift+clic solo copia.
+/** @param {string} text @param {string} label @param {boolean} [onlyCopy] */
 export async function copy(text, label, onlyCopy = false) {
   let copied = true;
   try {
@@ -37,22 +51,28 @@ export async function copy(text, label, onlyCopy = false) {
   });
 }
 
+/** @param {Project} p */
 const usTxt = (p) =>
   (p.historias ?? []).length
     ? ` Historias de usuario vinculadas: ${p.historias.map((h) => `AB#${h.id}`).join(", ")}.`
     : "";
 export const prompts = {
+  /** @param {Project} p */
   retomar: (p) => `Proyecto ${p.slug}. Lee la ficha (${p.ficha_path}) y dime en qué estamos y qué sigue.${usTxt(p)}`,
+  /** @param {Project} p @param {Hilo} h */
   hilo: (p, h) => `Proyecto ${p.slug}, sigo el hilo ${h.name}. Lee la ficha y hilos/${h.file}.`,
+  /** @param {Project} p @param {string} n @param {string} obj */
   nuevo: (p, n, obj) =>
     `Proyecto ${p.slug}, hilo ${n} (nuevo). Lee la ficha (${p.ficha_path}).${obj ? ` Objetivo: ${obj}` : ""}`,
+  /** @param {Project} p */
   consolidar: (p) =>
     `Eres la sesión principal del proyecto ${p.slug}. Consolida la ficha (${p.ficha_path}) a partir de sus hilos según la regla 4: máximo ${CFG.limits.ficha.toLocaleString(LOCALE)} caracteres, contradicciones a Inconsistencias, borra reservas vencidas y actualiza la tabla Hilos.`,
+  /** @param {Project} p @param {Hilo} h */
   condensar: (p, h) =>
     `Proyecto ${p.slug}: el hilo ${h.name} pasa del límite (${h.chars}/${CFG.limits.hilo.toLocaleString(LOCALE)} caracteres). Condénsalo sin perder datos literales; el detalle va en "Dónde buscar detalle exacto". (Edición pedida por el usuario: excepción a la regla del escribano.)`,
 };
 
-/** @returns {HTMLDialogElement} */
+/** @param {string} id @param {string} cls @param {string} html @returns {HTMLDialogElement} */
 function dialog(id, cls, html) {
   let d = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
   if (!d) {
@@ -65,8 +85,10 @@ function dialog(id, cls, html) {
   d.showModal();
   return d;
 }
+/** @param {string} ico @param {string} title */
 export const dhead = (ico, title) => `<div class="dh"><h2>${icon(ico)}${title}</h2><span class="spacer"></span>
   <button type="button" class="btn ghost icon" data-close title="Cerrar">${icon("x")}</button></div>`;
+/** @param {HTMLDialogElement} d */
 const wireClose = (d) =>
   d.querySelectorAll("[data-close]").forEach((b) => {
     b.addEventListener("click", () => d.close());
@@ -74,8 +96,12 @@ const wireClose = (d) =>
 
 export { dialog, wireClose };
 
-/** Editor del texto de un hilo. Guarda solo si nadie (el escribano) lo cambió desde que se abrió. */
+/**
+ * Editor del texto de un hilo. Guarda solo si nadie (el escribano) lo cambió desde que se abrió.
+ * @param {ProjectsPayload} data @param {Project} p @param {HiloConTexto} h @param {() => unknown} onDone
+ */
 export function editarHilo(data, p, h, onDone) {
+  /** @type {string | null | undefined} */
   let mtime = h.mtime;
   const d = dialog(
     "pjedit",
@@ -101,6 +127,7 @@ export function editarHilo(data, p, h, onDone) {
   ta.addEventListener("input", count);
   count();
   ta.focus();
+  /** @param {string | null | undefined} useMtime */
   const save = async (useMtime) => {
     const r = await api("/api/flujos/hilo/guardar", {
       project: p.slug,
@@ -125,6 +152,7 @@ export function editarHilo(data, p, h, onDone) {
   force.addEventListener("click", () => save(mtime));
 }
 
+/** @param {ProjectsPayload} data @param {Project} p @param {Hilo} h @param {(destino: string) => unknown} onDone */
 export function moverHilo(data, p, h, onDone) {
   const otros = data.projects.filter((x) => x.slug !== p.slug);
   const d = dialog(
@@ -158,6 +186,7 @@ export function moverHilo(data, p, h, onDone) {
   });
 }
 
+/** @param {Project} p @param {Hilo} h @param {() => unknown} onDone */
 export async function sacarHilo(p, h, onDone) {
   if (
     !window.confirm(
@@ -173,6 +202,7 @@ export async function sacarHilo(p, h, onDone) {
   if (r.ok) onDone();
 }
 
+/** @param {Project} p @param {(file: string) => unknown} onDone */
 export function nuevoHilo(p, onDone) {
   const d = dialog(
     "pjhilo",
@@ -227,6 +257,7 @@ export function nuevoHilo(p, onDone) {
 }
 
 // ---- Nuevo proyecto -------------------------------------------------------------------------------------
+/** @param {string} s */
 const slugify = (s) =>
   String(s ?? "")
     .normalize("NFD")
@@ -235,29 +266,37 @@ const slugify = (s) =>
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "")
     .slice(0, 40);
+/** @param {Extract<import("./project-types.js").CrearProyectoReply, { ok: true }>} r @param {string} obj */
 const promptNuevoProyecto = (r, obj) =>
   r.semillas.length
     ? `Proyecto ${r.slug} (nuevo, creado desde el panel): eres su sesión principal. Arma la ficha (${r.ficha_path}) y sus hilos desde las sesiones ${r.semillas.join(", ")}, siguiendo ${CFG.brief_migracion}. Para las transcripciones grandes usa subagentes y el extractor que indica el brief.${obj ? ` Objetivo: ${obj}` : ""} (Edición de ficha e hilos pedida por el usuario: excepción a la regla del escribano.)`
     : `Proyecto ${r.slug} (nuevo, creado desde el panel): eres su sesión principal. Lee la ficha (${r.ficha_path}).${obj ? ` Objetivo: ${obj}.` : ""} Pregúntame lo que falte para completar Estado actual, Decisiones y Próximos pasos, y propón el primer hilo.`;
 
-/** Sesiones de los últimos 7 días que ningún proyecto tiene como hilo ni como chat. */
+/**
+ * Sesiones de los últimos 7 días que ningún proyecto tiene como hilo ni como chat.
+ * @param {ProjectsPayload | null} data
+ * @returns {Promise<SessionRow[]>}
+ */
 async function sesionesLibres(data) {
+  /** @type {Set<string>} */
   const used = new Set();
   for (const p of data?.projects ?? []) {
     for (const h of p.hilos) if (h.session) used.add(h.session.slice(0, 8));
     for (const c of p.chats ?? []) used.add(c.session_id.slice(0, 8));
   }
   try {
+    /** @type {import("./api-types.js").SessionsPayload} */
     const r = await fetch("/api/sesiones?hours=168&archivadas=1", { cache: "no-store" }).then((x) => x.json());
-    return (r.sessions ?? r ?? [])
+    return (r.sessions ?? [])
       .filter((s) => !used.has(s.session_id.slice(0, 8)) && String(s.first_prompt ?? "").trim().length > 8)
-      .sort((a, b) => Date.parse(b.last_activity ?? 0) - Date.parse(a.last_activity ?? 0))
+      .sort((a, b) => Date.parse(b.last_activity ?? "0") - Date.parse(a.last_activity ?? "0"))
       .slice(0, 40);
   } catch {
     return [];
   }
 }
 
+/** @param {ProjectsPayload | null} data @param {(slug: string) => unknown} onDone */
 export function nuevoProyecto(data, onDone) {
   let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("pjnew"));
   if (!dlg) {

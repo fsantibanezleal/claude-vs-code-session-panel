@@ -1,0 +1,344 @@
+// Types of the JSON the Projects routes send, for the front end's type check (JSDoc only: this module exports nothing
+// at run time). Each typedef mirrors the server function named in its comment; change both together.
+
+/**
+ * Why a write did not happen. A route answers `{ ok: false, reason }` (the server functions in src/projects/changes.mjs
+ * never throw for a bad request); the 403 of a wrong token answers `{ error }` and a body that cannot be read answers
+ * `{ ok: false, reason: "json_invalido" | "demasiado_grande" }` (src/server/http.mjs), and the front end's own network
+ * failure (projects-dialogs.js api) is `{ ok: false, reason: <error text> }`.
+ * @typedef {{ ok?: false, reason?: string, error?: string }} Failure
+ */
+
+/**
+ * A work item (story) as the cache of src/integrations/ado.mjs holds it (WorkItem); `url` is null with the
+ * integration off. The project's own link adds `vinculada` (date); the route merges both (/api/flujos).
+ * @typedef {object} Story
+ * @property {number} id
+ * @property {string | null} [url]
+ * @property {string | null} [type]
+ * @property {string | null} [title]
+ * @property {string | null} [state]
+ * @property {string | null} [assigned]
+ * @property {string} [at] when ADO was last read
+ * @property {string} [error] why the last read failed
+ * @property {string} [error_at]
+ * @property {string} [vinculada] YYYY-MM-DD the story was linked (only on linked stories)
+ */
+
+/**
+ * A live or recent session behind a thread (src/projects/model.mjs sessionInfo; an old origin session found by its id
+ * comes from sesionArchivada with via "archivo", a live chat of the thread replaces it with via "chat").
+ * @typedef {object} SessionInfo
+ * @property {string} session_id
+ * @property {string | null} title
+ * @property {import("./api-types.js").SessionState} state
+ * @property {boolean} alive
+ * @property {string} open_url
+ * @property {string | null} last_activity
+ * @property {"archivo" | "chat"} [via]
+ */
+
+/**
+ * The scribe's state for one thread (src/projects/scribe.mjs annotate).
+ * @typedef {object} HiloEscriba
+ * @property {boolean} on
+ * @property {string | null} last_run
+ * @property {number} pending_kb
+ * @property {number} sessions
+ * @property {boolean} running
+ * @property {string | null} error
+ * @property {number} cost_usd
+ * @property {number} passes
+ * @property {boolean} forced
+ */
+
+/**
+ * One thread of a project (src/projects/model.mjs listProjects, plus `escriba` from annotate). The route drops the
+ * text (`markdown`): it is asked apart with /api/flujos/texto.
+ * @typedef {object} Hilo
+ * @property {string} name
+ * @property {string} session first 8 characters of the origin session id, or ""
+ * @property {string} estado
+ * @property {string} file
+ * @property {boolean} exists
+ * @property {number} chars
+ * @property {boolean} over
+ * @property {string | null} mtime
+ * @property {SessionInfo | null} session_info
+ * @property {Chat[]} chats
+ * @property {HiloEscriba} escriba
+ */
+
+/**
+ * A thread with its text, as the editor receives it (the text comes from /api/flujos/texto).
+ * @typedef {Hilo & { markdown: string }} HiloConTexto
+ */
+
+/**
+ * A chat that belongs to a project (src/projects/model.mjs listProjects, `chats`).
+ * @typedef {object} Chat
+ * @property {string} session_id
+ * @property {string | null} title
+ * @property {import("./api-types.js").SessionState} state
+ * @property {boolean} alive
+ * @property {string} open_url
+ * @property {string | null} last_activity
+ * @property {string | null} hilo
+ * @property {string} first_prompt
+ * @property {string | null} note
+ * @property {string | null} note_kind "bloqueo", "validacion", "listo", "info" or null
+ * @property {"asignada" | "origen" | "nombre" | "us"} via
+ * @property {number | null} [via_us] the linked story that brought it in (via "us")
+ */
+
+/**
+ * A manual reservation line of the card (src/projects/model.mjs parseReservas).
+ * @typedef {object} Reserva
+ * @property {string} raw
+ * @property {string | null} at
+ * @property {number | null} age_h
+ * @property {boolean} stale
+ * @property {string} hilo
+ * @property {string} target
+ * @property {string} motivo
+ */
+
+/**
+ * One project (src/projects/model.mjs listProjects; the route merges the stories' ADO info and drops `markdown`).
+ * @typedef {object} Project
+ * @property {string} slug
+ * @property {string} title
+ * @property {string | null} updated
+ * @property {string} estado
+ * @property {string} path
+ * @property {string} ficha_path
+ * @property {number} ficha_chars
+ * @property {boolean} ficha_over
+ * @property {string | null} ficha_mtime
+ * @property {string[]} bloqueos
+ * @property {string[]} inconsistencias
+ * @property {string[]} proximos
+ * @property {Reserva[]} reservas
+ * @property {Hilo[]} hilos
+ * @property {Chat[]} chats
+ * @property {string[]} etiquetas
+ * @property {Story[]} historias
+ * @property {{ id: string, hilo?: string | null, asignada?: string | null }[]} asignadas chats assigned from the panel (proyecto.json)
+ * @property {Story[]} us_detectadas stories the card or threads quote and that are not linked
+ */
+
+/**
+ * One session of a clash (src/activity/clashes.mjs resumen).
+ * @typedef {object} ClashSession
+ * @property {string} session_id
+ * @property {string} title
+ * @property {import("./api-types.js").SessionState} state
+ * @property {boolean} alive
+ * @property {string} open_url
+ * @property {string | null} git_branch
+ * @property {string[]} archivos
+ */
+
+/**
+ * A clash between open sessions (src/activity/clashes.mjs detectClashes): the same file ("archivo", `file` set) or the
+ * same repository ("repo", `file` null).
+ * @typedef {object} Choque
+ * @property {"archivo" | "repo"} nivel
+ * @property {string} repo
+ * @property {string | null} file
+ * @property {ClashSession[]} sesiones
+ */
+
+/**
+ * State of the git history of flujos/ (src/projects/history.mjs historyStatus).
+ * @typedef {{ on: boolean, ready: boolean, error: string | null, last_commit: { hash: string, at: string, subject: string } | null }} HistoryStatus
+ */
+
+/**
+ * GET /api/flujos (src/server/routes/projects.mjs, built by src/projects/model.mjs listProjects and
+ * src/projects/scribe.mjs annotate).
+ * @typedef {object} ProjectsPayload
+ * @property {string} dir
+ * @property {{ ficha: number, hilo: number }} limits
+ * @property {number} stale_hours
+ * @property {string} generated_at
+ * @property {Project[]} projects
+ * @property {HistoryStatus} historial
+ * @property {string[]} etiquetas
+ * @property {Choque[]} choques
+ * @property {{ on: boolean, model: string, running: { sid: string, project: string, hilo: string, since: string } | null }} escriba
+ */
+
+/**
+ * GET /api/flujos/texto (src/server/routes/projects.mjs): the card (file "") or a thread.
+ * @typedef {{ ok: true, text: string } | { ok: false, reason: string }} TextoReply
+ */
+
+/**
+ * A suggested project for a session (src/projects/suggest.mjs puntuar).
+ * @typedef {{ project: string, title: string, score: number, hilo: string | null, motivos: string[] }} Sugerencia
+ */
+
+/**
+ * Where a session belongs (src/projects/suggest.mjs suggestAssignments): its project (`via` says why) or, with no
+ * project, the best suggestions.
+ * @typedef {{ project: string, title: string, hilo: string | null, via: "asignada" | "origen" | "nombre" | "us" } | { project: null, sugerencias: Sugerencia[] }} Asignacion
+ */
+
+/**
+ * GET /api/flujos/sesiones (src/server/routes/projects.mjs): the assignment of every session of the last 7 days (by
+ * session id) and the projects a session can be assigned to.
+ * @typedef {object} AsignacionesPayload
+ * @property {Record<string, Asignacion>} asignaciones
+ * @property {{ slug: string, title: string, etiquetas: string[], hilos: string[] }[]} proyectos
+ */
+
+/**
+ * POST /api/flujos/proyecto (src/projects/changes.mjs createProject).
+ * @typedef {{ ok: true, slug: string, title: string, ficha_path: string, semillas: string[] } | Failure} CrearProyectoReply
+ */
+
+/**
+ * POST /api/flujos/hilo (src/projects/changes.mjs createThread).
+ * @typedef {{ ok: true, existed: boolean, name: string } | Failure} CrearHiloReply
+ */
+
+/**
+ * POST /api/flujos/hilo/guardar (src/projects/changes.mjs saveThread). Failure "cambiado": the scribe rewrote the
+ * thread meanwhile, and the reply carries its current `mtime` and text.
+ * @typedef {{ ok: true, chars: number, over: boolean, mtime: string } | (Failure & { mtime?: string, markdown?: string | null })} GuardarHiloReply
+ */
+
+/**
+ * POST /api/flujos/hilo/mover (src/projects/changes.mjs moveThread).
+ * @typedef {{ ok: true, moved_to: string } | Failure} MoverHiloReply
+ */
+
+/**
+ * POST /api/flujos/hilo/sacar (src/projects/changes.mjs archiveThread).
+ * @typedef {{ ok: true, archived_to: string, row: string | null } | Failure} SacarHiloReply
+ */
+
+/**
+ * POST /api/flujos/liberar (src/projects/changes.mjs releaseReservation).
+ * @typedef {{ ok: true } | Failure} LiberarReply
+ */
+
+/**
+ * POST /api/flujos/etiquetas (src/projects/changes.mjs setTags).
+ * @typedef {{ ok: true, etiquetas: string[], sin_cambios?: boolean } | Failure} EtiquetasReply
+ */
+
+/**
+ * POST /api/flujos/historia (src/server/routes/projects.mjs, src/projects/changes.mjs linkStory): `info` is what
+ * ADO answered for the work item (it carries `error` when the read failed).
+ * @typedef {{ ok: true, id: number, info: Story } | Failure} HistoriaReply
+ */
+
+/**
+ * POST /api/flujos/historia/lote (src/projects/changes.mjs linkStories).
+ * @typedef {{ ok: true, ids: number[], sin_cambios?: boolean } | Failure} HistoriaLoteReply
+ */
+
+/**
+ * POST /api/flujos/historia/quitar (src/projects/changes.mjs unlinkStory).
+ * @typedef {{ ok: true, id: number } | Failure} HistoriaQuitarReply
+ */
+
+/**
+ * POST /api/flujos/historia/refrescar (src/server/routes/projects.mjs).
+ * @typedef {{ ok: true, n: number } | Failure} HistoriaRefrescarReply
+ */
+
+/**
+ * What seeding the scribe for a newly assigned session answered (src/projects/scribe.mjs seedSession).
+ * @typedef {{ ok: true, ya: boolean } | { ok: true, pendiente_kb: number } | { ok: false, reason: string }} SeedReply
+ */
+
+/**
+ * POST /api/flujos/asignar (src/server/routes/projects.mjs, src/projects/changes.mjs assignSession). Failures can
+ * carry `paso` ("crear_hilo": the new thread could not be created); `escriba` is added when the thread is known.
+ * @typedef {{ ok: true, sin_cambios?: boolean, project?: string, hilo?: string | null, desde?: string | null, escriba?: SeedReply } | (Failure & { paso?: string })} AsignarReply
+ */
+
+/**
+ * POST /api/flujos/desasignar (src/projects/changes.mjs unassignSession).
+ * @typedef {{ ok: true, project: string } | Failure} DesasignarReply
+ */
+
+/**
+ * POST /api/escriba/ahora (src/projects/scribe.mjs forceThread).
+ * @typedef {{ ok: true, sessions: number } | Failure} EscribaAhoraReply
+ */
+
+/**
+ * One finish job (src/projects/finish.mjs finishSession and finishStatus): hilo, then ficha, then close the tab.
+ * @typedef {object} FinishJob
+ * @property {true} ok
+ * @property {boolean} [ya] a job for the session was already running
+ * @property {string} sid
+ * @property {string} project
+ * @property {string} hilo
+ * @property {string} hiloFile
+ * @property {boolean} live
+ * @property {boolean} cerrar
+ * @property {"inicio" | "hilo" | "ficha" | "cerrar" | "listo" | "error"} paso
+ * @property {string | null} detalle
+ * @property {string} inicio
+ * @property {string | null} fin set when the job ended
+ * @property {string | null} error
+ * @property {{ ok: boolean, result?: string, reason?: string } | null} [ficha_result] src/projects/scribe.mjs consolidateCard
+ * @property {{ ok: boolean, reason?: string } | null} [cerrar_result] src/automation/actions.mjs closeSession
+ * @property {boolean} [archivada]
+ */
+
+/**
+ * POST /api/flujos/sesion/terminar and GET /api/flujos/sesion/<id>/terminar: the job, or why there is none
+ * (finishSession: "session_invalida", "not_found", "sin_proyecto", "sin_hilo", "hilo_no_existe"; finishStatus:
+ * "sin_proceso").
+ * @typedef {FinishJob | Failure} FinishReply
+ */
+
+/**
+ * One commit of the history of flujos/ (src/projects/history.mjs HistoryItem).
+ * @typedef {{ hash: string, full: string, fecha: string, actor: string, asunto: string, accion: string | null, proyecto: string | null, hilo: string | null, desde: string | null, archivos: { estado: string, path: string }[] }} HistoryItem
+ */
+
+/**
+ * GET /api/flujos/historial (src/projects/history.mjs listHistory): `on` false when the history is off or not started.
+ * @typedef {{ on: boolean, items: HistoryItem[], error?: string }} HistorialReply
+ */
+
+/**
+ * GET /api/flujos/historial/diff (src/projects/history.mjs diffCommit).
+ * @typedef {{ ok: true, text: string } | { ok: false, reason: string }} DiffReply
+ */
+
+/**
+ * POST /api/flujos/restaurar (src/projects/changes.mjs restoreVersion).
+ * @typedef {{ ok: true, chars: number, archivo: string } | Failure} RestaurarReply
+ */
+
+/**
+ * The reply of each POST route the Projects modules call, by URL (projects-dialogs.js api).
+ * @typedef {{
+ *   "/api/flujos/proyecto": CrearProyectoReply,
+ *   "/api/flujos/hilo": CrearHiloReply,
+ *   "/api/flujos/hilo/guardar": GuardarHiloReply,
+ *   "/api/flujos/hilo/mover": MoverHiloReply,
+ *   "/api/flujos/hilo/sacar": SacarHiloReply,
+ *   "/api/flujos/liberar": LiberarReply,
+ *   "/api/flujos/etiquetas": EtiquetasReply,
+ *   "/api/flujos/historia": HistoriaReply,
+ *   "/api/flujos/historia/lote": HistoriaLoteReply,
+ *   "/api/flujos/historia/quitar": HistoriaQuitarReply,
+ *   "/api/flujos/historia/refrescar": HistoriaRefrescarReply,
+ *   "/api/flujos/asignar": AsignarReply,
+ *   "/api/flujos/desasignar": DesasignarReply,
+ *   "/api/flujos/sesion/terminar": FinishReply,
+ *   "/api/escriba/ahora": EscribaAhoraReply,
+ *   "/api/flujos/restaurar": RestaurarReply,
+ * }} PostReplies
+ */
+
+export {};
