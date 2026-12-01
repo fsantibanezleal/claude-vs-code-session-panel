@@ -15,6 +15,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   it now reads asynchronously, stops at its deadline before every file and says when it was cut short.
 - Attachment cleanup deleted every file older than 30 days in every subfolder of the attachments folder (which can be
   a user-chosen folder): it only removes the panel's own files in session folders.
+- A body over a route's size limit reset the connection instead of answering 413; it answers 413 and then closes.
+- The secret-file filter (never previewed) also covers app settings with connection strings, `local.settings.json`,
+  `settings.local.*`, `.npmrc`, `.pypirc`, `.netrc`, `.git-credentials`, SSH private keys, kube configs, password
+  databases, api keys and anything inside a `secret(s)/` folder.
 - With null checks on: reading a permission decision threw before `panel.db` existed, and assigning a session threw
   when its project card could not be read.
 - A permission request whose summary was missing could make its database insert throw (`undefined` is not a SQLite value).

@@ -48,8 +48,8 @@ const BUILTIN = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i, // GUIDs (tenant/client ids)
 ];
-// Test fixtures and public well-known ids (Windows PowerShell AppUserModelID used by toast.ps1).
-const ALLOW_GUID = /^(cccccccc|aaaaaaaa|bbbbbbbb|00000000|0123abcd)-|^1AC14E77-02E7-4E5D-B744-2EB1AE5198B7$/i;
+// Test fixture ids (the AppUserModelID allowance of the removed toast.ps1 is gone with it).
+const ALLOW_GUID = /^(cccccccc|aaaaaaaa|bbbbbbbb|00000000|0123abcd)-/i;
 const extra = (() => {
   try {
     return fs
