@@ -34,8 +34,9 @@ test("ping starts one STA worker; echo round-trips non-ASCII text; unknown ops f
   const text = "Sí, aprueba «Sample Project» … ñ";
   const echo = await request("echo", { text, list: ["a", "b"] }, { timeoutMs: 20_000 });
   assert.equal(echo.ok, true, JSON.stringify(echo));
-  assert.equal(echo.args.text, text);
-  assert.deepEqual(echo.args.list, ["a", "b"]);
+  const echoed = /** @type {{ text: string, list: string[] }} */ (echo.args);
+  assert.equal(echoed.text, text);
+  assert.deepEqual(echoed.list, ["a", "b"]);
   const bad = await request("no_such_op", {}, { timeoutMs: 20_000 });
   assert.equal(bad.ok, false);
   assert.equal(bad.reason, "unknown_op");
@@ -46,12 +47,12 @@ test("ping starts one STA worker; echo round-trips non-ASCII text; unknown ops f
 test("requests run one at a time in order", { skip: !win }, async () => {
   const out = await Promise.all([1, 2, 3, 4].map((n) => request("echo", { n }, { timeoutMs: 20_000 })));
   assert.deepEqual(
-    out.map((r) => r.args.n),
+    out.map((r) => /** @type {{ n: number }} */ (r.args).n),
     [1, 2, 3, 4],
   );
   assert.deepEqual(
     out.map((r) => r.id),
-    [...out.map((r) => r.id)].sort((a, b) => a - b),
+    [...out.map((r) => r.id)].sort((a = 0, b = 0) => a - b),
   );
 });
 

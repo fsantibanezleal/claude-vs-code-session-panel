@@ -17,9 +17,12 @@ import path from "node:path";
 import { SECRET_RE, sessionRow } from "../sessions/index.mjs";
 
 const SALTAR = new Set(["node_modules", ".git", ".venv", "venv", "__pycache__", ".tools", "dist", ".mirror"]);
+/** @param {string} s */
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** @param {string} p */
 const winPath = (p) => p.replace(/^\/([a-z])\//i, "$1:/").replace(/\//g, "\\");
 
+/** @param {string} p */
 function existe(p) {
   try {
     return fs.statSync(p).isFile();
@@ -28,7 +31,13 @@ function existe(p) {
   }
 }
 
-/** Rutas absolutas que terminan en `base`, leidas de la transcripcion desde el final hacia atras. */
+/**
+ * Rutas absolutas que terminan en `base`, leidas de la transcripcion desde el final hacia atras.
+ * @param {string} file
+ * @param {string} base
+ * @param {string | null} sufijo
+ * @returns {string | null} the most recent path that exists
+ */
 function rutasEnTranscripcion(file, base, sufijo) {
   let size;
   try {
@@ -66,7 +75,13 @@ function rutasEnTranscripcion(file, base, sufijo) {
   return null;
 }
 
-/** Busqueda acotada (profundidad y cantidad) del nombre bajo `raiz`. */
+/**
+ * Busqueda acotada (profundidad y cantidad) del nombre bajo `raiz`.
+ * @param {string} raiz
+ * @param {string} base
+ * @param {{ prof?: number, max?: number }} [opts]
+ * @returns {string | null}
+ */
 function buscarBajo(raiz, base, { prof = 6, max = 30000 } = {}) {
   let vistos = 0;
   const low = base.toLowerCase();
@@ -74,6 +89,7 @@ function buscarBajo(raiz, base, { prof = 6, max = 30000 } = {}) {
   const pila = [[raiz, 0]];
   for (let item = pila.pop(); item; item = pila.pop()) {
     const [dir, d] = item;
+    /** @type {fs.Dirent[]} */
     let ents = [];
     try {
       ents = fs.readdirSync(dir, { withFileTypes: true });
@@ -90,6 +106,12 @@ function buscarBajo(raiz, base, { prof = 6, max = 30000 } = {}) {
   return null;
 }
 
+/**
+ * The real path of a file a session mentions, or null (see the order above).
+ * @param {string} sessionId
+ * @param {unknown} nombre
+ * @returns {string | null}
+ */
 export function buscarArchivo(sessionId, nombre) {
   const n = String(nombre ?? "")
     .trim()
@@ -107,13 +129,17 @@ export function buscarArchivo(sessionId, nombre) {
     if (t) return path.resolve(t);
   }
   const cwd = r?.cwd ?? null;
-  for (const raiz of [cwd].filter(Boolean)) {
+  for (const raiz of cwd ? [cwd] : []) {
     const f = buscarBajo(raiz, base);
     if (f) return f;
   }
   return null;
 }
 
+/**
+ * Opens Explorer with the file selected.
+ * @param {unknown} ruta
+ */
 export function revelar(ruta) {
   const p = path.resolve(String(ruta ?? ""));
   if (!existe(p) && !fs.existsSync(p)) return { ok: false, reason: "no_existe" };

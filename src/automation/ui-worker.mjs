@@ -24,12 +24,21 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "powershe
 const START_TIMEOUT_MS = 30_000;
 export const LOG_FILE = path.join(os.tmpdir(), "claude-session-panel-automation.log");
 
+/**
+ * What the worker answers to a request, or what a failure resolves to: { ok, reason, ... } plus the fields of the
+ * operation (see worker.ps1).
+ * @typedef {{ ok: boolean, id?: number, reason?: string, detail?: string, op?: string, [field: string]: unknown }} WorkerReply
+ */
+
 /** @type {{ proc: import("node:child_process").ChildProcessWithoutNullStreams, ready: Promise<unknown> } | null} */
 let child = null; // { proc, ready }
 let nextId = 1;
-const pending = new Map(); // id -> { proc, resolve, reject, timer }
+/** @type {Map<number, { proc: import("node:child_process").ChildProcess, resolve: (reply: WorkerReply) => void, reject: (e: Error) => void, timer: NodeJS.Timeout }>} id -> { proc, resolve, reject, timer } */
+const pending = new Map();
+/** @type {Promise<unknown>} */
 let queue = Promise.resolve();
 
+/** @param {string} line */
 export function log(line) {
   try {
     fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`);
@@ -39,7 +48,7 @@ export function log(line) {
 }
 
 // Non-ASCII as \uXXXX: the pipe is pure ASCII whatever the console code page of the worker is.
-export const asciiJson = (o) =>
+export const asciiJson = (/** @type {unknown} */ o) =>
   JSON.stringify(o).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 function start() {
@@ -48,7 +57,10 @@ function start() {
     ["-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT],
     { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
   );
-  let resolveReady, rejectReady;
+  /** @type {(value: unknown) => void} */
+  let resolveReady;
+  /** @type {(reason: Error) => void} */
+  let rejectReady;
   const ready = new Promise((res, rej) => {
     resolveReady = res;
     rejectReady = rej;
@@ -121,6 +133,12 @@ export function stopWorker() {
   }
 }
 
+/**
+ * @param {string} op
+ * @param {Record<string, unknown>} args
+ * @param {number} timeoutMs
+ * @returns {Promise<WorkerReply>}
+ */
 async function send(op, args, timeoutMs) {
   const w = child ?? start();
   try {
@@ -159,10 +177,16 @@ async function send(op, args, timeoutMs) {
   });
 }
 
-/** Runs one operation in the worker, after every request queued before it. Never throws. */
+/**
+ * Runs one operation in the worker, after every request queued before it. Never throws.
+ * @param {string} op
+ * @param {Record<string, unknown>} [args]
+ * @param {{ timeoutMs?: number }} [opts]
+ * @returns {Promise<WorkerReply>}
+ */
 export function request(op, args = {}, { timeoutMs = 25_000 } = {}) {
   const run = () =>
-    send(op, args, timeoutMs).catch((e) => ({ ok: false, reason: "worker_error", detail: String(e?.message ?? e) }));
+    send(op, args, timeoutMs).catch((e) => ({ ok: false, reason: "worker_error", detail: errorMessage(e) }));
   const p = queue.then(run, run);
   queue = p.catch(() => {});
   return p;

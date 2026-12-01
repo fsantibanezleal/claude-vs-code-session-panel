@@ -12,6 +12,57 @@ import { clip, openSessionsDb } from "../sessions/index.mjs";
 
 export const WAIT_SECS = PERMISSION_WAIT_S;
 
+/** @typedef {import("../sessions/text.mjs").ToolInput} ToolInput */
+
+/** A row of permission_requests as stored (see PERMISOS_SQL). */
+/** @typedef {Omit<PermissionRequestView, "tool_input" | "risky" | "file" | "preview"> & { tool_input: string | null, risky: number }} PermissionRow */
+
+/**
+ * What the PermissionRequest hook sends: the tool call that asks for permission and where it runs.
+ * @typedef {object} PermissionCall
+ * @property {string} [tool_name]
+ * @property {ToolInput} [tool_input]
+ * @property {string} [session_id]
+ * @property {string} [cwd]
+ * @property {string} [agent_type]
+ */
+
+/**
+ * Whether remote approval is on, and until when.
+ * @typedef {{ on: boolean, until: string | null }} PermissionMode
+ */
+
+/**
+ * What noteHookCall records about the hook's calls.
+ * @typedef {object} HookSeen
+ * @property {number} count
+ * @property {string} first_at ISO time
+ * @property {string} last_at ISO time
+ * @property {string | null} last_tool
+ * @property {string | null} last_session
+ * @property {boolean} last_mode_on
+ */
+
+/**
+ * A request as listRequests serves it (a row of permission_requests without its stored input, plus a preview).
+ * @typedef {object} PermissionRequestView
+ * @property {string} id
+ * @property {string | null} session_id
+ * @property {string | null} cwd
+ * @property {string | null} agent
+ * @property {string | null} tool_name
+ * @property {string | null} summary
+ * @property {boolean} risky
+ * @property {string | null} risk_reason
+ * @property {string | null} created_at
+ * @property {string | null} expires_at
+ * @property {string} status pending | allow | deny | expired
+ * @property {string | null} decided_at
+ * @property {undefined} tool_input
+ * @property {string | null} file
+ * @property {{ old?: string, new?: string, content?: string, command?: string }} preview
+ */
+
 export const PERMISOS_SQL = `
 CREATE TABLE IF NOT EXISTS permission_requests (
   id            TEXT PRIMARY KEY,
@@ -57,14 +108,18 @@ function db(readOnly = false) {
 }
 
 // ---------- Modo ----------
-/** { on, until } — se apaga solo al pasar `until`. */
+/**
+ * { on, until } — se apaga solo al pasar `until`.
+ * @returns {PermissionMode}
+ */
 export function getMode() {
+  /** @type {import("node:sqlite").DatabaseSync | null | undefined} */
   let d;
   try {
     d = db(true);
     if (!d) return { on: false, until: null };
     const row = d.prepare("SELECT value FROM monitor_flags WHERE key = 'aprobacion_remota'").get();
-    const v = row ? JSON.parse(row.value) : null;
+    const v = row ? JSON.parse(String(row.value)) : null;
     const on = !!v?.on && Date.parse(v.until) > Date.now();
     return { on, until: on ? v.until : null };
   } catch {
@@ -76,6 +131,11 @@ export function getMode() {
   }
 }
 
+/**
+ * @param {unknown} on
+ * @param {number} [hours]
+ * @returns {PermissionMode}
+ */
 export function setMode(on, hours = 4) {
   const until = new Date(Date.now() + Math.min(24, Math.max(0.25, hours)) * 3600e3).toISOString();
   const d = db();
@@ -101,14 +161,17 @@ export function setMode(on, hours = 4) {
 /**
  * Anota que Claude Code llamo al hook PermissionRequest (aunque el modo este apagado), para saber si el hook
  * corre de verdad en la extension: { count, last_at, last_tool, last_session, last_mode_on }. Nunca lanza.
+ * @param {PermissionCall | null | undefined} p
+ * @param {unknown} modeOn
  */
 export function noteHookCall(p, modeOn) {
+  /** @type {import("node:sqlite").DatabaseSync | null | undefined} */
   let d;
   try {
     d = db();
     if (!d) return;
     const row = d.prepare("SELECT value FROM monitor_flags WHERE key = 'hook_permisos'").get();
-    const prev = row ? JSON.parse(row.value) : {};
+    const prev = row ? JSON.parse(String(row.value)) : {};
     const value = {
       count: (prev.count ?? 0) + 1,
       first_at: prev.first_at ?? now(),
@@ -131,13 +194,17 @@ export function noteHookCall(p, modeOn) {
   }
 }
 
-/** Ultimas llamadas del hook (ver noteHookCall), o null si nunca se llamo. */
+/**
+ * Ultimas llamadas del hook (ver noteHookCall), o null si nunca se llamo.
+ * @returns {HookSeen | null}
+ */
 export function getHookSeen() {
+  /** @type {import("node:sqlite").DatabaseSync | null | undefined} */
   let d;
   try {
     d = db(true);
     const row = d?.prepare("SELECT value FROM monitor_flags WHERE key = 'hook_permisos'").get();
-    return row ? JSON.parse(row.value) : null;
+    return row ? JSON.parse(String(row.value)) : null;
   } catch {
     return null;
   } finally {
@@ -171,6 +238,12 @@ const RISK_RULES = [
   [/--no-verify\b|--dangerously|bypassPermissions/i, "salta resguardos"],
 ];
 
+/**
+ * Why a tool call is risky, or null.
+ * @param {string | null | undefined} tool
+ * @param {ToolInput | null | undefined} input
+ * @returns {string | null}
+ */
 export function assessRisk(tool, input) {
   const name = String(tool ?? "");
   if (/delete|remove|destroy|purge/i.test(name) && name.startsWith("mcp__")) return "herramienta MCP de borrado";
@@ -179,8 +252,14 @@ export function assessRisk(tool, input) {
   return null;
 }
 
+/**
+ * One line that says what a tool call does.
+ * @param {string | null | undefined} tool
+ * @param {ToolInput} [input]
+ * @returns {string | null}
+ */
 export function summarize(tool, input = {}) {
-  const base = (p) =>
+  const base = (/** @type {string | undefined} */ p) =>
     String(p ?? "")
       .split(/[\\/]/)
       .slice(-3)
@@ -204,6 +283,11 @@ export function summarize(tool, input = {}) {
 }
 
 // ---------- Pedidos ----------
+/**
+ * Registers a permission request and returns its id.
+ * @param {PermissionCall} p
+ * @returns {string}
+ */
 export function createRequest(p) {
   const id = crypto.randomUUID();
   const input = p.tool_input ?? {};
@@ -231,16 +315,25 @@ export function createRequest(p) {
   return id;
 }
 
+/**
+ * The decision of a request (pending | allow | deny | expired), or null when it does not exist.
+ * @param {string} id
+ * @returns {string | null}
+ */
 export function readDecision(id) {
   const d = db(true);
   if (!d) return null; // panel.db not created yet: no request can have been decided
   try {
-    return d.prepare("SELECT status FROM permission_requests WHERE id = ?").get(id)?.status ?? null;
+    const row = /** @type {{ status: string } | undefined} */ (
+      d.prepare("SELECT status FROM permission_requests WHERE id = ?").get(id)
+    );
+    return row?.status ?? null;
   } finally {
     d.close();
   }
 }
 
+/** @param {string} id */
 export function expire(id) {
   const d = db();
   try {
@@ -252,7 +345,13 @@ export function expire(id) {
   }
 }
 
-/** Decide uno o varios. Con `skipRisky`, los riesgosos quedan pendientes (solo uno por uno). */
+/**
+ * Decide uno o varios. Con `skipRisky`, los riesgosos quedan pendientes (solo uno por uno).
+ * @param {string[]} ids
+ * @param {string} decision allow | deny
+ * @param {{ skipRisky?: boolean }} [opts]
+ * @returns {number} how many requests changed
+ */
 export function decide(ids, decision, { skipRisky = false } = {}) {
   if (!["allow", "deny"].includes(decision)) throw new Error("decisión inválida");
   const d = db();
@@ -267,21 +366,26 @@ export function decide(ids, decision, { skipRisky = false } = {}) {
   return changed;
 }
 
+/** @returns {PermissionRequestView[]} */
 export function listRequests() {
   const d = db();
   try {
     d.prepare("UPDATE permission_requests SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?").run(
       now(),
     );
-    const rows = d
-      .prepare(`SELECT * FROM permission_requests
+    const rows = /** @type {PermissionRow[]} */ (
+      d
+        .prepare(`SELECT * FROM permission_requests
                             WHERE status = 'pending' OR decided_at >= ? ORDER BY created_at DESC LIMIT 60`)
-      .all(new Date(Date.now() - 3600e3).toISOString());
+        .all(new Date(Date.now() - 3600e3).toISOString())
+    );
     return rows.map((r) => {
+      /** @type {ToolInput} */
       let input = {};
       try {
         input = JSON.parse(String(r.tool_input));
       } catch {}
+      /** @type {PermissionRequestView["preview"]} */
       const preview = {};
       if (input.old_string != null) {
         preview.old = String(input.old_string).slice(0, 4000);

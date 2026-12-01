@@ -38,6 +38,7 @@ function harness({
 } = {}) {
   const clock = { t: 1_000_000 };
   const reg = { map: registry ?? new Map([[SID, waiting()]]) };
+  /** @type {{ sid: string, at: string | null | undefined }[]} */
   const calls = [];
   const acc = createAutoAccepter({
     readRegistry: () => reg.map,

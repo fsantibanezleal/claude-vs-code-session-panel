@@ -28,7 +28,10 @@ const ALL_FLAG = "auto_accept_all";
 const FLAGS_SQL = "CREATE TABLE IF NOT EXISTS monitor_flags (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);";
 const OPEN = new Set(["pending", "retrying"]);
 
-/** True when a live registry entry is a VS Code chat waiting on a permission prompt. */
+/**
+ * True when a live registry entry is a VS Code chat waiting on a permission prompt.
+ * @param {LiveEntry | null | undefined} l
+ */
 export function isPermissionWait(l) {
   return (
     !!l &&
@@ -39,7 +42,17 @@ export function isPermissionWait(l) {
   );
 }
 
+/**
+ * @param {string} sid
+ * @param {LiveEntry | null | undefined} l
+ */
 const keyOf = (sid, l) => `${sid}|${l?.status_at ?? ""}`;
+/**
+ * The result of `fn`, or null when it throws.
+ * @template T
+ * @param {() => T} fn
+ * @returns {T | null}
+ */
 const safe = (fn) => {
   try {
     return fn();
@@ -64,6 +77,13 @@ const safe = (fn) => {
  *   approve: (sid: string, live: LiveEntry) => Promise<ApproveResult>, classify?: (sid: string) => string | null,
  *   now?: () => number, sleep?: (ms: number) => Promise<unknown>, verifyMs?: number, maxAttempts?: number,
  *   backoffMs?: number[] }} deps
+ *
+ * One prompt instance: a waiting period of one session and what the loop did about it.
+ * @typedef {{ sid: string, key: string, attempts: number, status: string, next_at: number, since: string,
+ *   reason?: string, updated_at?: string }} PromptInstance
+ * One outcome the loop recorded (see autoAcceptStatus).
+ * @typedef {{ at: string, session_id: string, status: string, reason: string, attempt: number,
+ *   [extra: string]: unknown }} AcceptEvent
  */
 export function createAutoAccepter({
   readRegistry,
@@ -76,11 +96,19 @@ export function createAutoAccepter({
   maxAttempts = MAX_ATTEMPTS,
   backoffMs = BACKOFF_MS,
 }) {
+  /** @type {Map<string, PromptInstance>} */
   const instances = new Map();
+  /** @type {AcceptEvent[]} */
   const events = [];
   let busy = false;
 
   const iso = () => new Date(now()).toISOString();
+  /**
+   * @param {PromptInstance} inst
+   * @param {string} status
+   * @param {string} reason
+   * @param {Record<string, unknown>} [extra]
+   */
   function record(inst, status, reason, extra = {}) {
     inst.status = status;
     inst.reason = reason;
@@ -88,11 +116,12 @@ export function createAutoAccepter({
     events.push({ at: inst.updated_at, session_id: inst.sid, status, reason, attempt: inst.attempts, ...extra });
     if (events.length > EVENTS_KEEP) events.splice(0, events.length - EVENTS_KEEP);
   }
-  const stillWaiting = (inst) => {
+  const stillWaiting = (/** @type {PromptInstance} */ inst) => {
     const l = readRegistry().get(inst.sid);
     return isPermissionWait(l) && keyOf(inst.sid, l) === inst.key;
   };
 
+  /** @param {PromptInstance} inst */
   async function waitLeft(inst) {
     const until = now() + verifyMs;
     while (now() < until) {
@@ -102,12 +131,17 @@ export function createAutoAccepter({
     return !stillWaiting(inst);
   }
 
+  /**
+   * @param {PromptInstance} inst
+   * @param {LiveEntry} live
+   */
   async function attempt(inst, live) {
     inst.attempts++;
     if (safe(() => classify(inst.sid)) === "choice") {
       record(inst, "skipped", "question");
       return;
     }
+    /** @type {ApproveResult} */
     let r;
     try {
       r = await approve(inst.sid, live);
@@ -180,8 +214,11 @@ export function createAutoAccepter({
 
 // ---------- production wiring ----------
 
+/** @returns {{ all: boolean, sessions: Set<string> }} */
 function readFlags() {
+  /** @type {{ all: boolean, sessions: Set<string> }} */
   const out = { all: false, sessions: new Set() };
+  /** @type {import("node:sqlite").DatabaseSync | null | undefined} */
   let db;
   try {
     db = openSessionsDb({ readOnly: true });
@@ -194,7 +231,7 @@ function readFlags() {
     }
     try {
       const row = db.prepare("SELECT value FROM monitor_flags WHERE key = ?").get(ALL_FLAG);
-      out.all = !!JSON.parse(row?.value ?? "false");
+      out.all = !!JSON.parse(String(row?.value ?? "false"));
     } catch {
       /* no table yet */
     }
@@ -210,6 +247,11 @@ function readFlags() {
   return out;
 }
 
+/**
+ * @param {string} sid
+ * @param {LiveEntry | undefined} live
+ * @returns {Promise<ApproveResult>}
+ */
 async function approveThroughUi(sid, live) {
   const row = safe(() => sessionRow(sid));
   const titles = [row?.title, row?.auto_title].filter(Boolean);
@@ -223,6 +265,7 @@ async function approveThroughUi(sid, live) {
   return r;
 }
 
+/** @param {string} sid */
 function classify(sid) {
   const p = pendingRequest(sid);
   return p?.kind ?? null; // null: nothing pending
@@ -249,7 +292,10 @@ export function stopAutoAccept() {
   timer = null;
 }
 
-/** Global switch "auto-accept every VS Code chat". */
+/**
+ * Global switch "auto-accept every VS Code chat".
+ * @param {unknown} on
+ */
 export function setAutoAcceptAll(on) {
   const db = openSessionsDb();
   try {
@@ -267,6 +313,7 @@ export function setAutoAcceptAll(on) {
 }
 
 /** State for GET /api/autoaccept: switches, open prompt instances and the latest outcomes. */
+/** @param {{ limit?: number }} [opts] */
 export function autoAcceptStatus({ limit = 50 } = {}) {
   const flags = readFlags();
   return {

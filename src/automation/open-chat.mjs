@@ -22,7 +22,7 @@ const IDE_DIR = path.join(CLAUDE_HOME, "ide");
 // argv only (no shell), so a quote is harmless; encodeURIComponent leaves ' unescaped.
 const ALLOWED = /^vscode:\/\/anthropic\.claude-code\/open(\?[^\s"<>]*)?$/;
 const WORKSPACE = VSCODE.workspace;
-const alive = (pid) => {
+const alive = (/** @type {number} */ pid) => {
   try {
     process.kill(pid, 0);
     return true;
@@ -31,8 +31,23 @@ const alive = (pid) => {
   }
 };
 
-/** Live VS Code windows with the Claude Code extension, from the extension's lock files. */
+/**
+ * A lock file the Claude Code extension writes while its VS Code window runs (<CLAUDE_HOME>/ide/<port>.lock).
+ * @typedef {{ pid?: number, ideName?: string }} ExtensionLock
+ */
+
+/**
+ * The outcome of opening a link: ok or a reason, whether VS Code had to be started, and the reveal reply fields.
+ * @typedef {{ ok: boolean, reason?: string, code?: string, started?: boolean, via?: string, sent?: boolean,
+ *   send_reason?: string, [field: string]: unknown }} OpenResult
+ */
+
+/**
+ * Live VS Code windows with the Claude Code extension, from the extension's lock files.
+ * @returns {(ExtensionLock | null)[]}
+ */
 function extensionWindows() {
+  /** @type {string[]} */
   let files = [];
   try {
     files = fs.readdirSync(IDE_DIR).filter((f) => f.endsWith(".lock"));
@@ -50,6 +65,7 @@ function extensionWindows() {
     .filter((l) => l?.pid && alive(l.pid) && (!l.ideName || /code/i.test(l.ideName)));
 }
 
+/** @param {string[]} args */
 function launch(args) {
   // Started from a VS Code terminal the panel inherits VSCODE_*/ELECTRON_*: with them Code.exe starts as an internal
   // process (or rejects --user-data-dir) instead of the application. They are all removed.
@@ -60,6 +76,7 @@ function launch(args) {
   spawn(VSCODE.exe, [...pre, ...args], { env, detached: true, stdio: "ignore", windowsHide: false }).unref();
 }
 
+/** @returns {Promise<{ started?: boolean, error?: string }>} */
 async function ensureVsCode() {
   if (extensionWindows().length) return { started: false };
   launch(WORKSPACE && fs.existsSync(WORKSPACE) ? ["--new-window", WORKSPACE] : ["--new-window"]);
@@ -70,7 +87,14 @@ async function ensureVsCode() {
   return { started: true };
 }
 
-let queue = Promise.resolve(); // one at a time: two opens with send would fight over the focus
+/** @type {Promise<unknown>} one at a time: two opens with send would fight over the focus */
+let queue = Promise.resolve();
+/**
+ * Opens a Claude Code link in VS Code (only vscode://anthropic.claude-code/open links are allowed).
+ * @param {unknown} url
+ * @param {{ send?: boolean }} [opts]
+ * @returns {Promise<OpenResult>}
+ */
 export function openInVsCode(url, { send = false } = {}) {
   const run = () => openNow(url, send);
   const p = queue.then(run, run);
@@ -78,6 +102,11 @@ export function openInVsCode(url, { send = false } = {}) {
   return p;
 }
 
+/**
+ * @param {unknown} url
+ * @param {boolean} send
+ * @returns {Promise<OpenResult>}
+ */
 async function openNow(url, send) {
   if (typeof url !== "string" || !ALLOWED.test(url)) return { ok: false, reason: "url_no_permitida" };
   if (!fs.existsSync(VSCODE.exe)) return { ok: false, reason: "code_no_encontrado", code: VSCODE.exe };

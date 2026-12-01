@@ -18,7 +18,14 @@ import { log, request } from "./ui-worker.mjs";
 import { ownerLabelFor, storageFileFor } from "./windows.mjs";
 
 const SID_RE = /^[0-9a-f-]{36}$/i;
+/** @type {Record<string, "yes" | "no">} */
 const KEY_DECISION = { 1: "yes", y: "yes", enter: "yes", 2: "no", n: "no", esc: "no" };
+/**
+ * The result of `fn`, or null when it throws.
+ * @template T
+ * @param {() => T} fn
+ * @returns {T | null}
+ */
 const safe = (fn) => {
   try {
     return fn();
@@ -27,7 +34,10 @@ const safe = (fn) => {
   }
 };
 
-/** Worker arguments that identify a session's chat: id, title candidates and owner window label. */
+/**
+ * Worker arguments that identify a session's chat: id, title candidates and owner window label.
+ * @param {Pick<import("../sessions/collect.mjs").SessionRow, "session_id" | "title" | "auto_title" | "cwd">} row
+ */
 export function sessionTarget(row) {
   return {
     session: row.session_id,
@@ -39,6 +49,8 @@ export function sessionTarget(row) {
 /**
  * The session row and its worker arguments, or { error } when it cannot be targeted. Callers test `args`, which is
  * absent exactly when `error` is set.
+ * @param {string} id
+ * @param {{ live?: boolean }} [opts]
  * @returns {{ error: string, row?: undefined, args?: undefined } | { error?: undefined, row: NonNullable<ReturnType<typeof sessionRow>>, args: ReturnType<typeof sessionTarget> }}
  */
 function resolve(id, { live = true } = {}) {
@@ -94,6 +106,11 @@ export async function respondToSession(id, { decision, keys, options, expect } =
   return out;
 }
 
+/**
+ * Pastes and sends a message in the session's chat.
+ * @param {string} id
+ * @param {unknown} text
+ */
 export async function sendToSession(id, text) {
   if (!KEYBOARD_ON) return disabled();
   const msg = String(text ?? "").trim();
@@ -110,6 +127,7 @@ export async function sendToSession(id, text) {
   return out;
 }
 
+/** @param {string} id */
 export async function closeSession(id) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id);
@@ -122,6 +140,8 @@ export async function closeSession(id) {
 /**
  * Brings the session's chat to the front. A closed session is reopened through the open link, but only in its owner
  * window (focused first); with no known owner window nothing is sent (reason window_unknown).
+ * @param {string} id
+ * @param {{ prompt?: unknown }} [opts]
  */
 export async function revealSession(id, { prompt = "" } = {}) {
   if (!KEYBOARD_ON) return disabled();
@@ -136,7 +156,10 @@ export async function revealSession(id, { prompt = "" } = {}) {
   return out;
 }
 
-/** Read only: where the session's chat is and what an action would do. */
+/**
+ * Read only: where the session's chat is and what an action would do.
+ * @param {string} id
+ */
 export async function locateSession(id) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id, { live: false });

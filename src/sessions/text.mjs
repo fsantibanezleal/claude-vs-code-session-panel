@@ -15,6 +15,7 @@ import path from "node:path";
  * @property {string} [skill]
  * @property {string} [command]
  * @property {string} [prompt]
+ * @property {string} [url]
  * @property {string} [content] what a Write call writes
  * @property {string} [new_source] what a NotebookEdit call writes
  * @property {string} [old_string]
