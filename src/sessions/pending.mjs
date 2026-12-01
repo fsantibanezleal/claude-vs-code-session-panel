@@ -156,7 +156,7 @@ export function pendingRequest(sessionId) {
       manual: false,
       summary: `Editar ${
         String(d.file_path ?? "")
-          .split(/[/]/)
+          .split(/[\\/]/)
           .pop() || "un archivo"
       }`,
       detail: d,
