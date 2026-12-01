@@ -10,9 +10,68 @@ import { CLAUDE_HOME, DEPRIORITIZED_REPOS } from "../config.mjs";
 import { actionLabel, clip, humanPrompt, normPath, textOf } from "./text.mjs";
 import { reposIn, roots } from "./workspace.mjs";
 
+/** @typedef {import("./text.mjs").TranscriptRecord} TranscriptRecord */
+
 const HEAD_BYTES = 256 * 1024;
 export const TAIL_BYTES = 768 * 1024;
 
+/**
+ * A file the session wrote or edited, or one the assistant mentioned (`mention`).
+ * @typedef {object} WrittenFile
+ * @property {string} path
+ * @property {string} op creado | editado | mencionado
+ * @property {string | null} [at] ISO time of the last write
+ * @property {boolean} [mention]
+ */
+
+/**
+ * A pull request cited in the conversation.
+ * @typedef {object} CitedPr
+ * @property {"ado" | "github"} provider
+ * @property {string} [org] Azure DevOps organization URL
+ * @property {string} repo
+ * @property {number} id
+ * @property {string} [url]
+ */
+
+/**
+ * What the monitor takes from a transcript (summarizeTranscript). Keys after `model` appear when the transcript
+ * has the data, except the ones every summary ends with (todos, edited_files, written, work_items, prs, asks_question).
+ * @typedef {object} TranscriptSummary
+ * @property {string} transcript_path
+ * @property {string} transcript_mtime ISO time
+ * @property {number} size_mb
+ * @property {string | null} title
+ * @property {string | null} first_prompt
+ * @property {string | null} last_prompt
+ * @property {string | null} last_response
+ * @property {string | null} last_activity ISO time
+ * @property {string | null} cwd
+ * @property {string | null} git_branch
+ * @property {string[]} repos
+ * @property {string | null} model
+ * @property {string} [custom_title]
+ * @property {string | null} [pending_question]
+ * @property {boolean} [ends_with_tool]
+ * @property {string} [last_prompt_live] only while the scan runs
+ * @property {string} [last_assistant_at]
+ * @property {number} [context_tokens]
+ * @property {number} [context_pct]
+ * @property {{ tool: string | undefined, label: string | null, at: string | null }} [last_action]
+ * @property {{ text: string | null, status: string | undefined }[]} todos
+ * @property {boolean} asks_question
+ * @property {{ file: string, at: string | null }[]} edited_files
+ * @property {WrittenFile[]} written
+ * @property {number[]} work_items
+ * @property {CitedPr[]} prs
+ */
+
+/**
+ * @param {string} file
+ * @param {number} start
+ * @param {number} length
+ * @returns {string}
+ */
 export function readSlice(file, start, length) {
   const fd = fs.openSync(file, "r");
   try {
@@ -24,10 +83,17 @@ export function readSlice(file, start, length) {
   }
 }
 
+/**
+ * The JSON lines of a text, skipping empty and cut ones.
+ * @param {string} text
+ * @param {{ dropFirst?: boolean, dropLast?: boolean }} [opts]
+ * @returns {TranscriptRecord[]}
+ */
 export function parseLines(text, { dropFirst = false, dropLast = false } = {}) {
   const lines = text.split("\n");
   if (dropFirst) lines.shift();
   if (dropLast) lines.pop();
+  /** @type {TranscriptRecord[]} */
   const out = [];
   for (const l of lines) {
     if (!l.trim()) continue;
@@ -49,9 +115,14 @@ const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const MENTION_RE =
   /\]\((?!https?:|vscode:|#)([^)\s]+\.(?:html?|md|pdf|pptx|xlsx|docx|svg|png))\)|`([^`\s]+\.(?:html?|md|pdf|pptx|xlsx|docx|svg|png))`/gi;
 
+/** @type {Map<string, { key: string, info: TranscriptSummary }>} */
 const trCache = new Map();
 
-/** Igual que readTranscript, pero reutiliza el resultado si el archivo no cambio (el panel consulta cada pocos segundos). */
+/**
+ * Igual que readTranscript, pero reutiliza el resultado si el archivo no cambio (el panel consulta cada pocos segundos).
+ * @param {string} file
+ * @returns {TranscriptSummary | null} null when the file cannot be read
+ */
 export function summarizeTranscript(file) {
   let st;
   try {
@@ -68,7 +139,12 @@ export function summarizeTranscript(file) {
   return info;
 }
 
-/** Lee cabeza y cola de un transcript y extrae lo necesario para el monitor. */
+/**
+ * Lee cabeza y cola de un transcript y extrae lo necesario para el monitor.
+ * @param {string} file
+ * @param {fs.Stats} st
+ * @returns {TranscriptSummary}
+ */
 function readTranscript(file, st) {
   const size = st.size;
   const head = parseLines(readSlice(file, 0, Math.min(size, HEAD_BYTES)), { dropLast: size > HEAD_BYTES });
@@ -76,19 +152,26 @@ function readTranscript(file, st) {
   const tail =
     size <= HEAD_BYTES ? head : parseLines(readSlice(file, tailStart, size - tailStart), { dropFirst: tailStart > 0 });
 
+  /** @type {TranscriptSummary} */
   const info = {
     transcript_path: file,
     transcript_mtime: st.mtime.toISOString(),
     size_mb: Math.round((size / 1048576) * 10) / 10,
     title: null,
-    first_prompt: /** @type {string | null} */ (null),
+    first_prompt: null,
     last_prompt: null,
-    last_response: /** @type {string | null} */ (null),
+    last_response: null,
     last_activity: null,
     cwd: null,
     git_branch: null,
-    repos: /** @type {string[]} */ ([]),
+    repos: [],
     model: null,
+    todos: [],
+    asks_question: false,
+    edited_files: [],
+    written: [],
+    work_items: [],
+    prs: [],
   };
 
   for (const r of head) {
@@ -98,11 +181,16 @@ function readTranscript(file, st) {
       break;
     }
   }
+  /** @type {Map<string, number>} */
   const repoCount = new Map();
-  const edited = new Map(); // archivo -> ultima vez que esta sesion lo edito
-  const written = new Map(); // archivo (normalizado) -> { path, op, at }: base de "archivos generados"
+  /** @type {Map<string, string | null>} archivo -> ultima vez que esta sesion lo edito */
+  const edited = new Map();
+  /** @type {Map<string, WrittenFile>} archivo (normalizado) -> { path, op, at }: base de "archivos generados" */
+  const written = new Map();
+  /** @type {Set<number>} */
   const workItems = new Set();
-  const prs = new Map(); // url -> { repo, id }
+  /** @type {Map<string, CitedPr>} url -> { repo, id } */
+  const prs = new Map();
   for (const r of tail) {
     if (r.type === "user" || r.type === "assistant") {
       const raw = textOf(r.message?.content);
@@ -162,7 +250,12 @@ function readTranscript(file, st) {
         }
         const fp = c.input?.file_path ?? c.input?.notebook_path;
         // Los archivos temporales (scratchpad, %TEMP%) no son del proyecto: ni se listan ni generan conflictos.
-        if (EDIT_TOOLS.has(c.name) && typeof fp === "string" && !/[\\/](temp|tmp|scratchpad)[\\/]/i.test(fp)) {
+        if (
+          c.name &&
+          EDIT_TOOLS.has(c.name) &&
+          typeof fp === "string" &&
+          !/[\\/](temp|tmp|scratchpad)[\\/]/i.test(fp)
+        ) {
           const key = normPath(fp);
           edited.set(key, r.timestamp ?? null);
           // "creado" si la sesion lo escribio con Write antes que nada; si no, "editado".
@@ -182,7 +275,7 @@ function readTranscript(file, st) {
   info.last_prompt = info.last_prompt_live ?? info.last_prompt;
   delete info.last_prompt_live;
   // Repos de control (config.deprioritizedRepos): casi todo pasa por ahi, asi que van al final.
-  const peso = ([n, c]) => (DEPRIORITIZED_REPOS.has(n.toLowerCase()) ? c / 1000 : c);
+  const peso = (/** @type {[string, number]} */ [n, c]) => (DEPRIORITIZED_REPOS.has(n.toLowerCase()) ? c / 1000 : c);
   info.repos = [...repoCount.entries()]
     .sort((a, b) => peso(b) - peso(a))
     .slice(0, 3)
@@ -200,11 +293,18 @@ function readTranscript(file, st) {
   return info;
 }
 
+/** @param {string} cwd */
 export function projectSlug(cwd) {
   return path.resolve(cwd).replace(/[^A-Za-z0-9]/g, "-");
 }
 
-/** Ubica el transcript de una sesion (por cwd y, si no, buscando en todos los proyectos). */
+/**
+ * Ubica el transcript de una sesion (por cwd y, si no, buscando en todos los proyectos).
+ * @param {string} sessionId
+ * @param {string | null | undefined} cwd
+ * @param {string | null | undefined} hint a known path, used when it exists
+ * @returns {string | null}
+ */
 export function findTranscript(sessionId, cwd, hint) {
   if (hint && fs.existsSync(hint)) return hint;
   const base = path.join(CLAUDE_HOME, "projects");
@@ -225,10 +325,17 @@ export function findTranscript(sessionId, cwd, hint) {
   return null;
 }
 
+/**
+ * Transcripts modified in the last `hours` hours.
+ * @param {number} hours
+ * @returns {{ sessionId: string, path: string }[]}
+ */
 export function recentTranscripts(hours) {
   const base = path.join(CLAUDE_HOME, "projects");
   const limit = Date.now() - hours * 3600e3;
+  /** @type {{ sessionId: string, path: string }[]} */
   const out = [];
+  /** @type {string[]} */
   let dirs = [];
   try {
     dirs = fs.readdirSync(base);
@@ -291,8 +398,14 @@ export function firstEventAt(file) {
  */
 const WRITE_RE =
   /"name":"(Write|Edit|MultiEdit|NotebookEdit)","input":\{"(?:file_path|notebook_path)":"((?:[^"\\]|\\.)+)"/g;
-const writeScan = new Map(); // transcript -> { offset, map: Map(norm -> { path, op }) }
+/** @type {Map<string, { offset: number, map: Map<string, WrittenFile> }>} transcript -> { offset, map: Map(norm -> { path, op }) } */
+const writeScan = new Map();
 
+/**
+ * Files written or edited anywhere in a transcript (incremental).
+ * @param {string} file
+ * @returns {WrittenFile[]}
+ */
 export function scanWrites(file) {
   let size;
   try {

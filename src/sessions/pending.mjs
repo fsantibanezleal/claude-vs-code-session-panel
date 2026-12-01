@@ -13,6 +13,42 @@ import { findTranscript, parseLines, readSlice, TAIL_BYTES } from "./transcript.
 // si ninguno tiene su `tool_result` todavía, la sesión está esperando que apruebes esa(s) herramienta(s).
 const EDIT_DIFF_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
+/**
+ * What the permission dialog of an edit tool shows.
+ * @typedef {object} PendingDiff
+ * @property {string | undefined} file_path
+ * @property {string | null} old
+ * @property {string | null} new
+ */
+
+/**
+ * A question of an AskUserQuestion call, clipped for the panel.
+ * @typedef {object} PendingQuestion
+ * @property {string | null} question
+ * @property {string | null} header
+ * @property {boolean} multiSelect
+ * @property {{ label: string | null, description: string | null }[]} options
+ */
+
+/**
+ * What a session waits for the person to approve (see pendingRequest).
+ * @typedef {object} PendingRequest
+ * @property {string | undefined} id the tool call id
+ * @property {string | undefined} tool
+ * @property {string | null} at ISO time of the request
+ * @property {string | null} label
+ * @property {"choice" | "plan" | "command" | "edit" | "tool"} kind
+ * @property {boolean} manual true when only the person can answer (not one key)
+ * @property {string | null} summary
+ * @property {PendingQuestion[]} [questions] kind choice
+ * @property {{ plan: string | null } | { command: string | null, description: string | null } | PendingDiff
+ *   | { input: string | null }} [detail] by kind: plan, command, edit, tool
+ */
+
+/**
+ * @param {import("./text.mjs").ContentBlock} c an Edit, Write, MultiEdit or NotebookEdit call
+ * @returns {PendingDiff}
+ */
 function diffOf(c) {
   const i = c.input ?? {};
   if (c.name === "Write") return { file_path: i.file_path, old: "", new: clip(i.content, 1200) };
@@ -20,8 +56,8 @@ function diffOf(c) {
   if (c.name === "MultiEdit" && Array.isArray(i.edits)) {
     return {
       file_path: i.file_path,
-      old: clip(i.edits.map((e) => e.old_string).join("\n⋯\n"), 1200),
-      new: clip(i.edits.map((e) => e.new_string).join("\n⋯\n"), 1200),
+      old: clip(i.edits.map((e) => e.old_string ?? "").join("\n⋯\n"), 1200),
+      new: clip(i.edits.map((e) => e.new_string ?? "").join("\n⋯\n"), 1200),
     };
   }
   return { file_path: i.file_path, old: clip(i.old_string, 1200), new: clip(i.new_string, 1200) };
@@ -32,6 +68,10 @@ function diffOf(c) {
  *  - kind "command"|"edit"|"plan"|"tool": binario (Aprobar = tecla "1", Rechazar = Esc).
  *  - kind "choice": pregunta de preferencias; la decide la persona. Si es una sola pregunta de
  *    selección única, cada opción trae la tecla que la elige; si es múltiple, manual: true.
+ */
+/**
+ * @param {string} sessionId
+ * @returns {PendingRequest | null}
  */
 export function pendingRequest(sessionId) {
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("session_id inválido");
@@ -48,8 +88,9 @@ export function pendingRequest(sessionId) {
   const recs = parseLines(readSlice(file, start, size - start), { dropFirst: start > 0 });
 
   // Último mensaje del asistente con tool_use, y todos los tool_result que vinieron después.
-  /** @type {{ uses: ReturnType<typeof parseLines>, at: string | null } | null} */
+  /** @type {{ uses: import("./text.mjs").ContentBlock[], at: string | null } | null} */
   let lastUse = null;
+  /** @type {Set<string>} */
   const resolved = new Set();
   for (const r of recs) {
     if (r.isSidechain) continue;
@@ -66,7 +107,7 @@ export function pendingRequest(sessionId) {
     }
   }
   if (!lastUse) return null;
-  const pend = lastUse.uses.filter((c) => !resolved.has(c.id));
+  const pend = lastUse.uses.filter((c) => !(c.id && resolved.has(c.id)));
   if (!pend.length) return null; // ya respondidas: no hay permiso en espera
 
   const c = pend[0]; // el diálogo pregunta de a una herramienta
@@ -107,7 +148,7 @@ export function pendingRequest(sessionId) {
       detail: { command: clip(c.input?.command, 1500), description: clip(c.input?.description, 200) },
     };
   }
-  if (EDIT_DIFF_TOOLS.has(c.name)) {
+  if (c.name && EDIT_DIFF_TOOLS.has(c.name)) {
     const d = diffOf(c);
     return {
       ...base,

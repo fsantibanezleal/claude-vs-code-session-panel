@@ -35,7 +35,12 @@ const local =
   process.env.LOCALAPPDATA ??
   (IS_WIN ? path.join(os.homedir(), "AppData", "Local") : path.join(os.homedir(), ".local", "share"));
 
-/** Env var lookup: PANEL_<name>, then the given alternative names (first defined wins). */
+/**
+ * Env var lookup: PANEL_<name>, then the given alternative names (first defined wins).
+ * @param {string} name
+ * @param {...string} alt
+ * @returns {string | undefined}
+ */
 function env(name, ...alt) {
   for (const k of [`PANEL_${name}`, ...alt]) {
     const v = process.env[k];
@@ -43,19 +48,60 @@ function env(name, ...alt) {
   }
   return undefined;
 }
-const envBool = (v) => (v === undefined ? undefined : !/^(0|false|no|off)$/i.test(v));
-const envNum = (v) => (v === undefined || !Number.isFinite(Number(v)) ? undefined : Number(v));
-const envList = (v) =>
+const envBool = (/** @type {string | undefined} */ v) => (v === undefined ? undefined : !/^(0|false|no|off)$/i.test(v));
+const envNum = (/** @type {string | undefined} */ v) =>
+  v === undefined || !Number.isFinite(Number(v)) ? undefined : Number(v);
+const envList = (/** @type {string | undefined} */ v) =>
   v === undefined
     ? undefined
     : v
         .split(path.delimiter)
-        .map((s) => s.trim())
+        .map((/** @type {string} */ s) => s.trim())
         .filter(Boolean);
-const pick = (...vals) => vals.find((v) => v !== undefined && v !== null);
+/**
+ * @template {unknown[]} T
+ * @typedef {Exclude<T[number], null | undefined> | (T extends [...unknown[], infer L] ? ([L] extends [NonNullable<L>] ? never : undefined) : undefined)} PickResult
+ */
+
+/**
+ * First value that is neither undefined nor null; undefined when none is, unless the last candidate is a default.
+ * @template {unknown[] | []} T
+ * @param {T} vals
+ * @returns {PickResult<T>}
+ */
+const pick = (...vals) => /** @type {PickResult<T>} */ (vals.find((v) => v !== undefined && v !== null));
 
 export const CONFIG_FILE = path.resolve(env("CONFIG") ?? path.join(roaming, APP_NAME, "config.json"));
 
+/**
+ * The JSON config file (see config.example.json); every key is optional and read as written, without validation.
+ * @typedef {object} ConfigFile
+ * @property {string} [profile]
+ * @property {number} [port]
+ * @property {string} [claudeHome]
+ * @property {string[]} [workspaceRoots]
+ * @property {string[]} [deprioritizedRepos]
+ * @property {string[]} [stopwords]
+ * @property {{types?: string[], groups?: string[], groupsLabel?: string}} [tags]
+ * @property {string} [dataDir]
+ * @property {string} [database]
+ * @property {string} [projectsDir]
+ * @property {string} [attachmentsDir]
+ * @property {boolean} [projectsHistory]
+ * @property {Record<string, number>} [limits]
+ * @property {number} [reservationHours]
+ * @property {{enabled?: boolean, model?: string, claudeExe?: string, cwd?: string}} [scribe]
+ * @property {{label?: string, exe?: string, userDataDir?: string, workspace?: string, titlePattern?: string}} [vscode]
+ * @property {boolean} [keyboard]
+ * @property {{org?: string}} [azureDevOps]
+ * @property {{enabled?: boolean}} [github]
+ * @property {string} [locale]
+ * @property {number} [staleHours]
+ * @property {number} [conflictHours]
+ * @property {number} [permissionWaitSeconds]
+ */
+
+/** @returns {ConfigFile} */
 function readConfigFile() {
   try {
     const raw = fs.readFileSync(CONFIG_FILE, "utf8").replace(/^\uFEFF/, "");
@@ -66,13 +112,22 @@ function readConfigFile() {
   }
 }
 const file = readConfigFile();
-const sub = (k) => (file[k] && typeof file[k] === "object" ? file[k] : {});
+/**
+ * A sub-object of the config file, or an empty one.
+ * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github"} K
+ * @param {K} k
+ * @returns {NonNullable<ConfigFile[K]>}
+ */
+const sub = (k) => {
+  const v = file[k];
+  return v && typeof v === "object"
+    ? /** @type {NonNullable<ConfigFile[K]>} */ (v)
+    : /** @type {NonNullable<ConfigFile[K]>} */ ({});
+};
 /** Expands %VAR% and a leading ~ in paths coming from the config file. */
-const expand = (p) =>
-  typeof p !== "string"
-    ? p
-    : p.replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m).replace(/^~(?=$|[\\/])/, os.homedir());
-const resolvePath = (p) => (p ? path.resolve(expand(p)) : null);
+const expand = (/** @type {string} */ p) =>
+  p.replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m).replace(/^~(?=$|[\\/])/, os.homedir());
+const resolvePath = (/** @type {string | null | undefined} */ p) => (p ? path.resolve(expand(p)) : null);
 
 // ---------- identity ----------
 export const PROFILE = String(pick(env("PROFILE"), file.profile, "default"));
@@ -93,11 +148,13 @@ export const CLAUDE_HOME = path.resolve(
  */
 export const WORKSPACE_ROOTS = (envList(env("WORKSPACE_ROOTS")) ?? file.workspaceRoots ?? [])
   .map(resolvePath)
-  .filter(Boolean);
+  .filter((p) => p !== null);
 /** Repos that almost every session touches (a control-plane repo): listed last and ignored for suggestions. */
-export const DEPRIORITIZED_REPOS = new Set((file.deprioritizedRepos ?? []).map((s) => String(s).toLowerCase()));
+export const DEPRIORITIZED_REPOS = new Set(
+  (file.deprioritizedRepos ?? []).map((/** @type {string} */ s) => String(s).toLowerCase()),
+);
 /** Extra words ignored when suggesting a project for a session (besides the built-in generic ones). */
-export const STOPWORDS = (file.stopwords ?? []).map((s) => String(s).toLowerCase());
+export const STOPWORDS = (file.stopwords ?? []).map((/** @type {string} */ s) => String(s).toLowerCase());
 /** Tag families shown in Projects: one "type" per project and "groups" (area, team, client...). */
 const tags = sub("tags");
 export const TAGS = {
@@ -209,6 +266,7 @@ export const GITHUB_ON = pick(envBool(env("GITHUB")), sub("github").enabled, tru
  * default keeps the formatting it was written with. Dates are always shown in the machine's (and the browser's) own
  * time zone; there is no time zone setting.
  */
+/** @param {string | null | undefined} v */
 function pickLocale(v) {
   if (v === undefined || v === null || v === "") return "es-CL";
   try {

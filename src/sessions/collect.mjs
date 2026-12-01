@@ -13,6 +13,73 @@ import { findTranscript, recentTranscripts, scanWrites, summarizeTranscript } fr
 import { readVscodeUnread } from "./vscode-state.mjs";
 import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
 
+/**
+ * One row of the unified session list (what /api/sesiones serves per session).
+ * @typedef {object} SessionRow
+ * @property {string} session_id
+ * @property {string} short_id first 8 characters of the id
+ * @property {string} state necesita_input | trabajando | esperando | en_pausa | vacia | cerrada
+ * @property {string} title the person's title, else the transcript's, else the first prompt
+ * @property {string | null} auto_title
+ * @property {boolean} pinned
+ * @property {boolean} archived
+ * @property {boolean} unseen
+ * @property {string | null} finished_at ISO time of the last reply
+ * @property {string | null} note
+ * @property {string | null} note_kind
+ * @property {boolean} auto_accept
+ * @property {{ file: string, at: string | null }[]} edited_files
+ * @property {import("./assets.mjs").Asset[]} assets
+ * @property {{ id: number, url: string }[]} work_items
+ * @property {import("./transcript.mjs").CitedPr[]} prs
+ * @property {number | null} context_pct
+ * @property {{ text: string | null, status: string | undefined }[]} todos
+ * @property {{ tool: string | undefined, label: string | null, at: string | null } | null} last_action
+ * @property {SessionConflict[]} conflicts
+ * @property {string | null} workspace repo or folder name of the working directory
+ * @property {string | null} cwd
+ * @property {string[]} repos
+ * @property {string | null} git_branch
+ * @property {string | null} first_prompt
+ * @property {string | null} last_prompt
+ * @property {string | null} last_response
+ * @property {string | null} needs_input_detail
+ * @property {boolean} asks_question
+ * @property {string} open_url
+ * @property {string | null} turn_started_at
+ * @property {number | null} last_turn_secs
+ * @property {string | null} last_activity ISO time
+ * @property {string | null} started_at
+ * @property {number | null | undefined} pid the process id while alive
+ * @property {string | null} entrypoint
+ * @property {string | null} model
+ * @property {number | null} transcript_mb
+ * @property {string | null} transcript_path
+ * @property {boolean} hooks_active
+ */
+
+/**
+ * Another live session that edited the same file recently.
+ * @typedef {object} SessionConflict
+ * @property {string} file
+ * @property {{ short_id: string, title: string, open_url: string }[]} with
+ */
+
+/**
+ * The session list with its counters (collectSessions).
+ * @typedef {object} SessionList
+ * @property {string} generated_at ISO time
+ * @property {number} hours
+ * @property {number} archived_count
+ * @property {boolean} unread_source whether VS Code unread marks were available
+ * @property {number} unseen_count
+ * @property {SessionRow[]} sessions
+ */
+
+/**
+ * @param {string | null | undefined} cwd
+ * @returns {string | null}
+ */
 function repoFromCwd(cwd) {
   if (!cwd) return null;
   const root = rootOf(cwd);
@@ -22,11 +89,13 @@ function repoFromCwd(cwd) {
 }
 
 /** Enlace que abre la conversacion en la extension de VS Code (handler /open de anthropic.claude-code). */
+/** @param {string} id */
 export const openUrl = (id) => `vscode://anthropic.claude-code/open?session=${encodeURIComponent(id)}`;
 
 /**
  * Lista unificada de sesiones. `hours`: ventana para incluir sesiones cerradas recientes.
  * @param {{ hours?: number, includeArchived?: boolean, staleHours?: number, conflictHours?: number, only?: string[] | null }} [opts]
+ * @returns {SessionList}
  */
 export function collectSessions({
   hours = 12,
@@ -41,6 +110,7 @@ export function collectSessions({
   const unread = readVscodeUnread();
   // only: solo esas sesiones, sin importar su antiguedad (abrir un chat viejo en el panel).
   const ids = new Set(only ?? [...live.keys()]);
+  /** @type {Map<string, string>} */
   const hint = new Map();
   if (!only) {
     for (const t of recentTranscripts(hours)) {
@@ -55,6 +125,7 @@ export function collectSessions({
   for (const l of live.values()) learnFromCwd(l.cwd);
   for (const h of hooks.values()) learnFromCwd(h.cwd);
 
+  /** @type {SessionRow[]} */
   const rows = [];
   for (const id of ids) {
     const l = live.get(id) ?? null;
@@ -143,7 +214,11 @@ export function collectSessions({
   };
 }
 
-/** Fila de una sesion cualquiera (aunque sea vieja o este archivada), con el mismo formato que /api/sesiones. */
+/**
+ * Fila de una sesion cualquiera (aunque sea vieja o este archivada), con el mismo formato que /api/sesiones.
+ * @param {string} sessionId
+ * @returns {SessionRow | null}
+ */
 export function sessionRow(sessionId) {
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("session_id inválido");
   return collectSessions({ only: [sessionId.toLowerCase()], includeArchived: true }).sessions[0] ?? null;
@@ -153,15 +228,20 @@ export function sessionRow(sessionId) {
  * Dos sesiones vivas que editaron el mismo archivo en las ultimas CONFLICT_HOURS horas:
  * riesgo de pisarse cambios (o de que una trabaje sobre una version vieja).
  */
+/**
+ * @param {SessionRow[]} rows
+ * @param {number} [conflictHours]
+ */
 function markConflicts(rows, conflictHours = CONFLICT_HOURS) {
   const limit = Date.now() - conflictHours * 3600e3;
+  /** @type {Map<string, SessionRow[]>} */
   const byFile = new Map();
   for (const r of rows) {
     if (r.state === "cerrada") continue;
     for (const f of r.edited_files) {
       if (f.at && ms(f.at) < limit) continue;
       if (!byFile.has(f.file)) byFile.set(f.file, []);
-      byFile.get(f.file).push(r);
+      byFile.get(f.file)?.push(r);
     }
   }
   for (const [file, rs] of byFile) {
@@ -175,22 +255,30 @@ function markConflicts(rows, conflictHours = CONFLICT_HOURS) {
   }
 }
 
-/** Sesiones con actividad hoy, agrupadas por repo: base del resumen del dia. */
+/**
+ * Sesiones con actividad hoy, agrupadas por repo: base del resumen del dia.
+ * @returns {{ date: string, total: number, groups: [string, SessionRow[]][] }}
+ */
 export function dailySummary() {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   const { sessions } = collectSessions({ hours: 24, includeArchived: true });
   const today = sessions.filter((s) => ms(s.last_activity) >= start.getTime());
+  /** @type {Map<string, SessionRow[]>} */
   const groups = new Map();
   for (const s of today) {
     const key = s.repos[0] ?? s.workspace ?? "otros";
     if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(s);
+    groups.get(key)?.push(s);
   }
   // The local day (the UTC day of local midnight is the previous day east of UTC).
   return { date: localDay(start), total: today.length, groups: [...groups.entries()] };
 }
 
+/**
+ * @param {string | null | undefined} iso
+ * @returns {string}
+ */
 export function ago(iso) {
   if (!iso) return "—";
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));

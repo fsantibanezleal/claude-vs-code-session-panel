@@ -13,6 +13,14 @@ import { ms } from "./text.mjs";
  *   vacia           viva pero sin ningun pedido todavia
  *   cerrada         el proceso ya no existe
  */
+/**
+ * @param {import("./registry.mjs").LiveEntry | null | undefined} live
+ * @param {import("./db.mjs").HookRow | null | undefined} hook
+ * @param {import("./transcript.mjs").TranscriptSummary | null | undefined} tr
+ * @param {string | null | undefined} lastActivity
+ * @param {number} [staleHours]
+ * @returns {string}
+ */
 export function deriveState(live, hook, tr, lastActivity, staleHours = STALE_HOURS) {
   if (!live?.alive) return "cerrada";
   if (live.status === "waiting" || live.waiting_for) return "necesita_input";
@@ -25,11 +33,19 @@ export function deriveState(live, hook, tr, lastActivity, staleHours = STALE_HOU
   return "esperando";
 }
 
+/** @type {Record<string, number>} */
 const ORDER = { necesita_input: 0, trabajando: 2, esperando: 3, en_pausa: 4, vacia: 5, cerrada: 6 };
 // Igual que el panel: sin ver (terminadas) → trabajando → tu turno; dentro, la que termino mas reciente primero.
+/** @param {{ state: string, unseen?: boolean }} r */
 export const rank = (r) =>
   r.state === "necesita_input" ? 0 : r.unseen && r.state !== "trabajando" ? 1 : ORDER[r.state];
 
+/**
+ * @param {import("./registry.mjs").LiveEntry | null | undefined} live
+ * @param {import("./db.mjs").HookRow | null | undefined} hook
+ * @param {import("./transcript.mjs").TranscriptSummary | null | undefined} tr
+ * @returns {string}
+ */
 export function waitingText(live, hook, tr) {
   if (tr?.pending_question) return `Pregunta: ${tr.pending_question}`;
   const w = live?.waiting_for ?? "";

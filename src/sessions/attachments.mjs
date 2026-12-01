@@ -9,6 +9,11 @@ import { ATTACHMENTS } from "../config.mjs";
 
 const SID_RE = /^[0-9a-f-]{36}$/i;
 
+/**
+ * A file name that is safe to write under the attachments folder.
+ * @param {string | null | undefined} name
+ * @returns {string}
+ */
 export function safeFileName(name) {
   const base = path
     .basename(String(name ?? ""))
@@ -27,6 +32,10 @@ const PANEL_FILE = /^\d{8}-\d{6}_/;
  * Deletes attachments older than `dias` days. Only what the panel wrote: session-id folders and files named with the
  * panel's stamp. The attachments folder is configurable (attachmentsDir), so anything else in it may be the user's
  * (review D3.5, 2026-11-30: every old file of every subfolder used to be deleted).
+ */
+/**
+ * @param {string} [dir]
+ * @param {number} [dias]
  */
 function limpiar(dir = ATTACHMENTS.dir, dias = ATTACHMENTS.dias) {
   const corte = Date.now() - dias * 86400000;
@@ -49,7 +58,14 @@ function limpiar(dir = ATTACHMENTS.dir, dias = ATTACHMENTS.dias) {
   }
 }
 
-/** Guarda un adjunto y devuelve { ok, path, name, size } o { ok:false, reason }. */
+/**
+ * Guarda un adjunto y devuelve { ok, path, name, size } o { ok:false, reason }.
+ * @param {string} sessionId
+ * @param {string | null | undefined} name
+ * @param {Buffer} buf
+ * @param {{ dir?: string }} [opts]
+ * @returns {{ ok: true, path: string, name: string, size: number } | { ok: false, reason: string }}
+ */
 export function saveAttachment(sessionId, name, buf, { dir = ATTACHMENTS.dir } = {}) {
   if (!SID_RE.test(String(sessionId))) return { ok: false, reason: "sesion_invalida" };
   if (!Buffer.isBuffer(buf) || !buf.length) return { ok: false, reason: "vacio" };
@@ -58,7 +74,7 @@ export function saveAttachment(sessionId, name, buf, { dir = ATTACHMENTS.dir } =
   const sd = path.join(dir, sessionId.toLowerCase());
   fs.mkdirSync(sd, { recursive: true });
   const d = new Date();
-  const p2 = (n) => String(n).padStart(2, "0");
+  const p2 = (/** @type {number} */ n) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const safe = safeFileName(name);
   let fp = path.join(sd, `${stamp}_${safe}`);

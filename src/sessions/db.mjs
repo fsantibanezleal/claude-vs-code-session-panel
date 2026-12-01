@@ -42,7 +42,55 @@ CREATE TABLE IF NOT EXISTS agent_session_meta (
 );
 `;
 
-/** Columnas agregadas despues de la primera version: ALTER idempotente. */
+/**
+ * A row of agent_sessions, written by the Claude Code hooks (see AGENT_SESSIONS_SQL).
+ * @typedef {object} HookRow
+ * @property {string} session_id
+ * @property {string | null} cwd
+ * @property {string | null} transcript_path
+ * @property {string | null} state iniciada | trabajando | necesita_input | esperando | cerrada
+ * @property {string | null} state_detail
+ * @property {string | null} first_prompt
+ * @property {string | null} last_prompt
+ * @property {string | null} last_summary
+ * @property {string | null} turn_started_at
+ * @property {number | null} last_turn_secs
+ * @property {string | null} started_at
+ * @property {string | null} ended_at
+ * @property {string | null} last_event
+ * @property {string | null} last_event_at
+ */
+
+/**
+ * A row of agent_session_meta, written from the panel (see AGENT_SESSIONS_SQL).
+ * @typedef {object} MetaRow
+ * @property {string} session_id
+ * @property {number} pinned 0 or 1
+ * @property {string | null} archived_at
+ * @property {string | null} note
+ * @property {string | null} note_kind one of NOTE_KINDS, or null
+ * @property {number} auto_accept 0 or 1
+ * @property {string | null} custom_title
+ * @property {string | null} seen_at
+ * @property {string | null} updated_at
+ */
+
+/**
+ * What setSessionMeta accepts; only the keys present are written.
+ * @typedef {object} SessionMetaPatch
+ * @property {boolean} [seen]
+ * @property {boolean} [archived]
+ * @property {boolean} [pinned]
+ * @property {string | null} [note]
+ * @property {string | null} [custom_title]
+ * @property {string | null} [note_kind]
+ * @property {boolean} [auto_accept]
+ */
+
+/**
+ * Columnas agregadas despues de la primera version: ALTER idempotente.
+ * @param {DatabaseSync} db
+ */
 function migrate(db) {
   const cols = db
     .prepare("PRAGMA table_info(agent_session_meta)")
@@ -57,7 +105,12 @@ function migrate(db) {
 /** Estados de nota admitidos (el resto se guarda como null = nota sin estado). */
 export const NOTE_KINDS = ["bloqueo", "validacion", "listo", "info"];
 
-/** Guarda fijar / archivar / nota / titulo propio de una sesion. `patch` solo trae lo que cambia. */
+/**
+ * Guarda fijar / archivar / nota / titulo propio de una sesion. `patch` solo trae lo que cambia.
+ * @param {string} sessionId
+ * @param {SessionMetaPatch} patch
+ * @returns {MetaRow}
+ */
 export function setSessionMeta(sessionId, patch) {
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("session_id inválido");
   const db = openSessionsDb();
@@ -65,12 +118,13 @@ export function setSessionMeta(sessionId, patch) {
     db.prepare(
       "INSERT INTO agent_session_meta (session_id, updated_at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING",
     ).run(sessionId, nowIso());
+    /** @type {Record<string, ((v: unknown) => string | number | null) | null>} */
     const cols = {
       pinned: (v) => (v ? 1 : 0),
       archived: null,
-      note: (v) => clip(v, 500) || null,
-      custom_title: (v) => clip(v, 120) || null,
-      note_kind: (v) => (NOTE_KINDS.includes(v) ? v : null),
+      note: (v) => clip(/** @type {string | null | undefined} */ (v), 500) || null,
+      custom_title: (v) => clip(/** @type {string | null | undefined} */ (v), 120) || null,
+      note_kind: (v) => (typeof v === "string" && NOTE_KINDS.includes(v) ? v : null),
       auto_accept: (v) => (v ? 1 : 0),
     };
     if ("seen" in patch) {
@@ -90,13 +144,13 @@ export function setSessionMeta(sessionId, patch) {
         );
       } else if (fn) {
         db.prepare(`UPDATE agent_session_meta SET ${k} = ?, updated_at = ? WHERE session_id = ?`).run(
-          fn(patch[k]),
+          fn(/** @type {Record<string, unknown>} */ (patch)[k]),
           nowIso(),
           sessionId,
         );
       }
     }
-    return db.prepare("SELECT * FROM agent_session_meta WHERE session_id = ?").get(sessionId);
+    return /** @type {MetaRow} */ (db.prepare("SELECT * FROM agent_session_meta WHERE session_id = ?").get(sessionId));
   } finally {
     db.close();
   }
@@ -129,6 +183,12 @@ export function openSessionsDb({ readOnly = false } = {}) {
   return db;
 }
 
+/**
+ * Every row of a panel.db table by session id; empty when the database or the table does not exist yet.
+ * @template {{ session_id: string }} R
+ * @param {string} table
+ * @returns {Map<string, R>}
+ */
 export function readTable(table) {
   const db = (() => {
     try {
@@ -137,10 +197,11 @@ export function readTable(table) {
       return null;
     }
   })();
+  /** @type {Map<string, R>} */
   const out = new Map();
   if (!db) return out;
   try {
-    for (const r of db.prepare(`SELECT * FROM ${table}`).all()) out.set(r.session_id, r);
+    for (const r of /** @type {R[]} */ (db.prepare(`SELECT * FROM ${table}`).all())) out.set(r.session_id, r);
   } catch {
     /* tabla aun no creada */
   } finally {
@@ -148,6 +209,8 @@ export function readTable(table) {
   }
   return out;
 }
+/** @returns {Map<string, HookRow>} */
 export const readHookRows = () => readTable("agent_sessions");
 
+/** @returns {Map<string, MetaRow>} */
 export const readMetaRows = () => readTable("agent_session_meta");

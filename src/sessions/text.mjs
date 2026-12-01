@@ -5,6 +5,55 @@
  */
 import path from "node:path";
 
+/**
+ * The input of a tool call in a transcript; each tool sends its own subset of these keys.
+ * @typedef {object} ToolInput
+ * @property {string} [description]
+ * @property {string} [file_path]
+ * @property {string} [notebook_path]
+ * @property {string} [pattern]
+ * @property {string} [skill]
+ * @property {string} [command]
+ * @property {string} [prompt]
+ * @property {string} [content] what a Write call writes
+ * @property {string} [new_source] what a NotebookEdit call writes
+ * @property {string} [old_string]
+ * @property {string} [new_string]
+ * @property {{ old_string?: string, new_string?: string }[]} [edits] the edits of a MultiEdit call
+ * @property {string} [plan] the plan of an ExitPlanMode call
+ * @property {{content?: string, activeForm?: string, status?: string}[]} [todos]
+ * @property {{ question?: string, header?: string, multiSelect?: boolean,
+ *   options?: { label?: string, description?: string }[] }[]} [questions] the questions of an AskUserQuestion call
+ */
+
+/**
+ * One block of a message's content: text, a tool call (`tool_use`) or a tool result (`tool_result`).
+ * @typedef {object} ContentBlock
+ * @property {string} [type]
+ * @property {string} [text]
+ * @property {string} [id] the id of a `tool_use` block
+ * @property {string} [name] the tool of a `tool_use` block
+ * @property {string} [tool_use_id] the call a `tool_result` block answers
+ * @property {ToolInput} [input]
+ */
+
+/**
+ * One line of a transcript (.jsonl). Every key is optional: lines come from the Claude Code file, which may add or
+ * drop fields, and a half-written line is dropped before it gets here.
+ * @typedef {object} TranscriptRecord
+ * @property {string} [type] user, assistant, ai-title, custom-title, last-prompt...
+ * @property {string} [timestamp] ISO time
+ * @property {string} [cwd]
+ * @property {string} [gitBranch]
+ * @property {boolean} [isSidechain]
+ * @property {boolean} [isMeta]
+ * @property {string} [aiTitle]
+ * @property {string} [customTitle]
+ * @property {string} [lastPrompt]
+ * @property {{content?: string | ContentBlock[], model?: string,
+ *   usage?: {input_tokens?: number, cache_read_input_tokens?: number, cache_creation_input_tokens?: number}}} [message]
+ */
+
 export const nowIso = () => new Date().toISOString();
 
 const pad2 = (/** @type {number} */ n) => String(n).padStart(2, "0");
@@ -13,16 +62,25 @@ export const localDay = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMont
 /** The machine's local date and time of `d` as YYYY-MM-DD HH:MM. */
 export const localMinute = (d = new Date()) => `${localDay(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
+/**
+ * The text of a message content (a string, or the text blocks of a block list).
+ * @param {string | ContentBlock[] | undefined} content
+ * @returns {string}
+ */
 export function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
     .filter((c) => c?.type === "text")
-    .map((c) => c.text)
+    .map((c) => c.text ?? "")
     .join("\n");
 }
 
-/** Pedido escrito por la persona (descarta notificaciones, resultados de tools y avisos del sistema). */
+/**
+ * Pedido escrito por la persona (descarta notificaciones, resultados de tools y avisos del sistema).
+ * @param {TranscriptRecord} rec
+ * @returns {string | null}
+ */
 export function humanPrompt(rec) {
   if (rec.type !== "user" || rec.isSidechain || rec.isMeta) return null;
   const content = rec.message?.content;
@@ -44,16 +102,26 @@ export function humanPrompt(rec) {
   return t;
 }
 
+/**
+ * One-line version of `s` cut to `n` characters; empty input comes back as null (or "").
+ * @param {string | null | undefined} s
+ * @param {number} [n]
+ * @returns {string | null}
+ */
 export function clip(s, n = 280) {
   if (!s) return s ?? null;
   const one = String(s).replace(/\s+/g, " ").trim();
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 }
 
-/** Descripcion corta de una llamada a herramienta: "Edit core.mjs", "Bash: Run tests"... */
+/**
+ * Descripcion corta de una llamada a herramienta: "Edit core.mjs", "Bash: Run tests"...
+ * @param {ContentBlock} c a `tool_use` block
+ * @returns {string | null}
+ */
 export function actionLabel(c) {
   const i = c.input ?? {};
-  const base = (p) => String(p).split(/[\\/]/).pop();
+  const base = (/** @type {string} */ p) => String(p).split(/[\\/]/).pop() ?? "";
   if (i.description) return clip(i.description, 90);
   if (i.file_path) return base(i.file_path);
   if (i.notebook_path) return base(i.notebook_path);
@@ -63,6 +131,8 @@ export function actionLabel(c) {
   if (i.prompt) return clip(i.prompt, 70);
   return "";
 }
+/** @param {string} p */
 export const normPath = (p) => path.resolve(p.replace(/^\/([a-z])\//i, "$1:/")).toLowerCase();
 
+/** @param {string | null | undefined} iso */
 export const ms = (iso) => (iso ? Date.parse(iso) : 0);

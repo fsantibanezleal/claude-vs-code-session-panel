@@ -15,11 +15,11 @@ after(() => fs.rmSync(DIR, { recursive: true, force: true }));
 const { saveAttachment } = await import("../../src/sessions/attachments.mjs");
 const SID = "aaaaaaaa-0000-4000-8000-0000000000aa";
 const OTHER_SID = "bbbbbbbb-0000-4000-8000-0000000000bb";
-const old = (f) => {
+const old = (/** @type {string} */ f) => {
   const t = new Date(Date.now() - 40 * 86400e3);
   fs.utimesSync(f, t, t);
 };
-const put = (rel) => {
+const put = (/** @type {string} */ rel) => {
   const f = path.join(DIR, "att", ...rel.split("/"));
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, "x");

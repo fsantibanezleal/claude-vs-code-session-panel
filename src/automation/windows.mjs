@@ -17,7 +17,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** Parses JSON with // and /* comments and trailing commas (the .code-workspace format). Throws on invalid JSON. */
+/**
+ * Parses JSON with // and /* comments and trailing commas (the .code-workspace format). Throws on invalid JSON.
+ * @param {string | null | undefined} text
+ * @returns {unknown}
+ */
 export function parseJsonc(text) {
   const s = String(text ?? "").replace(/^\uFEFF/, "");
   let out = "";
@@ -40,7 +44,11 @@ export function parseJsonc(text) {
   return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
 }
 
-/** file:///c%3A/x/y -> C:\x\y (null for anything that is not a local file URI). */
+/**
+ * file:///c%3A/x/y -> C:\x\y (null for anything that is not a local file URI).
+ * @param {unknown} uri
+ * @returns {string | null}
+ */
 export function fileUriToPath(uri) {
   if (typeof uri !== "string" || !/^file:\/\//i.test(uri)) return null;
   let p;
@@ -54,22 +62,56 @@ export function fileUriToPath(uri) {
   return path.resolve(p);
 }
 
+/** @param {string} p */
 const norm = (p) => path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
-/** storage.json default location for the normal VS Code profile, or for a separate --user-data-dir instance. */
+/**
+ * storage.json default location for the normal VS Code profile, or for a separate --user-data-dir instance.
+ * @param {string | null | undefined} [userDataDir]
+ * @returns {string}
+ */
 export function storageFileFor(userDataDir = null) {
   const base = userDataDir ?? path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), "Code");
   return path.join(base, "User", "globalStorage", "storage.json");
 }
 
 /**
+ * One open VS Code window.
+ * @typedef {object} OpenWindow
+ * @property {"workspace" | "folder"} kind
+ * @property {string} label the root name in the window title
+ * @property {string} [file] the .code-workspace file, for kind workspace
+ * @property {string[]} folders absolute paths
+ */
+
+/**
+ * The parts of VS Code's storage.json this module reads.
+ * @typedef {object} StorageState
+ * @property {{ openedWindows?: StorageWindow[], lastActiveWindow?: StorageWindow }} [windowsState]
+ */
+
+/**
+ * @typedef {object} StorageWindow
+ * @property {{ configURIPath?: string }} [workspaceIdentifier]
+ * @property {string} [folder]
+ * @property {string} [folderUri]
+ */
+
+/**
  * Open windows from a parsed storage.json: [{ kind: "workspace" | "folder", label, file?, folders: [absolute paths] }].
  * `readText` reads a .code-workspace file (injectable for tests). Unreadable workspace files give a window with no folders.
+ * @param {StorageState | null | undefined} state
+ * @param {(file: string) => string} [readText]
+ * @returns {OpenWindow[]}
  */
 export function windowsFromState(state, readText = (f) => fs.readFileSync(f, "utf8")) {
   const ws = state?.windowsState ?? {};
-  const entries = [...(Array.isArray(ws.openedWindows) ? ws.openedWindows : []), ws.lastActiveWindow].filter(Boolean);
+  const entries = [...(Array.isArray(ws.openedWindows) ? ws.openedWindows : []), ws.lastActiveWindow].filter(
+    (w) => !!w,
+  );
+  /** @type {Set<string>} */
   const seen = new Set();
+  /** @type {OpenWindow[]} */
   const out = [];
   for (const w of entries) {
     const wsFile = fileUriToPath(w.workspaceIdentifier?.configURIPath);
@@ -78,14 +120,15 @@ export function windowsFromState(state, readText = (f) => fs.readFileSync(f, "ut
     if (!key || seen.has(norm(key))) continue;
     seen.add(norm(key));
     if (wsFile) {
+      /** @type {string[]} */
       let folders = [];
       try {
-        const j = parseJsonc(readText(wsFile));
+        const j = /** @type {{ folders?: { path?: string, uri?: string }[] }} */ (parseJsonc(readText(wsFile)));
         folders = (Array.isArray(j.folders) ? j.folders : [])
           .map((f) =>
             typeof f?.path === "string" ? path.resolve(path.dirname(wsFile), f.path) : fileUriToPath(f?.uri),
           )
-          .filter(Boolean);
+          .filter((f) => f !== null);
       } catch {
         /* unreadable workspace file: label only */
       }
@@ -102,7 +145,11 @@ export function windowsFromState(state, readText = (f) => fs.readFileSync(f, "ut
   return out;
 }
 
-/** Open windows read from disk; [] when storage.json is missing or unreadable. */
+/**
+ * Open windows read from disk; [] when storage.json is missing or unreadable.
+ * @param {string} [storageFile]
+ * @returns {OpenWindow[]}
+ */
 export function readOpenWindows(storageFile = storageFileFor()) {
   try {
     return windowsFromState(JSON.parse(fs.readFileSync(storageFile, "utf8")));
@@ -114,10 +161,15 @@ export function readOpenWindows(storageFile = storageFileFor()) {
 /**
  * The window whose folders contain `cwd` (deepest folder wins). Null when no window contains it or when two windows
  * contain it equally deep: the caller must not guess, because a wrong guess creates an empty chat.
+ * @template {{ folders?: string[] }} W
+ * @param {string | null | undefined} cwd
+ * @param {W[] | null | undefined} windows
+ * @returns {W | null}
  */
 export function ownerWindowFor(cwd, windows) {
   if (!cwd) return null;
   const c = norm(cwd);
+  /** @type {W[]} */
   let best = [];
   let bestLen = -1;
   for (const w of windows ?? []) {
@@ -130,24 +182,38 @@ export function ownerWindowFor(cwd, windows) {
       } else if (n.length === bestLen && !best.includes(w)) best.push(w);
     }
   }
-  return best.length === 1 ? best[0] : null;
+  return best.length === 1 ? (best[0] ?? null) : null;
 }
 
-/** Title without the app name and an optional "[Administrator]"-style suffix. */
+/**
+ * Title without the app name and an optional "[Administrator]"-style suffix.
+ * @param {string | null | undefined} title
+ * @returns {string}
+ */
 export function titleCore(title) {
   return String(title ?? "")
     .replace(/\s+\[[^\]]*\]\s*$/, "")
     .replace(/ - Visual Studio Code( - Insiders)?\s*$/, "");
 }
 
-/** True when a window title belongs to the window whose root name is `label` (also with a profile name after it). */
+/**
+ * True when a window title belongs to the window whose root name is `label` (also with a profile name after it).
+ * @param {string | null | undefined} title
+ * @param {string | null | undefined} label
+ * @returns {boolean}
+ */
 export function titleMatchesLabel(title, label) {
   if (!label) return false;
   const s = titleCore(title);
   return s === label || s.endsWith(` - ${label}`) || s.includes(` - ${label} - `);
 }
 
-/** Owner window label for a session working directory, read fresh from VS Code's state (null when unknown). */
+/**
+ * Owner window label for a session working directory, read fresh from VS Code's state (null when unknown).
+ * @param {string | null | undefined} cwd
+ * @param {string} [storageFile]
+ * @returns {string | null}
+ */
 export function ownerLabelFor(cwd, storageFile = storageFileFor()) {
   return ownerWindowFor(cwd, readOpenWindows(storageFile))?.label ?? null;
 }

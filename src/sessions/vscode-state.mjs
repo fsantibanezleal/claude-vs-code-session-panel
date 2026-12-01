@@ -22,12 +22,22 @@ const VSCODE_STATE_DBS = ["Code", "Code - Insiders"].map((p) =>
     "state.vscdb",
   ),
 );
+/**
+ * @typedef {object} UnreadState
+ * @property {string} key the files and mtimes the state was read from
+ * @property {Set<string>} ids sessions the extension marks as unread
+ * @property {boolean} available whether any VS Code state held the marks
+ */
+
+/** @type {UnreadState} */
 let unreadCache = { key: "", ids: new Set(), available: false };
 
+/** @returns {UnreadState} */
 export function readVscodeUnread() {
   const files = VSCODE_STATE_DBS.filter((f) => fs.existsSync(f));
   const key = files.map((f) => `${f}:${fs.statSync(f).mtimeMs}`).join("|");
   if (key && key === unreadCache.key) return unreadCache;
+  /** @type {Set<string>} */
   const ids = new Set();
   let available = false;
   for (const f of files) {

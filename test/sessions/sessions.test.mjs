@@ -37,9 +37,13 @@ const ids = {
   gone: "00000000-0000-4000-8000-000000000008",
 };
 const now = Date.now();
-const at = (agoMs) => new Date(now - agoMs).toISOString();
+const at = (/** @type {number} */ agoMs) => new Date(now - agoMs).toISOString();
 
 /** One live registry file for this process's pid (tests run in sequence, so each rewrites it). */
+/**
+ * @param {string} sessionId
+ * @param {Record<string, unknown>} [extra]
+ */
 function setLive(sessionId, extra = {}) {
   const file = path.join(CLAUDE, "sessions", `${process.pid}.json`);
   fs.writeFileSync(
@@ -60,6 +64,10 @@ function setLive(sessionId, extra = {}) {
   );
 }
 
+/**
+ * @param {string} sessionId
+ * @param {Record<string, unknown>[]} records
+ */
 function writeTranscript(sessionId, records) {
   const dir = path.join(CLAUDE, "projects", SLUG);
   fs.mkdirSync(dir, { recursive: true });
@@ -68,24 +76,37 @@ function writeTranscript(sessionId, records) {
   fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
 }
 
-const userMsg = (text, agoMs) => ({ type: "user", timestamp: at(agoMs), message: { role: "user", content: text } });
-const assistantText = (text, agoMs) => ({
+const userMsg = (/** @type {string} */ text, /** @type {number} */ agoMs) => ({
+  type: "user",
+  timestamp: at(agoMs),
+  message: { role: "user", content: text },
+});
+const assistantText = (/** @type {string} */ text, /** @type {number} */ agoMs) => ({
   type: "assistant",
   timestamp: at(agoMs),
   message: { role: "assistant", model: "claude-fixture", content: [{ type: "text", text }] },
 });
-const assistantTool = (name, input, id, agoMs) => ({
+const assistantTool = (
+  /** @type {string} */ name,
+  /** @type {Record<string, unknown>} */ input,
+  /** @type {string} */ id,
+  /** @type {number} */ agoMs,
+) => ({
   type: "assistant",
   timestamp: at(agoMs),
   message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] },
 });
-const toolResult = (id, agoMs) => ({
+const toolResult = (/** @type {string} */ id, /** @type {number} */ agoMs) => ({
   type: "user",
   timestamp: at(agoMs),
   message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] },
 });
 
-const rowOf = (id) => S.collectSessions({ only: [id], includeArchived: true }).sessions[0];
+const rowOf = (/** @type {string} */ id) => {
+  const row = S.collectSessions({ only: [id], includeArchived: true }).sessions[0];
+  assert.ok(row, `no row for ${id}`);
+  return row;
+};
 
 test("readLiveRegistry: alive and dead pid, and never opens a *.key file", () => {
   const dead = spawnSync(process.execPath, ["-e", "0"]).pid; // finished child: its pid is no longer alive
@@ -99,6 +120,7 @@ test("readLiveRegistry: alive and dead pid, and never opens a *.key file", () =>
     JSON.stringify({ sessionId: ids.done, token: "not-a-real-token" }),
   );
   fs.writeFileSync(path.join(CLAUDE, "sessions", `${process.pid}.json.key`), "{}");
+  /** @type {string[]} */
   const opened = [];
   const realRead = fs.readFileSync;
   fs.readFileSync = /** @type {typeof fs.readFileSync} */ (
@@ -113,9 +135,9 @@ test("readLiveRegistry: alive and dead pid, and never opens a *.key file", () =>
   } finally {
     fs.readFileSync = realRead;
   }
-  assert.equal(reg.get(ids.idle).alive, true);
-  assert.equal(reg.get(ids.idle).pid, process.pid);
-  assert.equal(reg.get(ids.gone).alive, false);
+  assert.equal(reg.get(ids.idle)?.alive, true);
+  assert.equal(reg.get(ids.idle)?.pid, process.pid);
+  assert.equal(reg.get(ids.gone)?.alive, false);
   assert.equal(reg.has(ids.done), false, "the .key file is ignored");
   assert.ok(opened.length >= 2 && opened.every((p) => !/\.key$/i.test(p)), "no *.key file was read");
   fs.rmSync(path.join(CLAUDE, "sessions", `${dead}.json`));
@@ -172,7 +194,7 @@ test("collectSessions: a closed session with a transcript is cerrada; list is so
 test("sessionRow: validates the id and returns the same row shape", () => {
   setLive(ids.idle);
   assert.throws(() => S.sessionRow("../x"), /session_id/);
-  assert.equal(S.sessionRow(ids.idle).session_id, ids.idle);
+  assert.equal(S.sessionRow(ids.idle)?.session_id, ids.idle);
   assert.equal(S.sessionRow("00000000-0000-4000-8000-0000000000ff"), null);
 });
 
@@ -212,7 +234,7 @@ test("pendingRequest: trailing Bash tool_use without a result is a command", () 
   assert.equal(p.manual, false);
   assert.equal(p.summary, "Run the test suite");
   assert.ok("detail" in p);
-  assert.equal(p.detail.command, "npm test");
+  assert.deepEqual(p.detail && "command" in p.detail ? p.detail.command : undefined, "npm test");
   assert.equal(p.id, "toolu_b1");
 });
 
@@ -246,7 +268,7 @@ test("pendingRequest: AskUserQuestion is a manual choice; a resolved tool_use is
   assert.equal(p.summary, "Which colour?");
   assert.ok("questions" in p);
   assert.deepEqual(
-    p.questions[0].options.map((o) => o.label),
+    p.questions?.[0]?.options.map((o) => o.label),
     ["Red", "Blue"],
   );
 
@@ -314,7 +336,7 @@ test("assets and resolveServable: only a file a session produced, inside a works
     const names = row.assets.map((a) => a.name);
     assert.ok(names.includes("report.md"), "mentioned existing file becomes an asset");
     assert.ok(!names.includes(".env"), "secret-looking file never listed");
-    assert.equal(row.assets.find((a) => a.name === "report.md").servable, true);
+    assert.equal(row.assets.find((a) => a.name === "report.md")?.servable, true);
     assert.equal(
       row.assets.find((a) => a.name === "note.md")?.servable,
       false,

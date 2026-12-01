@@ -7,6 +7,7 @@ import path from "node:path";
 import { CLAUDE_HOME } from "../config.mjs";
 import { errorField } from "../errors.mjs";
 
+/** @param {number | undefined} pid */
 function pidAlive(pid) {
   if (!pid) return false;
   try {
@@ -17,10 +18,30 @@ function pidAlive(pid) {
   }
 }
 
-/** Registro vivo de Claude Code. Solo lee <pid>.json, nunca los *.key. */
+/**
+ * One live Claude Code session (a ~/.claude/sessions/<pid>.json file).
+ * @typedef {object} LiveEntry
+ * @property {number | undefined} pid
+ * @property {boolean} alive whether the process still exists
+ * @property {string | undefined} cwd
+ * @property {string | null} status busy | idle | waiting...
+ * @property {string | null} waiting_for what the session waits for (permission, input), when it says
+ * @property {string | null} status_at ISO time of the last status change
+ * @property {string | null} started_at ISO time
+ * @property {string | null} entrypoint
+ * @property {string | null} name
+ * @property {string | null} version
+ */
+
+/**
+ * Registro vivo de Claude Code. Solo lee <pid>.json, nunca los *.key.
+ * @returns {Map<string, LiveEntry>} by session id
+ */
 export function readLiveRegistry() {
   const dir = path.join(CLAUDE_HOME, "sessions");
+  /** @type {Map<string, LiveEntry>} */
   const out = new Map();
+  /** @type {string[]} */
   let files = [];
   try {
     files = fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f));

@@ -7,7 +7,10 @@ import path from "node:path";
 import { normPath } from "./text.mjs";
 import { rootOf, shortPath } from "./workspace.mjs";
 
-/** Tipos que el panel sabe mostrar (o al menos abrir en VS Code). */
+/**
+ * Tipos que el panel sabe mostrar (o al menos abrir en VS Code): extension -> tipo.
+ * @type {Record<string, string>}
+ */
 export const ASSET_TYPES = {
   md: "markdown",
   markdown: "markdown",
@@ -44,17 +47,47 @@ export const SECRET_RE = new RegExp(
   "i",
 );
 
-/** La cola trae hora y menciones; el escaneo completo, lo que quedo atras. Gana la cola. */
+/** @typedef {import("./transcript.mjs").WrittenFile} WrittenFile */
+
+/**
+ * A file a session generated, as listed in the session payload.
+ * @typedef {object} Asset
+ * @property {string} path
+ * @property {string} name
+ * @property {string} ext lower case, without the dot
+ * @property {string} type a value of ASSET_TYPES
+ * @property {string} op creado | editado | mencionado | en carpeta
+ * @property {string | null} at ISO time
+ * @property {boolean} exists
+ * @property {number | null} size bytes
+ * @property {string | null} mtime ISO time
+ * @property {string} rel path relative to its workspace root
+ * @property {boolean} servable whether the panel may preview it
+ * @property {string} vscode_url
+ */
+
+/**
+ * La cola trae hora y menciones; el escaneo completo, lo que quedo atras. Gana la cola.
+ * @param {WrittenFile[]} tail
+ * @param {WrittenFile[]} full
+ * @returns {WrittenFile[]}
+ */
 export function mergeWrites(tail, full) {
-  const m = new Map(full.map((w) => [normPath(w.path), w]));
+  const m = new Map(full.map((w) => /** @type {[string, WrittenFile]} */ ([normPath(w.path), w])));
   for (const w of tail) m.set(normPath(w.path), w);
   return [...m.values()];
 }
 
+/**
+ * The assets of a session's written files that exist or are worth listing, plus their sibling deliverables.
+ * @param {WrittenFile[]} written
+ * @returns {Asset[]}
+ */
 export function assetsOf(written) {
+  /** @type {Asset[]} */
   const out = [];
   for (const w of written) {
-    const ext = w.path.split(".").pop().toLowerCase();
+    const ext = (w.path.split(".").pop() ?? "").toLowerCase();
     const type = ASSET_TYPES[ext];
     if (!type || SECRET_RE.test(w.path)) continue;
     /** @type {fs.Stats | null} */
@@ -82,7 +115,7 @@ export function assetsOf(written) {
     });
   }
   addSiblings(out);
-  return out.sort((a, b) => Date.parse(b.at ?? 0) - Date.parse(a.at ?? 0));
+  return out.sort((a, b) => Date.parse(b.at ?? "0") - Date.parse(a.at ?? "0"));
 }
 
 /**
@@ -101,8 +134,10 @@ function isDeliverableDir(dir) {
   return !!root && path.resolve(root).toLowerCase() !== dir.toLowerCase() && !fs.existsSync(path.join(dir, ".git"));
 }
 
+/** @param {Asset[]} out */
 function addSiblings(out) {
   const seen = new Set(out.map((a) => normPath(a.path)));
+  /** @type {Map<string, string | null>} */
   const dirs = new Map();
   for (const a of out) {
     if (!a.exists || !a.servable || a.op === "mencionado") continue;
@@ -111,8 +146,9 @@ function addSiblings(out) {
     if (!dirs.has(dir)) dirs.set(dir, a.at);
   }
   for (const [dir, at] of dirs) {
-    const ref = Date.parse(at ?? 0) || Date.now();
+    const ref = Date.parse(at ?? "0") || Date.now();
     for (const sub of ["", "diagramas", "exports"]) {
+      /** @type {string[]} */
       let names = [];
       try {
         names = fs.readdirSync(path.join(dir, sub));
@@ -120,10 +156,11 @@ function addSiblings(out) {
         continue;
       }
       for (const n of names.slice(0, 200)) {
-        const ext = n.split(".").pop().toLowerCase();
+        const ext = (n.split(".").pop() ?? "").toLowerCase();
         if (!["html", "htm", "pdf", "pptx"].includes(ext)) continue;
         const p = path.join(dir, sub, n);
         if (seen.has(normPath(p)) || SECRET_RE.test(p)) continue;
+        /** @type {fs.Stats} */
         let st;
         try {
           st = fs.statSync(p);

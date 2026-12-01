@@ -13,11 +13,13 @@ import {
 } from "../../src/automation/windows.mjs";
 
 test("parseJsonc: comments, trailing commas, and comment markers inside strings", () => {
-  const j = parseJsonc(`\uFEFF{
+  const j = /** @type {{ folders: { path: string, name?: string }[], settings: { url: string } }} */ (
+    parseJsonc(`\uFEFF{
     // line comment
     "folders": [ { "path": "../a" }, /* block */ { "path": "b//c", "name": "x /* not a comment */" }, ],
     "settings": { "url": "https://example.test/x", },
-  }`);
+  }`)
+  );
   assert.equal(j.folders.length, 2);
   assert.equal(j.folders[1].path, "b//c");
   assert.equal(j.folders[1].name, "x /* not a comment */");
@@ -51,6 +53,7 @@ const FILES = {
   [path.resolve("d:/work/manage/team.code-workspace")]:
     `{ "folders": [ { "path": "../api" }, { "path": "../web", }, { "uri": "file:///d%3A/other/lib" } ] }`,
 };
+/** @param {string} f */
 const readText = (f) => {
   if (!(f in FILES)) throw new Error("ENOENT");
   return FILES[f];
@@ -74,9 +77,9 @@ test("windowsFromState: workspace and folder windows, relative and URI folders, 
 
 test("ownerWindowFor: the window holding the cwd, deepest folder wins, ties and misses give null", () => {
   const w = windowsFromState(STATE, readText);
-  assert.equal(ownerWindowFor("d:/work/api/src", w).label, "team (Workspace)");
-  assert.equal(ownerWindowFor("D:\\WORK\\API", w).label, "team (Workspace)", "case and slash style do not matter");
-  assert.equal(ownerWindowFor("d:/work/solo-repo", w).label, "solo-repo");
+  assert.equal(ownerWindowFor("d:/work/api/src", w)?.label, "team (Workspace)");
+  assert.equal(ownerWindowFor("D:\\WORK\\API", w)?.label, "team (Workspace)", "case and slash style do not matter");
+  assert.equal(ownerWindowFor("d:/work/solo-repo", w)?.label, "solo-repo");
   assert.equal(ownerWindowFor("d:/work/apis", w), null, "a sibling folder with a longer name is not inside");
   assert.equal(ownerWindowFor("d:/elsewhere", w), null);
   assert.equal(ownerWindowFor(null, w), null);
@@ -89,7 +92,7 @@ test("ownerWindowFor: the window holding the cwd, deepest folder wins, ties and 
     { label: "outer", folders: [path.resolve("d:/x")] },
     { label: "inner", folders: [path.resolve("d:/x/y")] },
   ];
-  assert.equal(ownerWindowFor("d:/x/y/z", nested).label, "inner");
+  assert.equal(ownerWindowFor("d:/x/y/z", nested)?.label, "inner");
 });
 
 test("titleMatchesLabel and titleCore: default title, profile name, Insiders, administrator suffix", () => {

@@ -11,14 +11,33 @@ import { findTranscript, parseLines, readSlice, TAIL_BYTES } from "./transcript.
 // Tope por respuesta en la conversación. Antes era 4.000 caracteres y cortaba sin aviso las respuestas largas
 // (tablas a medio dibujar, 2026-11-25). 60.000 cubre cualquier respuesta normal; si se pasa, se avisa.
 const MAX_REPLY = 60000;
+
+/** @typedef {{ prompt: string | null, at: string | null, replies: string[], tools: { tool: string | undefined, label: string | null }[], end_at?: string | null }} Turn */
+
+/** @param {string} t */
 const clipReply = (t) =>
   t.length > MAX_REPLY
     ? `${t.slice(0, MAX_REPLY)}\n\n*… (respuesta recortada en el panel: ${t.length.toLocaleString(LOCALE)} caracteres; ábrela completa en VS Code)*`
     : t;
 
 /**
+ * One exchange of the detail view: the request, the last reply and the tools used in between.
+ * @typedef {object} DetailTurn
+ * @property {string | null} prompt
+ * @property {string | null} at
+ * @property {string | null} reply
+ * @property {{ tool: string | undefined, label: string | null }[]} tools the last 25
+ * @property {number} tool_count
+ * @property {string | null} [end_at]
+ * @property {undefined} [replies] dropped from the payload
+ */
+
+/**
  * Detalle de una sesion para la vista bandeja: los ultimos intercambios (tu pedido,
  * texto de Claude y herramientas usadas en medio), sacados de la cola del transcript.
+ * @param {string} sessionId
+ * @param {{ maxTurns?: number }} [opts]
+ * @returns {{ session_id: string, hay_mas?: boolean, turns: DetailTurn[] }}
  */
 export function sessionDetail(sessionId, { maxTurns = 8 } = {}) {
   maxTurns = Math.max(1, Math.min(400, Number(maxTurns) || 8));
@@ -29,6 +48,7 @@ export function sessionDetail(sessionId, { maxTurns = 8 } = {}) {
   const size = fs.statSync(file).size;
   // Las salidas de herramientas pueden ocupar megas: se amplia la ventana (hasta 16 MB)
   // hasta encontrar al menos 3 pedidos tuyos.
+  /** @type {import("./text.mjs").TranscriptRecord[]} */
   let recs = [],
     recsStart = 0;
   for (let win = TAIL_BYTES; ; win *= 2) {
@@ -38,8 +58,9 @@ export function sessionDetail(sessionId, { maxTurns = 8 } = {}) {
     const prompts = recs.filter((r) => r.type === "user" && !r.isSidechain && humanPrompt(r)).length;
     if (prompts >= Math.max(3, maxTurns) || start === 0 || win >= (maxTurns > 8 ? 64 : 16) * 1048576) break;
   }
+  /** @type {Turn[]} */
   const turns = [];
-  /** @type {{ prompt: string, at: string | null, replies: string[], tools: { tool: string, label: string }[], end_at?: string | null } | null} */
+  /** @type {Turn | null} */
   let cur = null;
   for (const r of recs) {
     if (r.isSidechain) continue;
