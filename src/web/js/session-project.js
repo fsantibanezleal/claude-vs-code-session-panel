@@ -7,11 +7,23 @@ import { icon } from "./icons.js";
 import { TOKEN } from "./permissions.js";
 import { esc, toast } from "./ui.js";
 
-/** @typedef {import("./errors.js").Json} Json */
-/** @type {Json | null} */
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */
+/** @typedef {import("./project-types.js").AsignacionesPayload} AsignacionesPayload */
+/** @typedef {import("./project-types.js").FinishReply} FinishReply */
+/** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {HTMLFormElement & { elements: HTMLFormControlsCollection & { project: HTMLSelectElement, hilo: HTMLSelectElement, nuevo: HTMLInputElement, reciente: HTMLInputElement } }} AsignarForm */
+
+/** @type {AsignacionesPayload | null} */
 let DATA = null;
 let loading = false,
   lastAt = 0;
+/**
+ * POST a JSON body to a Projects route and read its reply (a network failure answers { ok: false, reason }).
+ * @template {keyof import("./project-types.js").PostReplies} U
+ * @param {U} url
+ * @param {Record<string, unknown>} body
+ * @returns {Promise<import("./project-types.js").PostReplies[U]>}
+ */
 const post = (url, body) =>
   fetch(url, {
     method: "POST",
@@ -21,6 +33,7 @@ const post = (url, body) =>
     .then((x) => x.json())
     .catch((e) => ({ ok: false, reason: String(e) }));
 
+/** @param {boolean} [force] */
 async function refresh(force = false) {
   if (loading || (!force && Date.now() - lastAt < 15000)) return;
   loading = true;
@@ -36,6 +49,7 @@ async function refresh(force = false) {
 setInterval(() => refresh(), 15000);
 refresh(true);
 
+/** @type {Record<string, string>} */
 const VIA = {
   asignada: "asignada en el panel",
   origen: "la tabla de hilos de la ficha la cita como sesión origen",
@@ -43,10 +57,11 @@ const VIA = {
   us: "cita una US vinculada",
 };
 
+/** @param {SessionRow} r */
 function inner(r) {
   const a = DATA?.asignaciones?.[r.session_id];
   if (!a) return `<span class="muted small">${icon("layers", { size: 13 })}Proyecto…</span>`;
-  if (a.project) {
+  if (a.project !== null) {
     const live = !!r.pid && r.entrypoint === "claude-vscode";
     const puedeGuardar = !!a.hilo && CFG.escriba;
     return `${icon("layers", { size: 13 })}<span class="sp-lbl">Proyecto</span><b>${esc(a.title ?? a.project)}</b>
@@ -75,10 +90,12 @@ function inner(r) {
 }
 
 /** Barra bajo la cabecera del detalle (se repinta sola al llegar los datos). */
+/** @param {SessionRow} r */
 export const spBarHtml = (r) => `<div class="sp-bar" data-spbar="${esc(r.session_id)}">${inner(r)}</div>`;
 
-/** @type {() => Json[]} */
+/** @type {() => SessionRow[]} */
 let rowsRef = () => [];
+/** @param {() => SessionRow[]} fn */
 export function setRowsSource(fn) {
   rowsRef = fn;
 }
@@ -89,10 +106,13 @@ function repaint() {
   });
 }
 
+/** @param {SessionRow} r @param {{ project?: string, hilo?: string | null }} [pre] */
 function dialogo(r, pre = {}) {
   const ps = DATA?.proyectos ?? [];
-  const a = DATA?.asignaciones?.[r.session_id] ?? {};
-  const sugs = (a.sugerencias ?? []).map((s) => s.project);
+  const a = DATA?.asignaciones?.[r.session_id];
+  const asig = a && a.project !== null ? a : null; // where the session belongs now
+  const sug = a && a.project === null ? a.sugerencias : [];
+  const sugs = sug.map((s) => s.project);
   const orden = [...ps].sort(
     (x, y) => (sugs.indexOf(x.slug) + 1 || 99) - (sugs.indexOf(y.slug) + 1 || 99) || x.title.localeCompare(y.title),
   );
@@ -107,7 +127,7 @@ function dialogo(r, pre = {}) {
     <div class="dh"><h2>${icon("layers")}Asignar sesión a un proyecto</h2><span class="spacer"></span><button class="btn ghost icon" value="cancel" formnovalidate>${icon("x")}</button></div>
     <div class="pjn-body">
       <div class="muted small">«${esc(r.title)}»</div>
-      <label class="pjn-f"><span>Proyecto</span><select name="project">${orden.map((p) => `<option value="${esc(p.slug)}" ${p.slug === (pre.project ?? a.project ?? sugs[0]) ? "selected" : ""}>${sugs.includes(p.slug) ? "★ " : ""}${esc(p.title)}</option>`).join("")}</select></label>
+      <label class="pjn-f"><span>Proyecto</span><select name="project">${orden.map((p) => `<option value="${esc(p.slug)}" ${p.slug === (pre.project ?? asig?.project ?? sugs[0]) ? "selected" : ""}>${sugs.includes(p.slug) ? "★ " : ""}${esc(p.title)}</option>`).join("")}</select></label>
       <label class="pjn-f"><span>Hilo</span><select name="hilo"></select></label>
       <label class="pjn-f" data-nuevo hidden><span>Nombre del hilo nuevo</span><input name="nuevo" class="mono" pattern="[a-z0-9][a-z0-9\\-]{1,60}" placeholder="p. ej. ajuste-reglas-balance"></label>
       <label class="pjn-chk"><input type="checkbox" name="reciente" checked> Resumir también lo ya conversado (último tramo de la transcripción; unas 2 a 4 pasadas del escribano)</label>
@@ -119,9 +139,7 @@ function dialogo(r, pre = {}) {
   const fillHilos = () => {
     const p = ps.find((x) => x.slug === f.elements.project.value);
     const preH =
-      pre.hilo ??
-      (a.project === p?.slug ? a.hilo : null) ??
-      (a.sugerencias ?? []).find((s) => s.project === p?.slug)?.hilo;
+      pre.hilo ?? (asig?.project === p?.slug ? asig?.hilo : null) ?? sug.find((s) => s.project === p?.slug)?.hilo;
     f.elements.hilo.innerHTML = `<option value="">(sin hilo)</option>${(p?.hilos ?? []).map((h) => `<option ${h === preH ? "selected" : ""}>${esc(h)}</option>`).join("")}<option value="__nuevo">+ hilo nuevo…</option>`;
     /** @type {HTMLElement} */ (f.querySelector("[data-nuevo]")).hidden = f.elements.hilo.value !== "__nuevo";
   };
@@ -154,22 +172,25 @@ function dialogo(r, pre = {}) {
       return;
     }
     d.close();
+    const kb = res.escriba && "pendiente_kb" in res.escriba ? res.escriba.pendiente_kb : 0;
     toast(
       res.sin_cambios
         ? "Ya estaba asignada así"
-        : `Asignada a ${res.project}${res.hilo ? ` · ${res.hilo}` : ""}${res.escriba?.pendiente_kb ? ` (el escribano resumirá ~${res.escriba.pendiente_kb} KB)` : ""}`,
+        : `Asignada a ${res.project}${res.hilo ? ` · ${res.hilo}` : ""}${kb ? ` (el escribano resumirá ~${kb} KB)` : ""}`,
       "check",
     );
     refresh(true);
   };
 }
 
+/** @type {Record<string, string>} */
 const PASO = {
   inicio: "Preparando",
   hilo: "1/3 Guardando la conversación en el hilo",
   ficha: "2/3 Actualizando la ficha",
   cerrar: "3/3 Cerrando la pestaña en VS Code",
 };
+/** @type {Record<string, string>} */
 const WHY_CLOSE = {
   no_tab: "no encontré su pestaña",
   ambiguous: "hay dos pestañas activas con el mismo título",
@@ -179,12 +200,14 @@ const WHY_CLOSE = {
   keyboard_disabled: "el teclado está desactivado en este perfil",
   no_close_button: "la pestaña no expone su botón de cerrar",
 };
+/** @type {Set<string>} */
 const enCurso = new Set();
 
 /**
  * «Terminar»: la persona da por terminada la sesión. En el servidor (flujos/terminar.mjs): 1) el escribano guarda lo
  * pendiente en el hilo, 2) integra el hilo en la ficha, 3) cierra la pestaña en VS Code y archiva la sesión.
  * Sin proyecto/hilo, primero abre el diálogo de asignación. cerrar=false: solo guarda (hilo + ficha).
+ * @param {SessionRow} r @param {{ cerrar?: boolean }} [opts]
  */
 export async function terminarSesion(r, { cerrar = true } = {}) {
   if (enCurso.has(r.session_id)) {
@@ -226,7 +249,7 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
     const q = await post("/api/flujos/sesion/terminar", { session: r.session_id, cerrar });
     if (!q.ok) {
       toast(`No se pudo iniciar (${q.reason})`, "alert");
-      if (/sin_(hilo|proyecto)|hilo_no_existe/.test(q.reason)) dialogo(r);
+      if (/sin_(hilo|proyecto)|hilo_no_existe/.test(q.reason ?? "")) dialogo(r);
       return;
     }
     let st = q,
@@ -263,7 +286,7 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
       toast(`Listo: hilo «${a.hilo}» guardado, ${ficha}${st.live ? " y pestaña cerrada" : ""}.`, "check");
     else
       toast(
-        `Hilo guardado y ${ficha}. No se cerró la pestaña (${WHY_CLOSE[c?.reason] ?? c?.reason ?? "sin respuesta"}): ciérrala con Ctrl+F4.`,
+        `Hilo guardado y ${ficha}. No se cerró la pestaña (${WHY_CLOSE[c?.reason ?? ""] ?? c?.reason ?? "sin respuesta"}): ciérrala con Ctrl+F4.`,
         "alert",
       );
   } finally {
@@ -283,7 +306,8 @@ document.addEventListener("click", async (e) => {
   }
   const sg = /** @type {Tgt} */ (e.target).closest("[data-spsug]");
   if (sg) {
-    const s = DATA?.asignaciones?.[r.session_id]?.sugerencias?.[Number(sg.dataset.spsug)];
+    const a = DATA?.asignaciones?.[r.session_id];
+    const s = a && a.project === null ? a.sugerencias[Number(sg.dataset.spsug)] : undefined;
     if (!s) return;
     dialogo(r, { project: s.project, hilo: s.hilo });
     return;
@@ -305,6 +329,3 @@ document.addEventListener("click", async (e) => {
     }
   }
 });
-
-/** @typedef {import("./ui.js").Tgt} Tgt */
-/** @typedef {HTMLFormElement & { elements: HTMLFormControlsCollection & { project: HTMLSelectElement, hilo: HTMLSelectElement, nuevo: HTMLInputElement, reciente: HTMLInputElement } }} AsignarForm */
