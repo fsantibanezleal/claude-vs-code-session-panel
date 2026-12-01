@@ -1,5 +1,5 @@
 // VS Code actions (src/automation/actions.mjs): decisions from keys, and the guards that run before any UI work.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,6 +10,7 @@ process.env.PANEL_CONFIG = path.join(tmp, "missing.json");
 process.env.PANEL_DATA_DIR = path.join(tmp, "data");
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, "claude");
 process.env.PANEL_KEYBOARD = "0";
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const { decisionOf, respondToSession, revealSession, sendToSession } = await import("../../src/automation/actions.mjs");
 
 test("decisionOf: explicit decision first, then the legacy keys", () => {

@@ -12,7 +12,7 @@ process.env.PANEL_DATA_DIR = path.join(tmp, "data");
 const { asciiJson, request, stopWorker, workerAlive } = await import("../../src/automation/ui-worker.mjs");
 const win = process.platform === "win32";
 
-after(() => stopWorker());
+after(() => { stopWorker(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 test("asciiJson escapes every non-ASCII character and stays valid JSON", () => {
   const s = asciiJson({ t: "Sí, ñandú … 漢" });

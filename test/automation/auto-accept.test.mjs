@@ -1,6 +1,6 @@
 // Auto-accept state machine (src/automation/auto-accept.mjs createAutoAccepter): injected registry, flags, clock and
 // approver; nothing touches VS Code. Config is read at import, so the environment is isolated first.
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,6 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auto-accept-test-"));
 process.env.PANEL_CONFIG = path.join(tmp, "missing.json");
 process.env.PANEL_DATA_DIR = path.join(tmp, "data");
 process.env.CLAUDE_CONFIG_DIR = path.join(tmp, "claude");
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 const { createAutoAccepter, isPermissionWait, MAX_ATTEMPTS } = await import("../../src/automation/auto-accept.mjs");
 
 const SID = "aaaaaaaa-0000-4000-8000-000000000001";
