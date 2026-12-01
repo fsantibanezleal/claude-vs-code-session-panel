@@ -112,7 +112,7 @@ export function register(router) {
       const questions = "questions" in p ? p.questions : null;
       const risk =
         p.kind === "command"
-          ? assessRisk(p.tool, { command: detail && "command" in detail ? detail.command : undefined })
+          ? assessRisk(p.tool, { command: detail && "command" in detail ? (detail.command ?? undefined) : undefined })
           : null;
       out.push({
         id: p.id ?? null,
@@ -196,6 +196,10 @@ export function register(router) {
   router.post("/api/permisos/modo", (c) => c.json(200, setMode(!!c.body.on, Number(c.body.hours) || 4)));
   router.post("/api/permisos/decidir", (c) => {
     const ids = Array.isArray(c.body.ids) ? c.body.ids.filter((x) => typeof x === "string").slice(0, 100) : [];
-    c.json(200, { changed: decide(ids, c.body.decision, { skipRisky: !!c.body.skip_risky }) });
+    c.json(200, {
+      changed: decide(ids, typeof c.body.decision === "string" ? c.body.decision : "", {
+        skipRisky: !!c.body.skip_risky,
+      }),
+    });
   });
 }
