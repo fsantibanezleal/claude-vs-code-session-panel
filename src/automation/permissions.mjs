@@ -38,10 +38,21 @@ CREATE TABLE IF NOT EXISTS monitor_flags (
 
 const now = () => new Date().toISOString();
 
+/**
+ * @overload
+ * @param {true} readOnly
+ * @returns {import("node:sqlite").DatabaseSync | null} null when panel.db does not exist yet
+ */
+/**
+ * @overload
+ * @param {false} [readOnly]
+ * @returns {import("node:sqlite").DatabaseSync}
+ */
+/** @param {boolean} [readOnly] */
 function db(readOnly = false) {
-  const d = openSessionsDb({ readOnly });
-  if (!d) return null;
-  if (!readOnly) d.exec(PERMISOS_SQL);
+  if (readOnly) return openSessionsDb({ readOnly: true });
+  const d = openSessionsDb();
+  d.exec(PERMISOS_SQL);
   return d;
 }
 
@@ -222,6 +233,7 @@ export function createRequest(p) {
 
 export function readDecision(id) {
   const d = db(true);
+  if (!d) return null; // panel.db not created yet: no request can have been decided
   try {
     return d.prepare("SELECT status FROM permission_requests WHERE id = ?").get(id)?.status ?? null;
   } finally {
