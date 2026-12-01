@@ -96,12 +96,18 @@ export function register(router) {
     const out = [];
     for (const s of collectSessions({ hours: 24 }).sessions) {
       if (!s.pid || s.entrypoint !== "claude-vscode" || s.state !== "necesita_input") continue;
+      /** @type {ReturnType<typeof pendingRequest>} */
       let p = null;
       try {
         p = pendingRequest(s.session_id);
       } catch {}
       if (!p) continue; // pendingRequest returns null when nothing is pending
-      const risk = p.kind === "command" ? assessRisk(p.tool, { command: p.detail?.command }) : null;
+      const detail = "detail" in p ? p.detail : null;
+      const questions = "questions" in p ? p.questions : null;
+      const risk =
+        p.kind === "command"
+          ? assessRisk(p.tool, { command: detail && "command" in detail ? detail.command : undefined })
+          : null;
       out.push({
         id: p.id ?? null,
         session_id: s.session_id,
@@ -113,8 +119,8 @@ export function register(router) {
         manual: !!p.manual,
         tool: p.tool,
         summary: p.summary,
-        detail: p.detail ?? null,
-        questions: p.questions ?? null,
+        detail: detail ?? null,
+        questions: questions ?? null,
         risky: !!risk,
         risk_reason: risk,
       });
@@ -132,6 +138,7 @@ export function register(router) {
     c.json(row ? 200 : 404, row ?? { error: "Sesión no encontrada" });
   });
   router.get(sid("pendiente"), (c) => {
+    /** @type {ReturnType<typeof pendingRequest>} */
     let p = null;
     try {
       p = pendingRequest(c.params[0]);

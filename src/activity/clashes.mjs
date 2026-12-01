@@ -38,6 +38,8 @@ const resumen = (s, archivos) => ({
 /**
  * Lista de choques. `ruta` (opcional) filtra los que tocan ese repo o archivo (para el chequeo previo de un chat).
  * La carpeta de proyectos (config.projectsDir) no cuenta: la escriben todos a proposito (reservas, hilos).
+ * @param sessions
+ * @param {{ horas?: number, ruta?: string | null }} [opts]
  */
 export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {}) {
   const limite = Date.now() - horas * 3600e3;

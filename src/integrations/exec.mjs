@@ -27,6 +27,7 @@ function findOnPath(names, extraDirs = []) {
 /** { bin, prefix } to launch az, or null if it is not installed. */
 export function azLauncher() {
   if (cache.has("az")) return cache.get("az");
+  /** @type {{ bin: string, prefix: string[] } | null} */
   let l = null;
   const custom = process.env.AZ_CLI_PATH;
   if (custom && fs.existsSync(custom)) {

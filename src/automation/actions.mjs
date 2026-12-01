@@ -36,6 +36,11 @@ export function sessionTarget(row) {
   };
 }
 
+/**
+ * The session row and its worker arguments, or { error } when it cannot be targeted. Callers test `args`, which is
+ * absent exactly when `error` is set.
+ * @returns {{ error: string, row?: undefined, args?: undefined } | { error?: undefined, row: NonNullable<ReturnType<typeof sessionRow>>, args: ReturnType<typeof sessionTarget> }}
+ */
 function resolve(id, { live = true } = {}) {
   if (!SID_RE.test(String(id))) return { error: "invalid_session" };
   const row = safe(() => sessionRow(String(id).toLowerCase()));
@@ -75,7 +80,7 @@ export async function respondToSession(id, { decision, keys, options, expect } =
   const d = decisionOf({ decision, keys });
   if (!d && !opts.length) return { ok: false, reason: "no_keys" };
   const t = resolve(id);
-  if (t.error) return { ok: false, reason: t.error };
+  if (!t.args) return { ok: false, reason: t.error };
   if (expect) {
     const p = safe(() => pendingRequest(t.row.session_id));
     if (p?.id && p.id !== expect) return { ok: false, reason: "changed", now: p.summary ?? null };
@@ -95,7 +100,7 @@ export async function sendToSession(id, text) {
   if (!msg) return { ok: false, reason: "no_text" };
   if (msg.length > 20_000) return { ok: false, reason: "too_long" };
   const t = resolve(id);
-  if (t.error) return { ok: false, reason: t.error };
+  if (!t.args) return { ok: false, reason: t.error };
   const out = await request(
     "send",
     { ...t.args, text: msg, transcript: t.row.transcript_path ?? null },
@@ -108,7 +113,7 @@ export async function sendToSession(id, text) {
 export async function closeSession(id) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id);
-  if (t.error) return { ok: false, reason: t.error };
+  if (!t.args) return { ok: false, reason: t.error };
   const out = await request("close", t.args, { timeoutMs: 25_000 });
   log(`close ${t.row.session_id.slice(0, 8)} -> ${JSON.stringify(out)}`);
   return out;
@@ -121,7 +126,7 @@ export async function closeSession(id) {
 export async function revealSession(id, { prompt = "" } = {}) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id, { live: false });
-  if (t.error) return { ok: false, reason: t.error };
+  if (!t.args) return { ok: false, reason: t.error };
   const out = await request(
     "reveal",
     { ...t.args, prompt: String(prompt ?? "").slice(0, 20_000) },
@@ -135,7 +140,7 @@ export async function revealSession(id, { prompt = "" } = {}) {
 export async function locateSession(id) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id, { live: false });
-  if (t.error) return { ok: false, reason: t.error };
+  if (!t.args) return { ok: false, reason: t.error };
   return {
     ...(await request("locate", t.args, { timeoutMs: 20_000 })),
     owner_label: t.args.owner_label,

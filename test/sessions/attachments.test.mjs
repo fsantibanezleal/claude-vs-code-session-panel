@@ -11,9 +11,11 @@ test("adjuntos: guarda dentro de la carpeta de la sesion, sin escaparse", () => 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "adj-"));
   const r = saveAttachment(SID, "..\\..\\evil.png", Buffer.from("x"), { dir });
   assert.equal(r.ok, true);
+  assert.ok(r.path);
   assert.equal(path.dirname(r.path), path.join(dir, SID));
   assert.match(path.basename(r.path), /^\d{8}-\d{6}_evil\.png$/);
   const r2 = saveAttachment(SID, "evil.png", Buffer.from("y"), { dir });
+  assert.ok(r2.path);
   assert.notEqual(r2.path, r.path, "no pisa un adjunto con el mismo nombre");
   assert.equal(fs.readFileSync(r2.path, "utf8"), "y");
 });

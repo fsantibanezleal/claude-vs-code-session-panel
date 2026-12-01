@@ -28,7 +28,7 @@ export function findBrowser(env = process.env) {
     env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, "Google", "Chrome", "Application", "chrome.exe"),
     env["ProgramFiles(x86)"] && path.join(env["ProgramFiles(x86)"], "Microsoft", "Edge", "Application", "msedge.exe"),
     env.ProgramFiles && path.join(env.ProgramFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
-  ].filter(Boolean);
+  ].filter(/** @param {string | undefined} p @returns {p is string} */ (p) => !!p);
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
@@ -111,6 +111,7 @@ export async function loadInBrowser(url, { exe, profileDir, evaluate = "null", s
     ],
     { stdio: "ignore", windowsHide: true },
   );
+  /** @type {{ port: string, browserPath: string } | null} */
   let browser = null;
   try {
     const portFile = path.join(profileDir, "DevToolsActivePort");
@@ -126,6 +127,7 @@ export async function loadInBrowser(url, { exe, profileDir, evaluate = "null", s
     if (!target) throw new Error("no page target in the browser");
     browser = { port, browserPath };
     const page = await connect(target.webSocketDebuggerUrl);
+    /** @type {{ exceptions: string[], console: string[], failed: string[], http: string[] }} */
     const problems = { exceptions: [], console: [], failed: [], http: [] };
     const urls = new Map();
     page.on("Runtime.exceptionThrown", (p) => problems.exceptions.push(describe(p.exceptionDetails)));

@@ -162,7 +162,7 @@ function request(port, { method = "GET", url = "/", headers = {}, body = null, h
             /* not JSON */
           }
           resolve({
-            status: res.statusCode,
+            status: res.statusCode ?? 0,
             headers: res.headers,
             type: String(res.headers["content-type"] ?? ""),
             text,
@@ -239,7 +239,7 @@ async function probe(port) {
   record(
     "GET / serves the panel with a per-boot token",
     page,
-    (page.status === 200 && page.type.startsWith("text/html") && !!token && !page.text.includes("{{")) ||
+    (page.status === 200 && page.type?.startsWith("text/html") && !!token && !page.text?.includes("{{")) ||
       `token=${!!token}`,
   );
   if (!token) return;
@@ -261,7 +261,7 @@ async function probe(port) {
   for (const f of files) {
     const r = await request(port, { url: `/static/${f}` });
     const want = f.endsWith(".css") ? "text/css" : f.endsWith(".svg") ? "image/svg+xml" : "text/javascript";
-    record(`GET /static/${f}`, r, (r.status === 200 && r.type.startsWith(want)) || `type=${r.type}`);
+    record(`GET /static/${f}`, r, (r.status === 200 && r.type?.startsWith(want)) || `type=${r.type}`);
   }
 
   // Read API against the fixture.
@@ -313,7 +313,7 @@ async function probe(port) {
     record(`GET ${url}`, r, isJson(r));
   }
   const hoy = await request(port, { url: "/api/hoy" });
-  record("GET /api/hoy", hoy, hoy.status === 200 && hoy.type.startsWith("text/markdown"));
+  record("GET /api/hoy", hoy, hoy.status === 200 && hoy.type?.startsWith("text/markdown"));
 
   // One real write into the isolated database.
   const meta = await request(port, {
@@ -538,6 +538,7 @@ async function frontEndProbe(port) {
 }
 
 // ---------- main ----------
+/** @type {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable> | null} */
 let child = null;
 let stderr = "";
 let exitCode = 1;

@@ -42,6 +42,7 @@ test("half-written registry file is skipped; panel.db is created on the first wr
   assert.equal(S.readLiveRegistry().size, 0);
   assert.deepEqual(S.collectSessions().sessions, []);
   const meta = S.setSessionMeta(ID, { note: "first write" });
+  assert.ok(meta);
   assert.equal(meta.note, "first write");
   const db = S.openSessionsDb({ readOnly: true });
   assert.ok(db, "panel.db exists after the first write");

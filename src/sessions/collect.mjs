@@ -24,7 +24,10 @@ function repoFromCwd(cwd) {
 /** Enlace que abre la conversacion en la extension de VS Code (handler /open de anthropic.claude-code). */
 export const openUrl = (id) => `vscode://anthropic.claude-code/open?session=${encodeURIComponent(id)}`;
 
-/** Lista unificada de sesiones. `hours`: ventana para incluir sesiones cerradas recientes. */
+/**
+ * Lista unificada de sesiones. `hours`: ventana para incluir sesiones cerradas recientes.
+ * @param {{ hours?: number, includeArchived?: boolean, staleHours?: number, conflictHours?: number, only?: string[] | null }} [opts]
+ */
 export function collectSessions({
   hours = 12,
   includeArchived = false,

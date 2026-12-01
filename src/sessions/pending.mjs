@@ -48,6 +48,7 @@ export function pendingRequest(sessionId) {
   const recs = parseLines(readSlice(file, start, size - start), { dropFirst: start > 0 });
 
   // Último mensaje del asistente con tool_use, y todos los tool_result que vinieron después.
+  /** @type {{ uses: ReturnType<typeof parseLines>, at: string | null } | null} */
   let lastUse = null;
   const resolved = new Set();
   for (const r of recs) {

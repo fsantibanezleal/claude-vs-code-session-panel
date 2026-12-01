@@ -206,6 +206,7 @@ test("pendingRequest: trailing Bash tool_use without a result is a command", () 
   ]);
   setLive(ids.bash, { status: "waiting", waitingFor: "permission prompt" });
   const p = S.pendingRequest(ids.bash);
+  assert.ok(p);
   assert.equal(p.kind, "command");
   assert.equal(p.tool, "Bash");
   assert.equal(p.manual, false);
@@ -239,6 +240,7 @@ test("pendingRequest: AskUserQuestion is a manual choice; a resolved tool_use is
   ]);
   setLive(ids.ask, { status: "waiting", waitingFor: "permission prompt" });
   const p = S.pendingRequest(ids.ask);
+  assert.ok(p);
   assert.equal(p.kind, "choice");
   assert.equal(p.manual, true);
   assert.equal(p.summary, "Which colour?");
@@ -334,10 +336,11 @@ test("small helpers: clip, ago, openUrl, NOTE_KINDS, setSessionMeta", () => {
   assert.equal(S.openUrl("a b"), "vscode://anthropic.claude-code/open?session=a%20b");
   assert.deepEqual(S.NOTE_KINDS, ["bloqueo", "validacion", "listo", "info"]);
   const m = S.setSessionMeta(ids.idle, { pinned: true, note: "hello", note_kind: "listo" });
+  assert.ok(m);
   assert.equal(m.pinned, 1);
   assert.equal(m.note, "hello");
   assert.equal(m.note_kind, "listo");
-  assert.equal(S.setSessionMeta(ids.idle, { note_kind: "bogus" }).note_kind, null);
+  assert.equal(S.setSessionMeta(ids.idle, { note_kind: "bogus" })?.note_kind, null);
   assert.throws(() => S.setSessionMeta("bad", {}), /session_id/);
   const row = rowOf(ids.idle);
   assert.equal(row.pinned, true);

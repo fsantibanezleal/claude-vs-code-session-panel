@@ -13,7 +13,8 @@
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "strict": false,
-    // Strict checks already enforced (raised step by step; strictNullChecks and noImplicitAny come next).
+    // Strict checks already enforced (raised step by step; strictNullChecks enforced, noImplicitAny next).
+    "strictNullChecks": true,
     "strictFunctionTypes": true,
     "strictBindCallApply": true,
     "noImplicitThis": true,

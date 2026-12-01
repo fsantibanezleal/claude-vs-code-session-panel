@@ -70,9 +70,10 @@ function rutasEnTranscripcion(file, base, sufijo) {
 function buscarBajo(raiz, base, { prof = 6, max = 30000 } = {}) {
   let vistos = 0;
   const low = base.toLowerCase();
+  /** @type {[string, number][]} */
   const pila = [[raiz, 0]];
-  while (pila.length) {
-    const [dir, d] = pila.pop();
+  for (let item = pila.pop(); item; item = pila.pop()) {
+    const [dir, d] = item;
     let ents = [];
     try {
       ents = fs.readdirSync(dir, { withFileTypes: true });

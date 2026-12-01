@@ -38,6 +38,7 @@ export function sessionDetail(sessionId, { maxTurns = 8 } = {}) {
     if (prompts >= Math.max(3, maxTurns) || start === 0 || win >= (maxTurns > 8 ? 64 : 16) * 1048576) break;
   }
   const turns = [];
+  /** @type {{ prompt: string, at: string | null, replies: string[], tools: { tool: string, label: string }[], end_at?: string | null } | null} */
   let cur = null;
   for (const r of recs) {
     if (r.isSidechain) continue;

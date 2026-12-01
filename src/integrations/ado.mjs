@@ -17,21 +17,28 @@ const CACHE = path.join(PROJECTS_DIR, ".ado.json");
 const TTL_MS = 6 * 3600 * 1000;
 const ERR_RETRY_MS = 10 * 60 * 1000;
 
+/** @typedef {{ id?: unknown, url?: string | null, at?: string, error?: string, error_at?: string, [k: string]: unknown }} WorkItem */
+/** @type {Record<string, WorkItem> | null} */
 let cache = null;
 const cola = new Set();
 let corriendo = false;
+/** @type {((id: number | string) => Promise<object>) | null} */
 let lector = null; // inyectable en pruebas: async (id) => { type, title, state, assigned }
 
 export const workItemUrl = (id) => (ADO_ORG ? `${ADO_ORG}/_workitems/edit/${id}` : null);
 
+/** The work item cache, read from disk on first use. */
 function cargar() {
   if (cache) return cache;
+  /** @type {Record<string, WorkItem>} */
+  let loaded;
   try {
-    cache = JSON.parse(fs.readFileSync(CACHE, "utf8"));
+    loaded = JSON.parse(fs.readFileSync(CACHE, "utf8"));
   } catch {
-    cache = {};
+    loaded = {};
   }
-  return cache;
+  cache = loaded;
+  return loaded;
 }
 function guardar() {
   try {
@@ -58,26 +65,29 @@ async function leerAdo(id) {
   };
 }
 
-/** Lee un work item ahora (al vincularlo) y actualiza la cache. Nunca lanza: devuelve { error } si falla. */
+/**
+ * Lee un work item ahora (al vincularlo) y actualiza la cache. Nunca lanza: devuelve { error } si falla.
+ * @returns {Promise<WorkItem>}
+ */
 export async function fetchWorkItem(id) {
-  cargar();
+  const store = cargar();
   try {
     const info = { id, ...(await leerAdo(id)), url: workItemUrl(id), at: new Date().toISOString() };
-    cache[id] = info;
+    store[id] = info;
     guardar();
     return info;
   } catch (e) {
-    const prev = cache[id] ?? { id, url: workItemUrl(id) };
-    cache[id] = { ...prev, error: errorMessage(e).slice(0, 300), error_at: new Date().toISOString() };
+    const prev = store[id] ?? { id, url: workItemUrl(id) };
+    store[id] = { ...prev, error: errorMessage(e).slice(0, 300), error_at: new Date().toISOString() };
     guardar();
-    return cache[id];
+    return store[id];
   }
 }
 
 const vencido = (x) => {
   if (!x) return true;
   if (x.error_at && !x.at) return Date.now() - Date.parse(x.error_at) > ERR_RETRY_MS;
-  return Date.now() - Date.parse(x.at ?? 0) > TTL_MS;
+  return Date.now() - Date.parse(x.at ?? "0") > TTL_MS;
 };
 
 async function bombear() {
@@ -94,12 +104,15 @@ async function bombear() {
   }
 }
 
-/** Info conocida de cada id (desde la cache) y encola el refresco de lo vencido. */
+/**
+ * Info conocida de cada id (desde la cache) y encola el refresco de lo vencido.
+ * @returns {WorkItem[]}
+ */
 export function workItemInfo(ids) {
-  cargar();
-  const out = ids.map((id) => cache[id] ?? { id, url: workItemUrl(id) });
+  const store = cargar();
+  const out = ids.map((id) => store[id] ?? { id, url: workItemUrl(id) });
   if (!ADO_ORG && !lector) return out; // integracion apagada: nada que refrescar
-  for (const id of ids) if (vencido(cache[id])) cola.add(id);
+  for (const id of ids) if (vencido(store[id])) cola.add(id);
   if (cola.size) bombear();
   return out;
 }

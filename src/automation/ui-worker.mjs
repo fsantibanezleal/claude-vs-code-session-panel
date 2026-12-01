@@ -24,6 +24,7 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "powershe
 const START_TIMEOUT_MS = 30_000;
 export const LOG_FILE = path.join(os.tmpdir(), "claude-session-panel-automation.log");
 
+/** @type {{ proc: import("node:child_process").ChildProcessWithoutNullStreams, ready: Promise<unknown> } | null} */
 let child = null; // { proc, ready }
 let nextId = 1;
 const pending = new Map(); // id -> { proc, resolve, reject, timer }

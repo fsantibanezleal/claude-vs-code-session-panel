@@ -34,6 +34,7 @@ const TICK_MS = 20_000,
 const BUSY_STATES = new Set(["trabajando", "necesita_input"]);
 
 const state = loadState();
+/** @type {{ sid: string, project: string, hilo: string, since: string } | null} */
 let running = null; // { sid, project, hilo, since }
 const forced = new Set(); // sesiones con "Guardar ahora" pendiente
 
@@ -377,8 +378,9 @@ export async function tick() {
     const flujos = listProjects(sessions);
     const jobs = jobsFrom(flujos, sessions);
     const createdMs = Date.parse(state.created_at);
-    let changed = false,
-      next = null;
+    let changed = false;
+    /** @type {(typeof jobs)[number] | null} */
+    let next = null;
     for (const j of jobs) {
       let size = 0;
       try {

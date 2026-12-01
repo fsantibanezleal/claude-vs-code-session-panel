@@ -27,8 +27,9 @@ export function gitRootOf(dir) {
   if (!dir) return null;
   const key = norm(dir);
   if (gitRootCache.has(key)) return gitRootCache.get(key);
-  let cur = path.resolve(dir),
-    found = null;
+  /** @type {string | null} */
+  let found = null;
+  let cur = path.resolve(dir);
   for (let i = 0; i < 12; i++) {
     try {
       if (fs.existsSync(path.join(cur, ".git"))) {
@@ -140,11 +141,12 @@ export function shortPath(p) {
 }
 
 // Regexes that find "<root>/<repo>" inside any text (JSON-escaped backslashes, forward slashes, /c/ drive form).
+/** @type {{ root: string, re: RegExp }[] | null} */
 let rootPatterns = null;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function patterns() {
   if (rootPatterns) return rootPatterns;
-  rootPatterns = roots().map((r) => {
+  const built = roots().map((r) => {
     const segs = path
       .resolve(r)
       .split(/[\\/]+/)
@@ -152,7 +154,8 @@ function patterns() {
       .filter((s) => !/^[a-z]:$/i.test(s));
     return { root: r, re: new RegExp(`${segs.map(esc).join("[\\\\/]+")}[\\\\/]+([A-Za-z0-9_.-]+)`, "gi") };
   });
-  return rootPatterns;
+  rootPatterns = built;
+  return built;
 }
 
 /** Repo names mentioned in a text (tool inputs, commands). */

@@ -81,13 +81,13 @@ function readTranscript(file, st) {
     transcript_mtime: st.mtime.toISOString(),
     size_mb: Math.round((size / 1048576) * 10) / 10,
     title: null,
-    first_prompt: null,
+    first_prompt: /** @type {string | null} */ (null),
     last_prompt: null,
-    last_response: null,
+    last_response: /** @type {string | null} */ (null),
     last_activity: null,
     cwd: null,
     git_branch: null,
-    repos: [],
+    repos: /** @type {string[]} */ ([]),
     model: null,
   };
 

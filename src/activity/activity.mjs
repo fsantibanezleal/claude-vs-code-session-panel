@@ -113,6 +113,7 @@ function handleLine(st, line) {
   const id = RE_MSGID.exec(line)?.[1];
   const ts = RE_TS.exec(line)?.[1];
   if (!id || !ts) return;
+  /** @type {{ input_tokens?: number, output_tokens?: number, cache_read_input_tokens?: number, cache_creation_input_tokens?: number, cache_creation?: { ephemeral_5m_input_tokens?: number, ephemeral_1h_input_tokens?: number }, speed?: string } | null} */
   let u = null;
   const um = objectAfter(line, "usage");
   try {
@@ -195,7 +196,9 @@ export function dayActivity(day) {
     const prompts = st.prompts.map(ms).sort((a, b) => a - b);
 
     // Trabajando: tramos de respuestas seguidas. Esperando: del fin de un tramo a tu siguiente pedido.
+    /** @type {{ k: string, a: number, b: number }[]} */
     const work = [];
+    /** @type {{ k: string, a: number, b: number } | null} */
     let cur = null;
     for (const m of main) {
       // Un mismo mensaje no dura mas de unos minutos: si su primer y ultimo registro estan muy separados es
@@ -226,12 +229,15 @@ export function dayActivity(day) {
       }
     }
     // "Trabajando ahora" solo alarga el ultimo tramo si es reciente (un estado busy viejo no inventa horas).
-    if (s.state === "trabajando" && work.length && now - work.at(-1).b < 30 * 60e3) work.at(-1).b = now;
+    const lastWork = work.at(-1);
+    if (s.state === "trabajando" && lastWork && now - lastWork.b < 30 * 60e3) lastWork.b = now;
+    /** @type {{ k: string, a: number, b: number }[]} */
     const waits = [];
     const waitingNow = ["esperando", "necesita_input", "en_pausa"].includes(s.state);
     work.forEach((w, i) => {
       const nextWork = work[i + 1];
       const nextPrompt = prompts.find((p) => p > w.b);
+      /** @type {number | null} */
       let until = null;
       if (nextPrompt != null && (!nextWork || nextPrompt <= nextWork.a + WORK_GAP)) until = nextPrompt;
       else if (!nextWork && waitingNow) until = now;

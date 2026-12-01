@@ -96,7 +96,7 @@ export function windowsFromState(state, readText = (f) => fs.readFileSync(f, "ut
         folders,
       });
     } else {
-      out.push({ kind: "folder", label: path.basename(folder), folders: [folder] });
+      out.push({ kind: "folder", label: path.basename(key), folders: [key] });
     }
   }
   return out;

@@ -228,15 +228,18 @@ function classify(sid) {
   return p?.kind ?? null; // null: nothing pending
 }
 
+/** @type {ReturnType<typeof createAutoAccepter> | null} */
 let accepter = null;
+/** @type {ReturnType<typeof setInterval> | null} */
 let timer = null;
 
 /** Starts the auto-accept loop (Windows with the keyboard on only). Idempotent. */
 export function startAutoAccept() {
   if (!KEYBOARD_ON || timer) return;
-  accepter = createAutoAccepter({ readRegistry: readLiveRegistry, readFlags, approve: approveThroughUi, classify });
+  const loop = createAutoAccepter({ readRegistry: readLiveRegistry, readFlags, approve: approveThroughUi, classify });
+  accepter = loop;
   timer = setInterval(() => {
-    accepter.tick().catch((e) => log(`auto-accept tick: ${e?.message ?? e}`));
+    loop.tick().catch((e) => log(`auto-accept tick: ${e?.message ?? e}`));
   }, TICK_MS);
   timer.unref?.();
 }

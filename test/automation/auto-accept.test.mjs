@@ -44,7 +44,7 @@ function harness({
     readFlags: () => flags,
     approve: async (sid, live) => {
       calls.push({ sid, at: live.status_at });
-      return results.length ? results.shift() : { ok: true, verified: true, via: "tab" };
+      return results.shift() ?? { ok: true, verified: true, via: "tab" };
     },
     classify,
     now: () => clock.t,

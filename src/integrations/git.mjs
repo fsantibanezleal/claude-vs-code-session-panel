@@ -45,7 +45,7 @@ async function refreshRepo(name) {
     behind: 0,
     changed: 0,
     untracked: 0,
-    last: null,
+    last: /** @type {{ hash: string, when: string, subject: string } | null} */ (null),
     error: st.ok ? null : st.stderr.slice(0, 200),
   };
   for (const l of st.stdout.split("\n")) {

@@ -39,7 +39,19 @@ const BASE = ["-c", "core.quotepath=off", "-c", "core.autocrlf=false", "-c", "co
 
 const rel = (p) => path.relative(PROJECTS_DIR, p).split(path.sep).join("/");
 
-/** git sincrono (escrituras). Devuelve stdout o lanza con el stderr. */
+/**
+ * git sincrono (escrituras). Devuelve stdout o lanza con el stderr; con allowFail devuelve null si falla.
+ * @overload
+ * @param {string[]} args
+ * @param {{ input?: string, allowFail: true }} opts
+ * @returns {string | null}
+ */
+/**
+ * @overload
+ * @param {string[]} args
+ * @param {{ input?: string, allowFail?: false }} [opts]
+ * @returns {string}
+ */
 /**
  * @param {string[]} args
  * @param {{ input?: string, allowFail?: boolean }} [opts]
@@ -83,6 +95,7 @@ function journal(entry) {
   } catch {}
 }
 
+/** @type {{ on: boolean, ready: boolean, error: string | null, last_commit: { hash: string, at: string, subject: string } | null }} */
 let estado = { on: HISTORY_ON, ready: false, error: null, last_commit: null };
 export const historyStatus = () => ({ ...estado });
 /** Compatibilidad: las escrituras ya son sincronas, no hay cola que esperar. */
@@ -147,6 +160,10 @@ export function initHistory(mensaje = "inicial: historial de flujos") {
 /**
  * Registra (y commitea) un cambio ya escrito en disco. rutas: absolutas o relativas a flujos/ (archivos o carpetas).
  * Devuelve el hash corto, o null si no hubo cambios o git fallo.
+ */
+/**
+ * @param {{ accion: string, actor?: string, proyecto?: string | null, hilo?: string | null, detalle?: string,
+ *   rutas?: string[], extra?: Record<string, unknown> }} change
  */
 export function recordChange({
   accion,
@@ -217,6 +234,7 @@ export function sweepExternalEdits() {
   return Promise.resolve(out);
 }
 
+/** @type {ReturnType<typeof setInterval> | null} */
 let timer = null;
 export function startHistory({ everyMs = 60_000 } = {}) {
   if (!HISTORY_ON || timer) return;
@@ -231,6 +249,13 @@ export function startHistory({ everyMs = 60_000 } = {}) {
 const SEP = "\x1e",
   FS = "\x1f";
 
+/** @typedef {{ hash: string, full: string, fecha: string, actor: string, asunto: string, accion: string | null, proyecto: string | null, hilo: string | null, desde: string | null, archivos: { estado: string, path: string }[] }} HistoryItem */
+
+/**
+ * @param {string[]} extra
+ * @param {number} n
+ * @returns {Promise<{ items: HistoryItem[], error?: string }>}
+ */
 async function logRaw(extra, n) {
   const fmt = `${SEP}%h${FS}%H${FS}%aI${FS}%an${FS}%s${FS}%(trailers:key=Accion,valueonly,separator=)${FS}%(trailers:key=Proyecto,valueonly,separator=)${FS}%(trailers:key=Hilo,valueonly,separator=)${FS}%(trailers:key=Desde,valueonly,separator=)`;
   const r = await git(["log", `-n${n}`, `--format=${fmt}`, "--name-status", "--no-renames", ...extra]);
@@ -267,6 +292,7 @@ async function logRaw(extra, n) {
  * Commits que tocan un proyecto, un archivo (ficha o hilo) o todo flujos/.
  * Un hilo se sigue a traves de sus movimientos con el trailer "Desde:" que deja mover_hilo (no con la deteccion
  * de renombres de git, que confunde hilos nuevos hechos desde la misma plantilla).
+ * @param {{ proyecto?: string | null, archivo?: string | null, limit?: number | string }} [opts]
  */
 export async function listHistory({ proyecto = null, archivo = null, limit = 60 } = {}) {
   if (!HISTORY_ON || !fs.existsSync(path.join(PROJECTS_DIR, ".git"))) return { on: false, items: [] };
@@ -275,15 +301,20 @@ export async function listHistory({ proyecto = null, archivo = null, limit = 60 
     const r = await logRaw(proyecto ? ["--", `${proyecto}/`] : [], n);
     return { on: true, items: r.items, ...(r.error ? { error: r.error } : {}) };
   }
-  const out = [],
-    seen = new Set();
-  let cur = archivo,
-    antes = null;
+  /** @type {HistoryItem[]} */
+  const out = [];
+  const seen = new Set();
+  /** @type {string | null} */
+  let cur = archivo;
+  /** @type {string | null} */
+  let antes = null;
   for (let tramo = 0; cur && tramo < 8; tramo++) {
     const r = await logRaw([...(antes ? [`--until=${antes}`] : []), "--", cur], n);
     if (r.error) return { on: true, items: out, error: r.error };
-    let next = null,
-      corte = null;
+    /** @type {string | null} */
+    let next = null;
+    /** @type {string | null} */
+    let corte = null;
     for (const it of r.items) {
       if (seen.has(it.hash) || (antes && it.fecha > antes)) continue;
       seen.add(it.hash);

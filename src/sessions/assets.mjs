@@ -45,6 +45,7 @@ export function assetsOf(written) {
     const ext = w.path.split(".").pop().toLowerCase();
     const type = ASSET_TYPES[ext];
     if (!type || SECRET_RE.test(w.path)) continue;
+    /** @type {fs.Stats | null} */
     let st = null;
     try {
       st = fs.statSync(w.path);

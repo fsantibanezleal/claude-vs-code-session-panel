@@ -41,7 +41,10 @@ export const norm = (s) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim();
-const find = (secs, prefix) => secs[Object.keys(secs).find((k) => k.startsWith(prefix))] ?? [];
+const find = (secs, prefix) => {
+  const key = Object.keys(secs).find((k) => k.startsWith(prefix));
+  return key === undefined ? [] : (secs[key] ?? []);
+};
 const EMPTY = /^\(?(ningun[oa]s?|vac[ií]o|nada|—)\)?\.?$/i; // "(ninguno)", "(vacío)": marcadores, no elementos
 const bullets = (lines) =>
   lines
@@ -137,12 +140,14 @@ function indiceTranscripciones() {
 function sesionArchivada(prefix) {
   for (const [id, file] of indiceTranscripciones()) {
     if (!id.startsWith(prefix)) continue;
+    /** @type {fs.Stats | null} */
     let st = null;
     try {
       st = fs.statSync(file);
     } catch {
       return null;
     }
+    /** @type {string | null} */
     let title = null;
     try {
       title = summarizeTranscript(file)?.title ?? null;
@@ -225,6 +230,7 @@ export function listProjects(sessions = []) {
     for (const h of hilos) {
       const p = path.join(base, "hilos", h.file);
       const text = byFile.has(h.file) ? read(p) : null;
+      /** @type {string | null} */
       let mtime = null;
       try {
         mtime = fs.statSync(p).mtime.toISOString();
@@ -285,6 +291,7 @@ export function listProjects(sessions = []) {
       const live = h.chats.find((c) => c.alive);
       if (live && !h.session_info?.alive) h.session_info = { ...live, via: "chat" };
     }
+    /** @type {string | null} */
     let fmtime = null;
     try {
       fmtime = fs.statSync(path.join(base, "ficha.md")).mtime.toISOString();

@@ -16,6 +16,7 @@ const homes = [
 ];
 const roots = homes.map((h) => path.join(h, "projects"));
 if (outArg) fs.mkdirSync(path.dirname(path.resolve(outArg)), { recursive: true });
+/** @type {string | null} */
 let file = null;
 for (const r of roots) {
   let dirs = [];

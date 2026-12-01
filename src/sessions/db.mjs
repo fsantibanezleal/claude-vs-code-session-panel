@@ -88,7 +88,7 @@ export function setSessionMeta(sessionId, patch) {
           nowIso(),
           sessionId,
         );
-      } else {
+      } else if (fn) {
         db.prepare(`UPDATE agent_session_meta SET ${k} = ?, updated_at = ? WHERE session_id = ?`).run(
           fn(patch[k]),
           nowIso(),
@@ -102,6 +102,20 @@ export function setSessionMeta(sessionId, patch) {
   }
 }
 
+/**
+ * @overload
+ * @param {{ readOnly: true }} opts
+ * @returns {DatabaseSync | null} null when panel.db does not exist yet
+ */
+/**
+ * @overload
+ * @param {{ readOnly?: false }} [opts]
+ * @returns {DatabaseSync} created and migrated when missing
+ */
+/**
+ * @param {{ readOnly?: boolean }} [opts]
+ * @returns {DatabaseSync | null}
+ */
 export function openSessionsDb({ readOnly = false } = {}) {
   if (!fs.existsSync(DB_PATH) && readOnly) return null;
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
