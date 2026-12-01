@@ -18,19 +18,24 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { PROJECTS_DIR, LIMITS, META_FILE, SLUG, cells, assignmentMap, norm, read, readMeta } from "./model.mjs";
 import { contentAt, recordChange } from "./history.mjs";
+import { assignmentMap, cells, LIMITS, META_FILE, norm, PROJECTS_DIR, read, readMeta, SLUG } from "./model.mjs";
 
 const HFILE = /^[\w.-]+\.md$/;
 const HNAME = /^[a-z0-9][a-z0-9-]{1,60}$/;
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
 const hoy = () => new Date().toISOString().slice(0, 10);
-const oneLine = (s, n) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+const oneLine = (s, n) =>
+  String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, n);
 const fichaPath = (project) => path.join(PROJECTS_DIR, project, "ficha.md");
 
 /** Ruta del hilo validada (proyecto y archivo simples; el archivo debe existir). */
 function hiloPath(project, file) {
-  if (!SLUG.test(String(project ?? "")) || String(project).startsWith(".") || !HFILE.test(String(file ?? ""))) return null;
+  if (!SLUG.test(String(project ?? "")) || String(project).startsWith(".") || !HFILE.test(String(file ?? "")))
+    return null;
   const p = path.join(PROJECTS_DIR, project, "hilos", file);
   return fs.existsSync(p) ? p : null;
 }
@@ -40,7 +45,10 @@ function findHiloRow(lines, file) {
   const name = file.replace(/\.md$/, "");
   let inSec = false;
   for (let i = 0; i < lines.length; i++) {
-    if (/^##\s+/.test(lines[i])) { inSec = norm(lines[i].replace(/^##\s+/, "")).startsWith("hilos"); continue; }
+    if (/^##\s+/.test(lines[i])) {
+      inSec = norm(lines[i].replace(/^##\s+/, "")).startsWith("hilos");
+      continue;
+    }
     if (!inSec || !/^\s*\|/.test(lines[i]) || /^\s*\|\s*-/.test(lines[i])) continue;
     const c = cells(lines[i]);
     if (c[0]?.replace(/[`*]/g, "") === "Hilo") continue;
@@ -54,7 +62,8 @@ function findHiloRow(lines, file) {
 function addHiloRow(md, row) {
   const lines = md.split("\n");
   const start = lines.findIndex((l) => /^##\s+/.test(l) && norm(l.replace(/^##\s+/, "")).startsWith("hilos"));
-  if (start < 0) return md.replace(/\n*$/, "\n\n## Hilos\n| Hilo | Sesión | Estado | Bitácora |\n|---|---|---|---|\n" + row + "\n");
+  if (start < 0)
+    return md.replace(/\n*$/, "\n\n## Hilos\n| Hilo | Sesión | Estado | Bitácora |\n|---|---|---|---|\n" + row + "\n");
   let last = start;
   for (let i = start + 1; i < lines.length && !/^##\s+/.test(lines[i]); i++) if (/^\s*\|/.test(lines[i])) last = i;
   if (last === start) lines.splice(start + 1, 0, "| Hilo | Sesión | Estado | Bitácora |", "|---|---|---|---|", row);
@@ -74,16 +83,28 @@ function registerHiloRow(project, name, estado = "Nuevo") {
 // ---------------------------------------------------------------------------------------------------------
 
 export function createProject(slug, title, objetivo = "", semillas = [], { actor = "panel", etiquetas = [] } = {}) {
-  const s = String(slug ?? "").trim().toLowerCase();
+  const s = String(slug ?? "")
+    .trim()
+    .toLowerCase();
   const t = oneLine(title, 120);
   if (!/^[a-z0-9][a-z0-9_-]{2,60}$/.test(s) || !t) return { ok: false, reason: "parametros" };
-  const ids = [...new Set((Array.isArray(semillas) ? semillas : []).map((x) => String(x).trim().toLowerCase().slice(0, 8)).filter((x) => /^[0-9a-f]{8}$/.test(x)))].slice(0, 20);
+  const ids = [
+    ...new Set(
+      (Array.isArray(semillas) ? semillas : [])
+        .map((x) => String(x).trim().toLowerCase().slice(0, 8))
+        .filter((x) => /^[0-9a-f]{8}$/.test(x)),
+    ),
+  ].slice(0, 20);
   const base = path.join(PROJECTS_DIR, s);
   if (fs.existsSync(path.join(base, "ficha.md"))) return { ok: false, reason: "ya_existe" };
   fs.mkdirSync(path.join(base, "hilos"), { recursive: true });
   const obj = oneLine(objetivo, 600) || "(por definir)";
-  const origen = ids.length ? `creado desde el panel; se arma desde las sesiones ${ids.join(", ")}` : "creado desde el panel";
-  fs.writeFileSync(path.join(base, "ficha.md"), `# Ficha · ${t}
+  const origen = ids.length
+    ? `creado desde el panel; se arma desde las sesiones ${ids.join(", ")}`
+    : "creado desde el panel";
+  fs.writeFileSync(
+    path.join(base, "ficha.md"),
+    `# Ficha · ${t}
 
 > Estado vivo del pseudoproyecto. **Se reescribe, no se agrega.** Máximo ~1,5k tokens.
 > Actualizada: ${hoy()} (${origen}).
@@ -112,16 +133,26 @@ ${obj}
 ## Hilos
 | Hilo | Sesión | Estado | Bitácora |
 |---|---|---|---|
-`, "utf8");
+`,
+    "utf8",
+  );
   const tags = [...new Set((Array.isArray(etiquetas) ? etiquetas : []).map(normalizeTag).filter(Boolean))].slice(0, 15);
   if (tags.length) writeMeta(s, { etiquetas: tags, historias: [] });
-  recordChange({ accion: "crear_proyecto", actor, proyecto: s, detalle: `${t}${ids.length ? ` · semillas ${ids.join(", ")}` : ""}${tags.length ? ` · ${tags.join(", ")}` : ""}`, rutas: [s] });
+  recordChange({
+    accion: "crear_proyecto",
+    actor,
+    proyecto: s,
+    detalle: `${t}${ids.length ? ` · semillas ${ids.join(", ")}` : ""}${tags.length ? ` · ${tags.join(", ")}` : ""}`,
+    rutas: [s],
+  });
   return { ok: true, slug: s, title: t, ficha_path: path.join(base, "ficha.md"), semillas: ids };
 }
 
 /** Crea hilos/<nombre>.md vacio y su fila en la tabla (el escribano lo llena desde el primer chat que lo nombre). */
 export function createThread(project, name, objetivo = "", { actor = "panel" } = {}) {
-  const n = String(name ?? "").trim().toLowerCase();
+  const n = String(name ?? "")
+    .trim()
+    .toLowerCase();
   if (!SLUG.test(String(project ?? "")) || !HNAME.test(n)) return { ok: false, reason: "parametros" };
   const base = path.join(PROJECTS_DIR, project);
   if (!fs.existsSync(path.join(base, "ficha.md"))) return { ok: false, reason: "no_existe" };
@@ -129,7 +160,9 @@ export function createThread(project, name, objetivo = "", { actor = "panel" } =
   if (fs.existsSync(p)) return { ok: true, existed: true, name: n };
   fs.mkdirSync(path.dirname(p), { recursive: true });
   const obj = oneLine(objetivo, 400) || "(por definir)";
-  fs.writeFileSync(p, `# Hilo: ${n}
+  fs.writeFileSync(
+    p,
+    `# Hilo: ${n}
 
 - **Sesiones:** (ninguna aún) · **Rango de fechas:** ${hoy()}
 - **Estado del hilo:** nuevo
@@ -148,9 +181,18 @@ ${obj}
 ## Qué toca este hilo
 
 ## Dónde buscar detalle exacto
-`, "utf8");
+`,
+    "utf8",
+  );
   registerHiloRow(project, n);
-  recordChange({ accion: "crear_hilo", actor, proyecto: project, hilo: n, detalle: obj, rutas: [p, fichaPath(project)] });
+  recordChange({
+    accion: "crear_hilo",
+    actor,
+    proyecto: project,
+    hilo: n,
+    detalle: obj,
+    rutas: [p, fichaPath(project)],
+  });
   return { ok: true, existed: false, name: n };
 }
 
@@ -167,16 +209,28 @@ export function saveThread(project, file, markdown, mtime, { actor = "panel" } =
   if (mtime && cur !== mtime) return { ok: false, reason: "cambiado", mtime: cur, markdown: read(p) };
   const before = read(p) ?? "";
   fs.writeFileSync(p, markdown.replace(/\r/g, ""), "utf8");
-  recordChange({ accion: "editar_hilo", actor, proyecto: project, hilo: file.replace(/\.md$/, ""),
-    detalle: `${before.length} → ${markdown.length} caracteres`, rutas: [p] });
-  return { ok: true, chars: markdown.length, over: markdown.length > LIMITS.hilo, mtime: fs.statSync(p).mtime.toISOString() };
+  recordChange({
+    accion: "editar_hilo",
+    actor,
+    proyecto: project,
+    hilo: file.replace(/\.md$/, ""),
+    detalle: `${before.length} → ${markdown.length} caracteres`,
+    rutas: [p],
+  });
+  return {
+    ok: true,
+    chars: markdown.length,
+    over: markdown.length > LIMITS.hilo,
+    mtime: fs.statSync(p).mtime.toISOString(),
+  };
 }
 
 /** Mover un hilo a otro proyecto, con su fila de la tabla (la sesion origen viaja con ella). */
 export function moveThread(project, file, destino, { actor = "panel" } = {}) {
   const p = hiloPath(project, file);
   if (!p) return { ok: false, reason: "no_existe" };
-  if (!SLUG.test(String(destino ?? "")) || destino === project || String(destino).startsWith(".")) return { ok: false, reason: "destino" };
+  if (!SLUG.test(String(destino ?? "")) || destino === project || String(destino).startsWith("."))
+    return { ok: false, reason: "destino" };
   const dfp = fichaPath(destino);
   if (!fs.existsSync(dfp)) return { ok: false, reason: "destino_no_existe" };
   const dest = path.join(PROJECTS_DIR, destino, "hilos", file);
@@ -185,20 +239,32 @@ export function moveThread(project, file, destino, { actor = "panel" } = {}) {
   // La ficha de origen se lee antes de mover para no perder la fila si algo falla a medio camino.
   const fp = fichaPath(project);
   const md = read(fp) ?? "";
-  const lines = md.split("\n"); const i = findHiloRow(lines, file);
+  const lines = md.split("\n");
+  const i = findHiloRow(lines, file);
   const name = file.replace(/\.md$/, "");
   let row = i >= 0 ? lines[i] : `| ${name} | — | (movido desde ${project}) | [hilos/${file}](hilos/${file}) |`;
   if (i >= 0) {
-    const c = cells(row); c[2] = `${c[2] ?? ""} (desde ${project})`.trim();
+    const c = cells(row);
+    c[2] = `${c[2] ?? ""} (desde ${project})`.trim();
     c[3] = `[hilos/${file}](hilos/${file})`;
     row = `| ${c.join(" | ")} |`;
   }
   fs.renameSync(p, dest);
-  if (i >= 0) { lines.splice(i, 1); fs.writeFileSync(fp, lines.join("\n"), "utf8"); }
+  if (i >= 0) {
+    lines.splice(i, 1);
+    fs.writeFileSync(fp, lines.join("\n"), "utf8");
+  }
   const dmd = read(dfp) ?? "";
   if (findHiloRow(dmd.split("\n"), file) < 0) fs.writeFileSync(dfp, addHiloRow(dmd, row), "utf8");
-  recordChange({ accion: "mover_hilo", actor, proyecto: destino, hilo: name, detalle: `${project} → ${destino}`, rutas: [p, dest, fp, dfp],
-    extra: { Desde: `${project}/hilos/${file}` } });
+  recordChange({
+    accion: "mover_hilo",
+    actor,
+    proyecto: destino,
+    hilo: name,
+    detalle: `${project} → ${destino}`,
+    rutas: [p, dest, fp, dfp],
+    extra: { Desde: `${project}/hilos/${file}` },
+  });
   return { ok: true, moved_to: dest };
 }
 
@@ -214,24 +280,41 @@ export function archiveThread(project, file, { actor = "panel" } = {}) {
   const md = read(fp);
   let row = null;
   if (md !== null) {
-    const lines = md.split("\n"); const i = findHiloRow(lines, file);
-    if (i >= 0) { row = lines[i]; lines.splice(i, 1); fs.writeFileSync(fp, lines.join("\n"), "utf8"); }
+    const lines = md.split("\n");
+    const i = findHiloRow(lines, file);
+    if (i >= 0) {
+      row = lines[i];
+      lines.splice(i, 1);
+      fs.writeFileSync(fp, lines.join("\n"), "utf8");
+    }
   }
-  recordChange({ accion: "sacar_hilo", actor, proyecto: project, hilo: file.replace(/\.md$/, ""), detalle: `a ${path.basename(dir)}/${path.basename(dest)}`, rutas: [p, dest, fp] });
+  recordChange({
+    accion: "sacar_hilo",
+    actor,
+    proyecto: project,
+    hilo: file.replace(/\.md$/, ""),
+    detalle: `a ${path.basename(dir)}/${path.basename(dest)}`,
+    rutas: [p, dest, fp],
+  });
   return { ok: true, archived_to: dest, row };
 }
 
 /** Quita una reserva exacta (misma linea) de la seccion "En curso / reservas". */
 export function releaseReservation(project, line, { actor = "panel" } = {}) {
-  if (!SLUG.test(String(project ?? "")) || typeof line !== "string" || !line.trim()) return { ok: false, reason: "parametros" };
+  if (!SLUG.test(String(project ?? "")) || typeof line !== "string" || !line.trim())
+    return { ok: false, reason: "parametros" };
   const p = fichaPath(project);
   const md = read(p);
   if (md === null) return { ok: false, reason: "no_existe" };
   const lines = md.split("\n");
-  let inSec = false, idx = -1;
+  let inSec = false,
+    idx = -1;
   for (let i = 0; i < lines.length; i++) {
     if (/^##\s+/.test(lines[i])) inSec = norm(lines[i].replace(/^##\s+/, "")).startsWith("en curso");
-    else if (inSec && /^\s*-\s+/.test(lines[i]) && lines[i].replace(/^\s*-\s+/, "").trim() === line.trim()) { idx = i; break; }
+    else if (inSec && /^\s*-\s+/.test(lines[i]) && lines[i].replace(/^\s*-\s+/, "").trim() === line.trim()) {
+      idx = i;
+      break;
+    }
   }
   if (idx < 0) return { ok: false, reason: "no_encontrada" };
   lines.splice(idx, 1);
@@ -250,7 +333,13 @@ function writeMeta(project, meta) {
 }
 /** "Tracking DCH " -> "tracking-dch". Letras (con tildes), numeros, _ y -; hasta 30 caracteres. */
 export function normalizeTag(t) {
-  return String(t ?? "").toLowerCase().trim().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]+/gu, "").replace(/^-+|-+$/g, "").slice(0, 30);
+  return String(t ?? "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, "-")
+    .replace(/[^\p{L}\p{N}_-]+/gu, "")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 30);
 }
 /** "AB#82637", "82637" o la URL del work item -> 82637. */
 export function parseWorkItemId(v) {
@@ -264,11 +353,20 @@ export function setTags(project, etiquetas, { actor = "panel" } = {}) {
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const meta = readMeta(project);
   const nuevas = [...new Set(etiquetas.map(normalizeTag).filter(Boolean))].slice(0, 15);
-  if (JSON.stringify(nuevas) === JSON.stringify(meta.etiquetas)) return { ok: true, etiquetas: nuevas, sin_cambios: true };
-  const quitadas = meta.etiquetas.filter((t) => !nuevas.includes(t)), puestas = nuevas.filter((t) => !meta.etiquetas.includes(t));
+  if (JSON.stringify(nuevas) === JSON.stringify(meta.etiquetas))
+    return { ok: true, etiquetas: nuevas, sin_cambios: true };
+  const quitadas = meta.etiquetas.filter((t) => !nuevas.includes(t)),
+    puestas = nuevas.filter((t) => !meta.etiquetas.includes(t));
   const p = writeMeta(project, { ...meta, etiquetas: nuevas });
-  recordChange({ accion: "etiquetas", actor, proyecto: project,
-    detalle: [puestas.length ? `+${puestas.join(" +")}` : "", quitadas.length ? `-${quitadas.join(" -")}` : ""].filter(Boolean).join(" "), rutas: [p] });
+  recordChange({
+    accion: "etiquetas",
+    actor,
+    proyecto: project,
+    detalle: [puestas.length ? `+${puestas.join(" +")}` : "", quitadas.length ? `-${quitadas.join(" -")}` : ""]
+      .filter(Boolean)
+      .join(" "),
+    rutas: [p],
+  });
   return { ok: true, etiquetas: nuevas };
 }
 
@@ -280,8 +378,13 @@ export function linkStory(project, id, info = {}, { actor = "panel" } = {}) {
   const meta = readMeta(project);
   if (meta.historias.some((h) => h.id === n)) return { ok: false, reason: "ya_vinculada" };
   const p = writeMeta(project, { ...meta, historias: [...meta.historias, { id: n, vinculada: hoy() }] });
-  recordChange({ accion: "vincular_historia", actor, proyecto: project,
-    detalle: `AB#${n}${info.title ? ` · ${oneLine(info.title, 120)}` : ""}${info.type ? ` (${info.type})` : ""}`, rutas: [p] });
+  recordChange({
+    accion: "vincular_historia",
+    actor,
+    proyecto: project,
+    detalle: `AB#${n}${info.title ? ` · ${oneLine(info.title, 120)}` : ""}${info.type ? ` (${info.type})` : ""}`,
+    rutas: [p],
+  });
   return { ok: true, id: n };
 }
 
@@ -300,11 +403,21 @@ export function linkStories(project, ids, infos = {}, { actor = "panel" } = {}) 
   if (!SLUG.test(String(project ?? "")) || !Array.isArray(ids)) return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const meta = readMeta(project);
-  const nuevas = [...new Set(ids.map(parseWorkItemId).filter(Boolean))].filter((n) => !meta.historias.some((h) => h.id === n)).slice(0, 40);
+  const nuevas = [...new Set(ids.map(parseWorkItemId).filter(Boolean))]
+    .filter((n) => !meta.historias.some((h) => h.id === n))
+    .slice(0, 40);
   if (!nuevas.length) return { ok: true, ids: [], sin_cambios: true };
-  const p = writeMeta(project, { ...meta, historias: [...meta.historias, ...nuevas.map((id) => ({ id, vinculada: hoy() }))] });
-  recordChange({ accion: "vincular_historia", actor, proyecto: project,
-    detalle: nuevas.map((n) => `AB#${n}${infos[n]?.title ? ` ${oneLine(infos[n].title, 60)}` : ""}`).join(" · "), rutas: [p] });
+  const p = writeMeta(project, {
+    ...meta,
+    historias: [...meta.historias, ...nuevas.map((id) => ({ id, vinculada: hoy() }))],
+  });
+  recordChange({
+    accion: "vincular_historia",
+    actor,
+    proyecto: project,
+    detalle: nuevas.map((n) => `AB#${n}${infos[n]?.title ? ` ${oneLine(infos[n].title, 60)}` : ""}`).join(" · "),
+    rutas: [p],
+  });
   return { ok: true, ids: nuevas };
 }
 
@@ -320,8 +433,12 @@ export function assignSession(project, sessionId, hilo = null, { actor = "panel"
   if (!SLUG.test(String(project ?? "")) || !SID.test(sid)) return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const h = hilo ? String(hilo).trim() : null;
-  if (h && (!HNAME.test(h) && !/^[\w.-]+$/.test(h)
-    || (!fs.existsSync(path.join(PROJECTS_DIR, project, "hilos", `${h}.md`)) && findHiloRow(read(fichaPath(project)).split("\n"), `${h}.md`) < 0)))
+  if (
+    h &&
+    ((!HNAME.test(h) && !/^[\w.-]+$/.test(h)) ||
+      (!fs.existsSync(path.join(PROJECTS_DIR, project, "hilos", `${h}.md`)) &&
+        findHiloRow(read(fichaPath(project)).split("\n"), `${h}.md`) < 0))
+  )
     return { ok: false, reason: "hilo_no_existe" };
   const rutas = [];
   let desde = null;
@@ -336,8 +453,14 @@ export function assignSession(project, sessionId, hilo = null, { actor = "panel"
   if (prev && (prev.hilo ?? null) === h && !desde) return { ok: true, sin_cambios: true };
   const chats = meta.chats.filter((c) => c.id.toLowerCase() !== sid).concat({ id: sid, hilo: h, asignada: hoy() });
   rutas.push(writeMeta(project, { ...meta, chats }));
-  recordChange({ accion: "asignar_sesion", actor, proyecto: project, hilo: h,
-    detalle: `chat ${sid.slice(0, 8)}${titulo ? ` «${oneLine(titulo, 80)}»` : ""}${desde ? ` (antes en ${desde})` : ""}`, rutas });
+  recordChange({
+    accion: "asignar_sesion",
+    actor,
+    proyecto: project,
+    hilo: h,
+    detalle: `chat ${sid.slice(0, 8)}${titulo ? ` «${oneLine(titulo, 80)}»` : ""}${desde ? ` (antes en ${desde})` : ""}`,
+    rutas,
+  });
   return { ok: true, project, hilo: h, desde };
 }
 
@@ -347,7 +470,14 @@ export function unassignSession(sessionId, { actor = "panel" } = {}) {
   if (!a) return { ok: false, reason: "no_asignada" };
   const m = readMeta(a.project);
   const p = writeMeta(a.project, { ...m, chats: m.chats.filter((c) => c.id.toLowerCase() !== sid) });
-  recordChange({ accion: "desasignar_sesion", actor, proyecto: a.project, hilo: a.hilo, detalle: `chat ${sid.slice(0, 8)}`, rutas: [p] });
+  recordChange({
+    accion: "desasignar_sesion",
+    actor,
+    proyecto: a.project,
+    hilo: a.hilo,
+    detalle: `chat ${sid.slice(0, 8)}`,
+    rutas: [p],
+  });
   return { ok: true, project: a.project };
 }
 
@@ -356,7 +486,14 @@ export function writeThreadByScribe(project, file, markdown, detalle = "") {
   const p = path.join(PROJECTS_DIR, project, "hilos", file);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, markdown, "utf8");
-  recordChange({ accion: "resumen_escriba", actor: "escriba", proyecto: project, hilo: file.replace(/\.md$/, ""), detalle, rutas: [p] });
+  recordChange({
+    accion: "resumen_escriba",
+    actor: "escriba",
+    proyecto: project,
+    hilo: file.replace(/\.md$/, ""),
+    detalle,
+    rutas: [p],
+  });
 }
 
 /** Escritura de la ficha por el escribano («Terminar sesion»; ya valido reservas, tabla de hilos y mtime). */
@@ -380,7 +517,13 @@ export async function restoreVersion(hash, archivo, { actor = "panel" } = {}) {
   fs.writeFileSync(p, text, "utf8");
   const rutas = [p];
   if (isHilo && !existed && registerHiloRow(m[1], path.basename(p, ".md"), "Restaurado")) rutas.push(fichaPath(m[1]));
-  recordChange({ accion: "restaurar", actor, proyecto: m[1], hilo: isHilo ? path.basename(p, ".md") : null,
-    detalle: `${archivo} desde ${String(hash).slice(0, 10)}`, rutas });
+  recordChange({
+    accion: "restaurar",
+    actor,
+    proyecto: m[1],
+    hilo: isHilo ? path.basename(p, ".md") : null,
+    detalle: `${archivo} desde ${String(hash).slice(0, 10)}`,
+    rutas,
+  });
   return { ok: true, chars: text.length, archivo };
 }

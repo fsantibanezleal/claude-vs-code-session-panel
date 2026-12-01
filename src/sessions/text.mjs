@@ -10,7 +10,10 @@ export const nowIso = () => new Date().toISOString();
 export function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
-  return content.filter((c) => c?.type === "text").map((c) => c.text).join("\n");
+  return content
+    .filter((c) => c?.type === "text")
+    .map((c) => c.text)
+    .join("\n");
 }
 
 /** Pedido escrito por la persona (descarta notificaciones, resultados de tools y avisos del sistema). */
@@ -19,12 +22,19 @@ export function humanPrompt(rec) {
   const content = rec.message?.content;
   if (Array.isArray(content) && content.some((c) => c?.type === "tool_result")) return null;
   let t = textOf(content);
-  t = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+  t = t
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
     .replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, "")
     .replace(/<\/?pasted_content[^>]*>/g, "")
     .trim();
-  if (!t || t.startsWith("<task-notification") || t.startsWith("<local-command") ||
-      t.startsWith("<command-") || t.startsWith("[Request interrupted")) return null;
+  if (
+    !t ||
+    t.startsWith("<task-notification") ||
+    t.startsWith("<local-command") ||
+    t.startsWith("<command-") ||
+    t.startsWith("[Request interrupted")
+  )
+    return null;
   return t;
 }
 

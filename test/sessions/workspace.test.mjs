@@ -1,22 +1,32 @@
 // Workspace roots, config precedence and integration switches. Runs on temp folders, never on the real config.
-import { test, after } from "node:test";
+
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after, test } from "node:test";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "panel-cfg-"));
 const ROOT = path.join(TMP, "src");
 fs.mkdirSync(path.join(ROOT, "api", ".git"), { recursive: true });
-fs.mkdirSync(path.join(ROOT, "control"), { recursive: true });       // no .git: still a repo under a configured root
+fs.mkdirSync(path.join(ROOT, "control"), { recursive: true }); // no .git: still a repo under a configured root
 const CFG = path.join(TMP, "config.json");
-fs.writeFileSync(CFG, "﻿" + JSON.stringify({
-  port: 7999, workspaceRoots: [ROOT], deprioritizedRepos: ["control"], stopwords: ["acme"],
-  projectsDir: path.join(TMP, "projects"), database: path.join(TMP, "p.db"),
-}));
+fs.writeFileSync(
+  CFG,
+  "﻿" +
+    JSON.stringify({
+      port: 7999,
+      workspaceRoots: [ROOT],
+      deprioritizedRepos: ["control"],
+      stopwords: ["acme"],
+      projectsDir: path.join(TMP, "projects"),
+      database: path.join(TMP, "p.db"),
+    }),
+);
 process.env.PANEL_CONFIG = CFG;
-process.env.PANEL_PORT = "7998";                    // env beats file
-delete process.env.PANEL_ADO_ORG; delete process.env.ADO_ORG_URL;
+process.env.PANEL_PORT = "7998"; // env beats file
+delete process.env.PANEL_ADO_ORG;
+delete process.env.ADO_ORG_URL;
 
 const C = await import("../../src/config.mjs");
 const W = await import("../../src/sessions/workspace.mjs");
@@ -57,7 +67,10 @@ test("choques: same file outside every root is still a file clash (no repo clash
     { session_id: "2", state: "trabajando", pid: 2, edited_files: [{ file: f, at: now }] },
   ];
   const c = detectClashes(S);
-  assert.deepEqual(c.map((x) => [x.nivel, x.file, x.sesiones.length]), [["archivo", "outside/notes.txt", 2]]);
+  assert.deepEqual(
+    c.map((x) => [x.nivel, x.file, x.sesiones.length]),
+    [["archivo", "outside/notes.txt", 2]],
+  );
   assert.equal(detectClashes(S, { ruta: "outside/notes.txt" }).length, 1, "the pre-edit check by path finds it");
 });
 

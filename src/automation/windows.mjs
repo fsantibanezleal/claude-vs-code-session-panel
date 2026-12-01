@@ -44,7 +44,11 @@ export function parseJsonc(text) {
 export function fileUriToPath(uri) {
   if (typeof uri !== "string" || !/^file:\/\//i.test(uri)) return null;
   let p;
-  try { p = decodeURIComponent(uri.replace(/^file:\/\//i, "")); } catch { return null; }
+  try {
+    p = decodeURIComponent(uri.replace(/^file:\/\//i, ""));
+  } catch {
+    return null;
+  }
   if (/^\/[A-Za-z]:/.test(p)) p = p.slice(1);
   if (/^\/\/?$/.test(p) || !p) return null;
   return path.resolve(p);
@@ -78,10 +82,19 @@ export function windowsFromState(state, readText = (f) => fs.readFileSync(f, "ut
       try {
         const j = parseJsonc(readText(wsFile));
         folders = (Array.isArray(j.folders) ? j.folders : [])
-          .map((f) => (typeof f?.path === "string" ? path.resolve(path.dirname(wsFile), f.path) : fileUriToPath(f?.uri)))
+          .map((f) =>
+            typeof f?.path === "string" ? path.resolve(path.dirname(wsFile), f.path) : fileUriToPath(f?.uri),
+          )
           .filter(Boolean);
-      } catch { /* unreadable workspace file: label only */ }
-      out.push({ kind: "workspace", file: wsFile, label: `${path.basename(wsFile).replace(/\.code-workspace$/i, "")} (Workspace)`, folders });
+      } catch {
+        /* unreadable workspace file: label only */
+      }
+      out.push({
+        kind: "workspace",
+        file: wsFile,
+        label: `${path.basename(wsFile).replace(/\.code-workspace$/i, "")} (Workspace)`,
+        folders,
+      });
     } else {
       out.push({ kind: "folder", label: path.basename(folder), folders: [folder] });
     }
@@ -91,7 +104,11 @@ export function windowsFromState(state, readText = (f) => fs.readFileSync(f, "ut
 
 /** Open windows read from disk; [] when storage.json is missing or unreadable. */
 export function readOpenWindows(storageFile = storageFileFor()) {
-  try { return windowsFromState(JSON.parse(fs.readFileSync(storageFile, "utf8"))); } catch { return []; }
+  try {
+    return windowsFromState(JSON.parse(fs.readFileSync(storageFile, "utf8")));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -107,8 +124,10 @@ export function ownerWindowFor(cwd, windows) {
     for (const f of w.folders ?? []) {
       const n = norm(f);
       if (c !== n && !c.startsWith(`${n}/`)) continue;
-      if (n.length > bestLen) { best = [w]; bestLen = n.length; }
-      else if (n.length === bestLen && !best.includes(w)) best.push(w);
+      if (n.length > bestLen) {
+        best = [w];
+        bestLen = n.length;
+      } else if (n.length === bestLen && !best.includes(w)) best.push(w);
     }
   }
   return best.length === 1 ? best[0] : null;
@@ -116,7 +135,9 @@ export function ownerWindowFor(cwd, windows) {
 
 /** Title without the app name and an optional "[Administrator]"-style suffix. */
 export function titleCore(title) {
-  return String(title ?? "").replace(/\s+\[[^\]]*\]\s*$/, "").replace(/ - Visual Studio Code( - Insiders)?\s*$/, "");
+  return String(title ?? "")
+    .replace(/\s+\[[^\]]*\]\s*$/, "")
+    .replace(/ - Visual Studio Code( - Insiders)?\s*$/, "");
 }
 
 /** True when a window title belongs to the window whose root name is `label` (also with a profile name after it). */

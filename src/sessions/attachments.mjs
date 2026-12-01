@@ -10,7 +10,11 @@ import { ATTACHMENTS } from "../config.mjs";
 const SID_RE = /^[0-9a-f-]{36}$/i;
 
 export function safeFileName(name) {
-  const base = path.basename(String(name ?? "")).replace(/[^\w.\- ]+/g, "_").replace(/^[.\s]+/, "").trim();
+  const base = path
+    .basename(String(name ?? ""))
+    .replace(/[^\w.\- ]+/g, "_")
+    .replace(/^[.\s]+/, "")
+    .trim();
   if (!base) return "archivo";
   const ext = path.extname(base).slice(0, 12);
   return base.length <= 80 ? base : base.slice(0, 80 - ext.length) + ext;
@@ -19,7 +23,11 @@ export function safeFileName(name) {
 function limpiar(dir = ATTACHMENTS.dir, dias = ATTACHMENTS.dias) {
   const corte = Date.now() - dias * 86400000;
   let sesiones = [];
-  try { sesiones = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return; }
+  try {
+    sesiones = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  } catch {
+    return;
+  }
   for (const s of sesiones) {
     const sd = path.join(dir, s.name);
     try {

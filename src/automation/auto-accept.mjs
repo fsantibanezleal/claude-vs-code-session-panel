@@ -15,8 +15,8 @@
  */
 import { KEYBOARD_ON, VSCODE } from "../config.mjs";
 import { openSessionsDb, pendingRequest, readLiveRegistry, sessionRow } from "../sessions/index.mjs";
-import { ownerLabelFor, storageFileFor } from "./windows.mjs";
 import { log, request } from "./ui-worker.mjs";
+import { ownerLabelFor, storageFileFor } from "./windows.mjs";
 
 export const TICK_MS = 1500;
 export const MAX_ATTEMPTS = 3;
@@ -29,11 +29,23 @@ const OPEN = new Set(["pending", "retrying"]);
 
 /** True when a live registry entry is a VS Code chat waiting on a permission prompt. */
 export function isPermissionWait(l) {
-  return !!l && l.alive !== false && l.entrypoint === "claude-vscode" && l.status === "waiting" && /permission/i.test(l.waiting_for ?? "");
+  return (
+    !!l &&
+    l.alive !== false &&
+    l.entrypoint === "claude-vscode" &&
+    l.status === "waiting" &&
+    /permission/i.test(l.waiting_for ?? "")
+  );
 }
 
 const keyOf = (sid, l) => `${sid}|${l?.status_at ?? ""}`;
-const safe = (fn) => { try { return fn(); } catch { return null; } };
+const safe = (fn) => {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+};
 
 /**
  * deps:
@@ -43,8 +55,17 @@ const safe = (fn) => { try { return fn(); } catch { return null; } };
  *   classify(sid)             "choice" | other kind | null (pending request kind from the transcript)
  *   now(), sleep(ms)          clock (injectable for tests)
  */
-export function createAutoAccepter({ readRegistry, readFlags, approve, classify = () => null, now = Date.now,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)), verifyMs = VERIFY_MS, maxAttempts = MAX_ATTEMPTS, backoffMs = BACKOFF_MS } = {}) {
+export function createAutoAccepter({
+  readRegistry,
+  readFlags,
+  approve,
+  classify = () => null,
+  now = Date.now,
+  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  verifyMs = VERIFY_MS,
+  maxAttempts = MAX_ATTEMPTS,
+  backoffMs = BACKOFF_MS,
+} = {}) {
   const instances = new Map();
   const events = [];
   let busy = false;
@@ -57,7 +78,10 @@ export function createAutoAccepter({ readRegistry, readFlags, approve, classify 
     events.push({ at: inst.updated_at, session_id: inst.sid, status, reason, attempt: inst.attempts, ...extra });
     if (events.length > EVENTS_KEEP) events.splice(0, events.length - EVENTS_KEEP);
   }
-  const stillWaiting = (inst) => { const l = readRegistry().get(inst.sid); return isPermissionWait(l) && keyOf(inst.sid, l) === inst.key; };
+  const stillWaiting = (inst) => {
+    const l = readRegistry().get(inst.sid);
+    return isPermissionWait(l) && keyOf(inst.sid, l) === inst.key;
+  };
 
   async function waitLeft(inst) {
     const until = now() + verifyMs;
@@ -70,15 +94,28 @@ export function createAutoAccepter({ readRegistry, readFlags, approve, classify 
 
   async function attempt(inst, live) {
     inst.attempts++;
-    if (safe(() => classify(inst.sid)) === "choice") { record(inst, "skipped", "question"); return; }
+    if (safe(() => classify(inst.sid)) === "choice") {
+      record(inst, "skipped", "question");
+      return;
+    }
     let r;
-    try { r = await approve(inst.sid, live); } catch (e) { r = { ok: false, reason: "error", detail: String(e?.message ?? e) }; }
-    if (r?.ok && (r.verified || await waitLeft(inst))) {
+    try {
+      r = await approve(inst.sid, live);
+    } catch (e) {
+      r = { ok: false, reason: "error", detail: String(e?.message ?? e) };
+    }
+    if (r?.ok && (r.verified || (await waitLeft(inst)))) {
       record(inst, "approved", r.via ?? "clicked", { window: r.window ?? null, button: r.button ?? null });
       return;
     }
-    if (!stillWaiting(inst)) { record(inst, "resolved", "answered_elsewhere"); return; }
-    if (inst.attempts >= maxAttempts) { record(inst, "failed", r?.reason ?? "not_verified", { detail: r?.detail ?? null, window: r?.window ?? null }); return; }
+    if (!stillWaiting(inst)) {
+      record(inst, "resolved", "answered_elsewhere");
+      return;
+    }
+    if (inst.attempts >= maxAttempts) {
+      record(inst, "failed", r?.reason ?? "not_verified", { detail: r?.detail ?? null, window: r?.window ?? null });
+      return;
+    }
     inst.next_at = now() + (backoffMs[inst.attempts] ?? backoffMs.at(-1));
     record(inst, "retrying", r?.reason ?? "not_verified");
   }
@@ -89,7 +126,10 @@ export function createAutoAccepter({ readRegistry, readFlags, approve, classify 
     busy = true;
     try {
       const flags = readFlags();
-      if (!flags.all && flags.sessions.size === 0) { instances.clear(); return; }
+      if (!flags.all && flags.sessions.size === 0) {
+        instances.clear();
+        return;
+      }
       const live = readRegistry();
       for (const [key, inst] of instances) {
         const l = live.get(inst.sid);
@@ -101,17 +141,30 @@ export function createAutoAccepter({ readRegistry, readFlags, approve, classify 
         if (!isPermissionWait(l) || !(flags.all || flags.sessions.has(sid))) continue;
         const key = keyOf(sid, l);
         let inst = instances.get(key);
-        if (!inst) { inst = { sid, key, attempts: 0, status: "pending", next_at: now(), since: iso() }; instances.set(key, inst); }
+        if (!inst) {
+          inst = { sid, key, attempts: 0, status: "pending", next_at: now(), since: iso() };
+          instances.set(key, inst);
+        }
         if (!OPEN.has(inst.status) || now() < inst.next_at) continue;
         await attempt(inst, l);
       }
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+    }
   }
 
   return {
     tick,
     events: (limit = 50) => events.slice(-limit).reverse(),
-    open: () => [...instances.values()].map(({ sid, status, reason, attempts, since, updated_at }) => ({ session_id: sid, status, reason, attempts, since, updated_at: updated_at ?? null })),
+    open: () =>
+      [...instances.values()].map(({ sid, status, reason, attempts, since, updated_at }) => ({
+        session_id: sid,
+        status,
+        reason,
+        attempts,
+        since,
+        updated_at: updated_at ?? null,
+      })),
   };
 }
 
@@ -123,9 +176,27 @@ function readFlags() {
   try {
     db = openSessionsDb({ readOnly: true });
     if (!db) return out;
-    try { for (const r of db.prepare("SELECT session_id FROM agent_session_meta WHERE auto_accept = 1").all()) out.sessions.add(String(r.session_id).toLowerCase()); } catch { /* no table yet */ }
-    try { const row = db.prepare("SELECT value FROM monitor_flags WHERE key = ?").get(ALL_FLAG); out.all = !!JSON.parse(row?.value ?? "false"); } catch { /* no table yet */ }
-  } catch { /* no database yet */ } finally { try { db?.close(); } catch { /* closed */ } }
+    try {
+      for (const r of db.prepare("SELECT session_id FROM agent_session_meta WHERE auto_accept = 1").all())
+        out.sessions.add(String(r.session_id).toLowerCase());
+    } catch {
+      /* no table yet */
+    }
+    try {
+      const row = db.prepare("SELECT value FROM monitor_flags WHERE key = ?").get(ALL_FLAG);
+      out.all = !!JSON.parse(row?.value ?? "false");
+    } catch {
+      /* no table yet */
+    }
+  } catch {
+    /* no database yet */
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      /* closed */
+    }
+  }
   return out;
 }
 
@@ -133,7 +204,11 @@ async function approveThroughUi(sid, live) {
   const row = safe(() => sessionRow(sid));
   const titles = [row?.title, row?.auto_title].filter(Boolean);
   const owner = ownerLabelFor(live?.cwd ?? row?.cwd, storageFileFor(VSCODE.userDataDir));
-  const r = await request("approve", { session: sid, titles, owner_label: owner, decision: "yes", restore: true, wait_ms: 6000 }, { timeoutMs: 35_000 });
+  const r = await request(
+    "approve",
+    { session: sid, titles, owner_label: owner, decision: "yes", restore: true, wait_ms: 6000 },
+    { timeoutMs: 35_000 },
+  );
   log(`auto-accept ${sid.slice(0, 8)} -> ${JSON.stringify(r)}`);
   return r;
 }
@@ -150,11 +225,16 @@ let timer = null;
 export function startAutoAccept() {
   if (!KEYBOARD_ON || timer) return;
   accepter = createAutoAccepter({ readRegistry: readLiveRegistry, readFlags, approve: approveThroughUi, classify });
-  timer = setInterval(() => { accepter.tick().catch((e) => log(`auto-accept tick: ${e?.message ?? e}`)); }, TICK_MS);
+  timer = setInterval(() => {
+    accepter.tick().catch((e) => log(`auto-accept tick: ${e?.message ?? e}`));
+  }, TICK_MS);
   timer.unref?.();
 }
 
-export function stopAutoAccept() { if (timer) clearInterval(timer); timer = null; }
+export function stopAutoAccept() {
+  if (timer) clearInterval(timer);
+  timer = null;
+}
 
 /** Global switch "auto-accept every VS Code chat". */
 export function setAutoAcceptAll(on) {
@@ -162,8 +242,14 @@ export function setAutoAcceptAll(on) {
   try {
     db.exec(FLAGS_SQL);
     db.prepare(`INSERT INTO monitor_flags (key, value, updated_at) VALUES (?, ?, ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(ALL_FLAG, JSON.stringify(!!on), new Date().toISOString());
-  } finally { db.close(); }
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).run(
+      ALL_FLAG,
+      JSON.stringify(!!on),
+      new Date().toISOString(),
+    );
+  } finally {
+    db.close();
+  }
   return autoAcceptStatus();
 }
 
@@ -171,7 +257,11 @@ export function setAutoAcceptAll(on) {
 export function autoAcceptStatus({ limit = 50 } = {}) {
   const flags = readFlags();
   return {
-    available: KEYBOARD_ON, running: !!timer, all: flags.all, sessions: [...flags.sessions],
-    open: accepter?.open() ?? [], events: accepter?.events(limit) ?? [],
+    available: KEYBOARD_ON,
+    running: !!timer,
+    all: flags.all,
+    sessions: [...flags.sessions],
+    open: accepter?.open() ?? [],
+    events: accepter?.events(limit) ?? [],
   };
 }

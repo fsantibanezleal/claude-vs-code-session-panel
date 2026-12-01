@@ -27,7 +27,8 @@ export function deriveState(live, hook, tr, lastActivity, staleHours = STALE_HOU
 
 const ORDER = { necesita_input: 0, trabajando: 2, esperando: 3, en_pausa: 4, vacia: 5, cerrada: 6 };
 // Igual que el panel: sin ver (terminadas) → trabajando → tu turno; dentro, la que termino mas reciente primero.
-export const rank = (r) => (r.state === "necesita_input" ? 0 : r.unseen && r.state !== "trabajando" ? 1 : ORDER[r.state]);
+export const rank = (r) =>
+  r.state === "necesita_input" ? 0 : r.unseen && r.state !== "trabajando" ? 1 : ORDER[r.state];
 
 export function waitingText(live, hook, tr) {
   if (tr?.pending_question) return `Pregunta: ${tr.pending_question}`;

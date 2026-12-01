@@ -1,15 +1,39 @@
 // Visor de archivos generados por las sesiones (.md, .html, imagenes, pdf, datos).
-import { esc, ago, toast } from "./ui.js";
-import { icon } from "./icons.js";
-import { token } from "./token.js";
-import { renderMarkdown as renderMd } from "./markdown.js";
 
-export const TYPE_ICON = { markdown: "note", html: "grid", imagen: "sparkles", pdf: "file", office: "table", datos: "table", texto: "note" };
-export const TYPE_LABEL = { markdown: "Markdown", html: "HTML", imagen: "Imagen", pdf: "PDF", office: "Office", datos: "Datos", texto: "Texto" };
+import { icon } from "./icons.js";
+import { renderMarkdown as renderMd } from "./markdown.js";
+import { token } from "./token.js";
+import { ago, esc, toast } from "./ui.js";
+
+export const TYPE_ICON = {
+  markdown: "note",
+  html: "grid",
+  imagen: "sparkles",
+  pdf: "file",
+  office: "table",
+  datos: "table",
+  texto: "note",
+};
+export const TYPE_LABEL = {
+  markdown: "Markdown",
+  html: "HTML",
+  imagen: "Imagen",
+  pdf: "PDF",
+  office: "Office",
+  datos: "Datos",
+  texto: "Texto",
+};
 
 /** URL del servidor para un archivo: /ver/C:/ruta/archivo.ext (cada segmento codificado). */
 export const viewUrl = (p) => "/ver/" + p.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
-export const fmtSize = (n) => (n == null ? "—" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+export const fmtSize = (n) =>
+  n == null
+    ? "—"
+    : n < 1024
+      ? `${n} B`
+      : n < 1048576
+        ? `${(n / 1024).toFixed(0)} KB`
+        : `${(n / 1048576).toFixed(1)} MB`;
 
 // ---------- Markdown completo (tablas, citas, imagenes relativas): static/markdown.js ----------
 export function renderMarkdown(src, baseDir) {
@@ -21,7 +45,10 @@ let state = { list: [], idx: 0 };
 
 export function openViewer(asset, list = [asset]) {
   state = { list: list.filter((a) => a.servable || a.type === "office"), idx: 0 };
-  state.idx = Math.max(0, state.list.findIndex((a) => a.path === asset.path));
+  state.idx = Math.max(
+    0,
+    state.list.findIndex((a) => a.path === asset.path),
+  );
   if (!state.list.length) state = { list: [asset], idx: 0 };
   let dlg = document.getElementById("viewer");
   if (!dlg) {
@@ -32,8 +59,14 @@ export function openViewer(asset, list = [asset]) {
     dlg.addEventListener("click", onClick);
     dlg.addEventListener("keydown", (e) => {
       if (e.target.closest?.("input")) return;
-      if (e.key === "ArrowRight" || e.key === "j") { step(1); e.preventDefault(); }
-      if (e.key === "ArrowLeft" || e.key === "k") { step(-1); e.preventDefault(); }
+      if (e.key === "ArrowRight" || e.key === "j") {
+        step(1);
+        e.preventDefault();
+      }
+      if (e.key === "ArrowLeft" || e.key === "k") {
+        step(-1);
+        e.preventDefault();
+      }
     });
   }
   paint();
@@ -54,9 +87,18 @@ async function onClick(e) {
   if (v === "close") document.getElementById("viewer").close();
   if (v === "prev") step(-1);
   if (v === "next") step(1);
-  if (v === "folder") { await abrirCarpeta(a.path); return; }
-  if (v === "copy") { await navigator.clipboard?.writeText(a.path); toast("Ruta copiada", "copy"); }
-  if (v === "pick") { state.idx = Number(b.dataset.i); paint(); }
+  if (v === "folder") {
+    await abrirCarpeta(a.path);
+    return;
+  }
+  if (v === "copy") {
+    await navigator.clipboard?.writeText(a.path);
+    toast("Ruta copiada", "copy");
+  }
+  if (v === "pick") {
+    state.idx = Number(b.dataset.i);
+    paint();
+  }
 }
 
 function paint() {
@@ -84,8 +126,14 @@ function paint() {
 }
 
 export async function previewInto(a, el) {
-  if (!a.exists) { el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}El archivo ya no existe en esa ruta.</div>`; return; }
-  if (!a.servable) { el.innerHTML = `<div class="empty">${icon("file", { size: 28 })}Está fuera de tus carpetas de trabajo (workspaceRoots): ábrelo en VS Code.</div>`; return; }
+  if (!a.exists) {
+    el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}El archivo ya no existe en esa ruta.</div>`;
+    return;
+  }
+  if (!a.servable) {
+    el.innerHTML = `<div class="empty">${icon("file", { size: 28 })}Está fuera de tus carpetas de trabajo (workspaceRoots): ábrelo en VS Code.</div>`;
+    return;
+  }
   const url = viewUrl(a.path);
   const dir = a.path.replace(/\\/g, "/").replace(/\/[^/]*$/, "");
   switch (a.type) {
@@ -109,7 +157,8 @@ export async function previewInto(a, el) {
         const text = await res.text();
         if (!el.isConnected) return;
         if (a.type === "markdown") el.innerHTML = `<article class="prose">${renderMarkdown(text, dir)}</article>`;
-        else el.innerHTML = `<pre class="vraw">${esc(text.length > 400000 ? text.slice(0, 400000) + "\n…(recortado)" : text)}</pre>`;
+        else
+          el.innerHTML = `<pre class="vraw">${esc(text.length > 400000 ? text.slice(0, 400000) + "\n…(recortado)" : text)}</pre>`;
       } catch (e) {
         el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}${esc(String(e.message ?? e))}</div>`;
       }
@@ -119,7 +168,9 @@ export async function previewInto(a, el) {
 
 /** Lista compacta de archivos para el detalle de una sesion. */
 export function assetList(assets) {
-  return `<ul class="assets">${assets.map((a, i) => `<li>
+  return `<ul class="assets">${assets
+    .map(
+      (a, i) => `<li>
     <button class="asset ${a.servable ? "" : "off"}" data-asset="${i}" title="${esc(a.path)}">
       <span class="vtype ${a.type}">${icon(TYPE_ICON[a.type] ?? "file", { size: 14 })}</span>
       <span class="aname">${esc(a.name)}<small class="mono">${esc((a.rel ?? "").split("/").slice(0, -1).join("/"))}</small></span>
@@ -127,13 +178,26 @@ export function assetList(assets) {
       <span class="muted mono" style="font-size:11px">${ago(a.at)}</span>
     </button>
     <a class="btn ghost icon" href="${esc(a.vscode_url)}" title="Abrir en VS Code">${icon("external", { size: 14 })}</a>
-  </li>`).join("")}</ul>`;
+  </li>`,
+    )
+    .join("")}</ul>`;
 }
 
 /** Explorador de Windows en la carpeta del archivo, con el archivo seleccionado (no lo ejecuta). */
 export async function abrirCarpeta(p) {
   try {
-    const j = await (await fetch("/api/revelar", { method: "POST", headers: { "content-type": "application/json", "x-monitor-token": token() }, body: JSON.stringify({ path: p }) })).json();
-    toast(j.ok ? `Carpeta abierta: ${j.dir}` : `No se pudo abrir la carpeta (${j.reason ?? j.error})`, j.ok ? "external" : "alert");
-  } catch (e) { toast(`No se pudo abrir la carpeta: ${e.message}`, "alert"); }
+    const j = await (
+      await fetch("/api/revelar", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-monitor-token": token() },
+        body: JSON.stringify({ path: p }),
+      })
+    ).json();
+    toast(
+      j.ok ? `Carpeta abierta: ${j.dir}` : `No se pudo abrir la carpeta (${j.reason ?? j.error})`,
+      j.ok ? "external" : "alert",
+    );
+  } catch (e) {
+    toast(`No se pudo abrir la carpeta: ${e.message}`, "alert");
+  }
 }

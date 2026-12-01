@@ -11,6 +11,7 @@ import { ADO_ORG, PROJECTS_DIR } from "../config.mjs";
 import { azJson } from "./exec.mjs";
 
 export { ADO_ORG };
+
 const CACHE = path.join(PROJECTS_DIR, ".ado.json");
 const TTL_MS = 6 * 3600 * 1000;
 const ERR_RETRY_MS = 10 * 60 * 1000;
@@ -18,21 +19,31 @@ const ERR_RETRY_MS = 10 * 60 * 1000;
 let cache = null;
 const cola = new Set();
 let corriendo = false;
-let lector = null;   // inyectable en pruebas: async (id) => { type, title, state, assigned }
+let lector = null; // inyectable en pruebas: async (id) => { type, title, state, assigned }
 
 export const workItemUrl = (id) => (ADO_ORG ? `${ADO_ORG}/_workitems/edit/${id}` : null);
 
 function cargar() {
   if (cache) return cache;
-  try { cache = JSON.parse(fs.readFileSync(CACHE, "utf8")); } catch { cache = {}; }
+  try {
+    cache = JSON.parse(fs.readFileSync(CACHE, "utf8"));
+  } catch {
+    cache = {};
+  }
   return cache;
 }
 function guardar() {
-  try { fs.writeFileSync(`${CACHE}.tmp`, JSON.stringify(cache, null, 1), "utf8"); fs.renameSync(`${CACHE}.tmp`, CACHE); } catch {}
+  try {
+    fs.writeFileSync(`${CACHE}.tmp`, JSON.stringify(cache, null, 1), "utf8");
+    fs.renameSync(`${CACHE}.tmp`, CACHE);
+  } catch {}
 }
 
 /** Cambia el lector de ADO (pruebas). */
-export function setReader(fn) { lector = fn; cache = {}; }
+export function setReader(fn) {
+  lector = fn;
+  cache = {};
+}
 
 async function leerAdo(id) {
   if (lector) return lector(id);
@@ -77,14 +88,16 @@ async function bombear() {
       cola.delete(id);
       await fetchWorkItem(id);
     }
-  } finally { corriendo = false; }
+  } finally {
+    corriendo = false;
+  }
 }
 
 /** Info conocida de cada id (desde la cache) y encola el refresco de lo vencido. */
 export function workItemInfo(ids) {
   cargar();
   const out = ids.map((id) => cache[id] ?? { id, url: workItemUrl(id) });
-  if (!ADO_ORG && !lector) return out;   // integracion apagada: nada que refrescar
+  if (!ADO_ORG && !lector) return out; // integracion apagada: nada que refrescar
   for (const id of ids) if (vencido(cache[id])) cola.add(id);
   if (cola.size) bombear();
   return out;

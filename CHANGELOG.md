@@ -5,6 +5,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Unreleased]
 
 ### Fixed
+
 - Approving, answering, sending, closing and opening from the panel created new, empty chats when VS Code had more than
   one window: the scripts saw only one window (`Get-Process` MainWindowHandle) and fell back to a
   `vscode://...open?session=` link, which VS Code hands to the last active window. Sessions are now found by their tab in
@@ -18,6 +19,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 - Clicks land on target on scaled displays (the automation is DPI aware).
 
 ### Changed
+
 - Layered layout with English file names: `src/server`, `src/sessions` (the old 906-line core split by concern),
   `src/activity`, `src/projects`, `src/automation`, `src/integrations`, `src/cli`, `src/web` (front end), tests per
   area; exported backend identifiers in English. HTTP API, JSON payloads and on-disk formats unchanged.
@@ -25,6 +27,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   scripts that each spawned PowerShell and recompiled C# per click; one queue, per-request timeout and restart.
 
 ### Added
+
 - `ClaudeSessionPanel.cmd` (double-click launcher) and `scripts/shortcut.ps1` (Desktop and Start menu shortcuts).
 - Global auto-accept switch (`POST /api/autoaccept`), outcomes (`GET /api/autoaccept`), session reveal
   (`POST /api/sesiones/<id>/abrir`), read-only `GET /api/sesiones/<id>/ubicacion` and `GET /api/automation/snapshot`,
@@ -49,6 +52,7 @@ Primera versión pública, **beta**. Probada en Windows 11 limpio con la extensi
 Antes vivía dentro de un repo de gestión personal.
 
 ### Agregado
+
 - Configuración única (`config.json` + variables `PANEL_*`), con `config.example.json` y `/api/diagnostico`.
 - Raíces de trabajo configurables o deducidas solas de las carpetas de trabajo de las sesiones (`src/workspace.mjs`).
 - Estado de PR de GitHub con `gh`, además de Azure DevOps.
@@ -59,6 +63,7 @@ Antes vivía dentro de un repo de gestión personal.
 - Mensajes claros si el puerto está ocupado o el `config.json` es inválido, y apagado limpio.
 
 ### Cambiado
+
 - Azure DevOps pasa a ser opcional (`azureDevOps.org`); cada PR se consulta con la organización de su enlace.
 - Las llamadas a `az` van sin shell (antes, `az` con una cadena de comando).
 - El cliente de work items ya no depende de otro paquete: usa `az boards work-item show` directamente.
@@ -67,10 +72,12 @@ Antes vivía dentro de un repo de gestión personal.
 - El perfil «lab» deja de ser un caso especial: cualquier perfil es otro `config.json`.
 
 ### Corregido
+
 - `aprobar.ps1`, `enviar.ps1`, `cerrar_pestana.ps1` y `toast.ps1` se guardan con BOM UTF-8: Windows PowerShell 5.1
   los leía como ANSI y el patrón `S[ií]` nunca reconocía el botón «Sí» de VS Code en español.
 
 Encontrado al probar desde cero en una VM con Windows 11 limpio (`scripts/dev/test-vm.ps1`, `docs/prueba-desde-cero.md`):
+
 - `panel.ps1 -Action Install` registraba la tarea con `$env:USERDOMAIN\$env:USERNAME`, que no siempre corresponde a la
   cuenta real («No mapping between account names and security IDs»). Ahora usa la identidad real del usuario.
 - Responder preguntas con opciones (AskUserQuestion) desde el panel:
@@ -79,8 +86,8 @@ Encontrado al probar desde cero en una VM con Windows 11 limpio (`scripts/dev/te
     pantalla), así que informaba «Elegido» sin efecto;
   - con un solo resultado, PowerShell 5.1 devuelve el objeto suelto y `.Count` queda vacío, así que encontraba la
     opción y no la pulsaba.
-  Ahora busca solo dentro del cuadro de la pregunta abierta, ignora lo que está fuera de pantalla, verifica que la
-  pregunta se cerró, reintenta con clics reales y, si no se cierra, responde `not_applied` en vez de decir que funcionó.
+    Ahora busca solo dentro del cuadro de la pregunta abierta, ignora lo que está fuera de pantalla, verifica que la
+    pregunta se cerró, reintenta con clics reales y, si no se cierra, responde `not_applied` en vez de decir que funcionó.
 - Enviar texto a un chat necesita el atajo `Ctrl+Alt+Shift+F9 → claude-vscode.focus`, que nadie creaba (`not_confirmed`).
   `panel.ps1 -Action Install`/`Init` lo agrega a `keybindings.json` con respaldo.
 - Los scripts lanzaban un enlace `vscode://` (un `Code.exe` nuevo) cada ~1 s mientras no encontraban la pestaña; ahora como

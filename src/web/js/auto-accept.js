@@ -2,14 +2,26 @@
 // The per-session switch is the zap button of each session (POST /api/sesiones/<id>/meta { auto_accept }).
 // The server approves on its own (src/automation/auto-accept.mjs): nothing here asks for confirmation, and only
 // failures raise a notice (an approval is silent; its outcome shows on the session's "auto" pill).
-import { $, esc, toast } from "./ui.js";
+
 import { icon } from "./icons.js";
+import { $, esc, toast } from "./ui.js";
 
 const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
-const STATUS = { approved: "aprobado solo", failed: "no se pudo aprobar", skipped: "pregunta: elígela tú", resolved: "respondido aparte", retrying: "reintentando" };
+const STATUS = {
+  approved: "aprobado solo",
+  failed: "no se pudo aprobar",
+  skipped: "pregunta: elígela tú",
+  resolved: "respondido aparte",
+  retrying: "reintentando",
+};
 const REASON = {
-  window_unknown: "ninguna ventana abierta contiene su carpeta", no_dialog: "no vi el diálogo", ambiguous: "dos pestañas con ese título",
-  focus_refused: "Windows no dejó traer su ventana", timeout: "tardó demasiado", question: "pregunta con opciones", not_verified: "el diálogo no se cerró",
+  window_unknown: "ninguna ventana abierta contiene su carpeta",
+  no_dialog: "no vi el diálogo",
+  ambiguous: "dos pestañas con ese título",
+  focus_refused: "Windows no dejó traer su ventana",
+  timeout: "tardó demasiado",
+  question: "pregunta con opciones",
+  not_verified: "el diálogo no se cerró",
 };
 
 let state = { available: false, all: false, sessions: [], events: [], open: [] };
@@ -24,7 +36,14 @@ export const lastBySession = new Map();
 export function outcomeText(e) {
   if (!e) return "";
   const when = new Date(e.at).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const why = e.status === "approved" ? "" : e.reason && REASON[e.reason] ? ` (${REASON[e.reason]})` : e.reason && e.status !== "resolved" ? ` (${e.reason})` : "";
+  const why =
+    e.status === "approved"
+      ? ""
+      : e.reason && REASON[e.reason]
+        ? ` (${REASON[e.reason]})`
+        : e.reason && e.status !== "resolved"
+          ? ` (${e.reason})`
+          : "";
   return `${when} ${STATUS[e.status] ?? e.status}${why}`;
 }
 
@@ -35,12 +54,15 @@ function paint() {
   btn.classList.toggle("on", !!state.all);
   const n = state.sessions.length;
   btn.innerHTML = `${icon("zap")}${state.all ? "Auto: todas" : n ? `Auto: ${n}` : "Auto"}`;
-  const recent = state.events.slice(0, 6).map((e) => `${titleOf(e.session_id)}: ${outcomeText(e)}`).join("\n");
+  const recent = state.events
+    .slice(0, 6)
+    .map((e) => `${titleOf(e.session_id)}: ${outcomeText(e)}`)
+    .join("\n");
   btn.title = !state.available
     ? "La aceptación automática necesita Windows y keyboard: true en config.json."
-    : `${state.all ? "Aceptación automática ACTIVA para todas las sesiones de VS Code (clic para apagar)." : "Aceptar automáticamente los permisos de TODAS las sesiones de VS Code (clic para activar)."}`
-      + `\nPor sesión: el botón del rayo en cada una. Las preguntas con opciones nunca se responden solas.`
-      + (recent ? `\n\nÚltimos:\n${recent}` : "");
+    : `${state.all ? "Aceptación automática ACTIVA para todas las sesiones de VS Code (clic para apagar)." : "Aceptar automáticamente los permisos de TODAS las sesiones de VS Code (clic para activar)."}` +
+      `\nPor sesión: el botón del rayo en cada una. Las preguntas con opciones nunca se responden solas.` +
+      (recent ? `\n\nÚltimos:\n${recent}` : "");
 }
 
 function announce() {
@@ -48,13 +70,18 @@ function announce() {
     const key = `${e.session_id}|${e.at}|${e.status}`;
     if (announced.has(key)) continue;
     announced.add(key);
-    if (primed && e.status === "failed") toast(`Auto-aceptar: ${titleOf(e.session_id)}: ${outcomeText(e)}. Apruébalo aquí o en VS Code.`, "alert");
+    if (primed && e.status === "failed")
+      toast(`Auto-aceptar: ${titleOf(e.session_id)}: ${outcomeText(e)}. Apruébalo aquí o en VS Code.`, "alert");
   }
   primed = true;
 }
 
 export async function loadAutoAccept() {
-  try { state = await (await fetch("/api/autoaccept", { cache: "no-store" })).json(); } catch { return; }
+  try {
+    state = await (await fetch("/api/autoaccept", { cache: "no-store" })).json();
+  } catch {
+    return;
+  }
   lastBySession.clear();
   for (const e of [...(state.events ?? [])].reverse()) lastBySession.set(e.session_id, e);
   announce();
@@ -67,11 +94,22 @@ export function initAutoAccept({ title } = {}) {
     if (!e.target.closest("#btn-autoall")) return;
     const on = !state.all;
     try {
-      const res = await fetch("/api/autoaccept", { method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ all: on }) });
+      const res = await fetch("/api/autoaccept", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-monitor-token": TOKEN },
+        body: JSON.stringify({ all: on }),
+      });
       state = { ...state, ...(await res.json()) };
       paint();
-      toast(on ? "Aceptación automática ACTIVA para todas las sesiones de VS Code (menos preguntas con opciones)" : "Aceptación automática global apagada (siguen las activadas por sesión)", "zap");
-    } catch (err) { toast(`No se pudo cambiar: ${esc(err.message)}`, "alert"); }
+      toast(
+        on
+          ? "Aceptación automática ACTIVA para todas las sesiones de VS Code (menos preguntas con opciones)"
+          : "Aceptación automática global apagada (siguen las activadas por sesión)",
+        "zap",
+      );
+    } catch (err) {
+      toast(`No se pudo cambiar: ${esc(err.message)}`, "alert");
+    }
   });
   paint();
 }

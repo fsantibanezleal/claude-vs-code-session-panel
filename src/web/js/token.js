@@ -9,8 +9,14 @@ async function renovar() {
   try {
     const html = await (await origFetch("/", { cache: "no-store" })).text();
     const t = html.match(/name="monitor-token"\s+content="([0-9a-f]+)"/i)?.[1];
-    if (t) { actual = t; document.querySelector('meta[name="monitor-token"]')?.setAttribute("content", t); return true; }
-  } catch { /* servidor caido: el reintento fallara igual */ }
+    if (t) {
+      actual = t;
+      document.querySelector('meta[name="monitor-token"]')?.setAttribute("content", t);
+      return true;
+    }
+  } catch {
+    /* servidor caido: el reintento fallara igual */
+  }
   return false;
 }
 
@@ -20,7 +26,8 @@ function conToken(init) {
   if (!h) return null;
   if (h instanceof Headers) {
     if (!h.has(HDR)) return null;
-    const n = new Headers(h); n.set(HDR, actual);
+    const n = new Headers(h);
+    n.set(HDR, actual);
     return { ...init, headers: n };
   }
   const k = Object.keys(h).find((x) => x.toLowerCase() === HDR);

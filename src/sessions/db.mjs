@@ -44,10 +44,14 @@ CREATE TABLE IF NOT EXISTS agent_session_meta (
 
 /** Columnas agregadas despues de la primera version: ALTER idempotente. */
 function migrate(db) {
-  const cols = db.prepare("PRAGMA table_info(agent_session_meta)").all().map((c) => c.name);
+  const cols = db
+    .prepare("PRAGMA table_info(agent_session_meta)")
+    .all()
+    .map((c) => c.name);
   if (!cols.includes("seen_at")) db.exec("ALTER TABLE agent_session_meta ADD COLUMN seen_at TEXT");
   if (!cols.includes("note_kind")) db.exec("ALTER TABLE agent_session_meta ADD COLUMN note_kind TEXT");
-  if (!cols.includes("auto_accept")) db.exec("ALTER TABLE agent_session_meta ADD COLUMN auto_accept INTEGER NOT NULL DEFAULT 0");
+  if (!cols.includes("auto_accept"))
+    db.exec("ALTER TABLE agent_session_meta ADD COLUMN auto_accept INTEGER NOT NULL DEFAULT 0");
 }
 
 /** Estados de nota admitidos (el resto se guarda como null = nota sin estado). */
@@ -58,21 +62,38 @@ export function setSessionMeta(sessionId, patch) {
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("session_id inválido");
   const db = openSessionsDb();
   try {
-    db.prepare("INSERT INTO agent_session_meta (session_id, updated_at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING")
-      .run(sessionId, nowIso());
-    const cols = { pinned: (v) => (v ? 1 : 0), archived: null, note: (v) => clip(v, 500) || null, custom_title: (v) => clip(v, 120) || null, note_kind: (v) => (NOTE_KINDS.includes(v) ? v : null), auto_accept: (v) => (v ? 1 : 0) };
+    db.prepare(
+      "INSERT INTO agent_session_meta (session_id, updated_at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING",
+    ).run(sessionId, nowIso());
+    const cols = {
+      pinned: (v) => (v ? 1 : 0),
+      archived: null,
+      note: (v) => clip(v, 500) || null,
+      custom_title: (v) => clip(v, 120) || null,
+      note_kind: (v) => (NOTE_KINDS.includes(v) ? v : null),
+      auto_accept: (v) => (v ? 1 : 0),
+    };
     if ("seen" in patch) {
-      db.prepare("UPDATE agent_session_meta SET seen_at = ?, updated_at = ? WHERE session_id = ?")
-        .run(patch.seen ? nowIso() : null, nowIso(), sessionId);
+      db.prepare("UPDATE agent_session_meta SET seen_at = ?, updated_at = ? WHERE session_id = ?").run(
+        patch.seen ? nowIso() : null,
+        nowIso(),
+        sessionId,
+      );
     }
     for (const [k, fn] of Object.entries(cols)) {
       if (!(k in patch)) continue;
       if (k === "archived") {
-        db.prepare("UPDATE agent_session_meta SET archived_at = ?, updated_at = ? WHERE session_id = ?")
-          .run(patch.archived ? nowIso() : null, nowIso(), sessionId);
+        db.prepare("UPDATE agent_session_meta SET archived_at = ?, updated_at = ? WHERE session_id = ?").run(
+          patch.archived ? nowIso() : null,
+          nowIso(),
+          sessionId,
+        );
       } else {
-        db.prepare(`UPDATE agent_session_meta SET ${k} = ?, updated_at = ? WHERE session_id = ?`)
-          .run(fn(patch[k]), nowIso(), sessionId);
+        db.prepare(`UPDATE agent_session_meta SET ${k} = ?, updated_at = ? WHERE session_id = ?`).run(
+          fn(patch[k]),
+          nowIso(),
+          sessionId,
+        );
       }
     }
     return db.prepare("SELECT * FROM agent_session_meta WHERE session_id = ?").get(sessionId);
@@ -95,13 +116,22 @@ export function openSessionsDb({ readOnly = false } = {}) {
 }
 
 export function readTable(table) {
-  const db = (() => { try { return openSessionsDb({ readOnly: true }); } catch { return null; } })();
+  const db = (() => {
+    try {
+      return openSessionsDb({ readOnly: true });
+    } catch {
+      return null;
+    }
+  })();
   const out = new Map();
   if (!db) return out;
   try {
     for (const r of db.prepare(`SELECT * FROM ${table}`).all()) out.set(r.session_id, r);
-  } catch { /* tabla aun no creada */ }
-  finally { db.close(); }
+  } catch {
+    /* tabla aun no creada */
+  } finally {
+    db.close();
+  }
   return out;
 }
 export const readHookRows = () => readTable("agent_sessions");

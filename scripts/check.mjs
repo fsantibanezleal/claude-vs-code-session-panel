@@ -16,39 +16,56 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const git = (...a) => execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8" });
 let files;
-try { files = git("ls-files", "--cached", "--others", "--exclude-standard").split("\n").filter(Boolean); }
-catch { console.error("check: needs a git checkout"); process.exit(2); }
+try {
+  files = git("ls-files", "--cached", "--others", "--exclude-standard").split("\n").filter(Boolean);
+} catch {
+  console.error("check: needs a git checkout");
+  process.exit(2);
+}
 
 const problems = [];
 
 // 1. Syntax of every JS module (node --check).
 for (const f of files.filter((x) => /\.(mjs|cjs|js)$/.test(x))) {
-  try { execFileSync(process.execPath, ["--check", path.join(ROOT, f)], { stdio: "pipe" }); }
-  catch (e) { problems.push(`${f}: syntax error\n${String(e.stderr).split("\n").slice(0, 4).join("\n")}`); }
+  try {
+    execFileSync(process.execPath, ["--check", path.join(ROOT, f)], { stdio: "pipe" });
+  } catch (e) {
+    problems.push(`${f}: syntax error\n${String(e.stderr).split("\n").slice(0, 4).join("\n")}`);
+  }
 }
 
 // 2. Secrets and personal data.
 const BUILTIN = [
-  /\b[\w.+-]+@(?!example\.|users\.noreply\.github\.com|[\w-]+\.local\b)[\w-]+\.[\w.-]+\b/,   // e-mail addresses
-  /[A-Za-z]:[\\/]+Users[\\/]+(?!<|%|\$|\{)[^\\/\s"'`]+/i,                         // C:\Users\<real name>
-  /\b(ghp|gho|github_pat)_[A-Za-z0-9_]{20,}/,                                      // GitHub tokens
-  /\bdapi[0-9a-f]{32}\b/,                                                          // Databricks tokens
+  /\b[\w.+-]+@(?!example\.|users\.noreply\.github\.com|[\w-]+\.local\b)[\w-]+\.[\w.-]+\b/, // e-mail addresses
+  /[A-Za-z]:[\\/]+Users[\\/]+(?!<|%|\$|\{)[^\\/\s"'`]+/i, // C:\Users\<real name>
+  /\b(ghp|gho|github_pat)_[A-Za-z0-9_]{20,}/, // GitHub tokens
+  /\bdapi[0-9a-f]{32}\b/, // Databricks tokens
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i,             // GUIDs (tenant/client ids)
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i, // GUIDs (tenant/client ids)
 ];
 // Test fixtures and public well-known ids (Windows PowerShell AppUserModelID used by toast.ps1).
 const ALLOW_GUID = /^(cccccccc|aaaaaaaa|bbbbbbbb|00000000|0123abcd)-|^1AC14E77-02E7-4E5D-B744-2EB1AE5198B7$/i;
 const extra = (() => {
   try {
-    return fs.readFileSync(path.join(ROOT, ".check-forbidden.txt"), "utf8").split(/\r?\n/)
-      .map((l) => l.trim()).filter((l) => l && !l.startsWith("#")).map((l) => new RegExp(l, "i"));
-  } catch { return []; }
+    return fs
+      .readFileSync(path.join(ROOT, ".check-forbidden.txt"), "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith("#"))
+      .map((l) => new RegExp(l, "i"));
+  } catch {
+    return [];
+  }
 })();
 const SKIP = new Set(["scripts/check.mjs", "package-lock.json"]);
 for (const f of files) {
   if (SKIP.has(f) || /\.(png|jpg|ico|woff2?)$/i.test(f)) continue;
   let text;
-  try { text = fs.readFileSync(path.join(ROOT, f), "utf8"); } catch { continue; }
+  try {
+    text = fs.readFileSync(path.join(ROOT, f), "utf8");
+  } catch {
+    continue;
+  }
   text.split(/\r?\n/).forEach((line, i) => {
     for (const re of [...BUILTIN, ...extra]) {
       const m = line.match(re);

@@ -25,14 +25,14 @@ Cuando tienes 10 o 20 chats de Claude Code abiertos, se pierde cuál terminó, c
 cuáles están tocando el mismo repo y dónde quedó cada tema. El panel lee lo que Claude Code ya escribe en tu
 equipo (`~/.claude`) y te lo muestra en un solo lugar:
 
-| Vista | Para qué |
-|---|---|
-| **Bandeja** | Las sesiones que te necesitan primero: pidió permiso, terminó sin que la vieras, te hizo una pregunta. Puedes leer la conversación, responder y aprobar desde el panel. |
-| **Tabla / Tablero** | Todas las sesiones con estado, repo, rama, PR, work items, % de contexto usado y archivos editados. |
-| **Choques** | Dos sesiones vivas editando el mismo archivo o el mismo repo (comparten rama: un commit se puede llevar los cambios de la otra). |
-| **Día** | Resumen de lo que hiciste hoy por repo (base para un daily). |
-| **Búsqueda** | Texto completo en todas tus transcripciones, sin importar tildes. |
-| **Proyectos** | Una `ficha.md` (estado vivo, ≤ 4.500 car.) y `hilos/*.md` (bitácora por línea de trabajo) por proyecto, con historial git de cada cambio. Un «escribano» (Haiku) resume lo nuevo de cada chat en su hilo. |
+| Vista               | Para qué                                                                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bandeja**         | Las sesiones que te necesitan primero: pidió permiso, terminó sin que la vieras, te hizo una pregunta. Puedes leer la conversación, responder y aprobar desde el panel.                                   |
+| **Tabla / Tablero** | Todas las sesiones con estado, repo, rama, PR, work items, % de contexto usado y archivos editados.                                                                                                       |
+| **Choques**         | Dos sesiones vivas editando el mismo archivo o el mismo repo (comparten rama: un commit se puede llevar los cambios de la otra).                                                                          |
+| **Día**             | Resumen de lo que hiciste hoy por repo (base para un daily).                                                                                                                                              |
+| **Búsqueda**        | Texto completo en todas tus transcripciones, sin importar tildes.                                                                                                                                         |
+| **Proyectos**       | Una `ficha.md` (estado vivo, ≤ 4.500 car.) y `hilos/*.md` (bitácora por línea de trabajo) por proyecto, con historial git de cada cambio. Un «escribano» (Haiku) resume lo nuevo de cada chat en su hilo. |
 
 ## Requisitos
 
@@ -84,20 +84,20 @@ node src/cli/sessions.mjs --hoy      # resumen del día
 Todo es opcional. El archivo vive en `%APPDATA%\claude-session-panel\config.json` (u otra ruta con la variable
 `PANEL_CONFIG`). Parte de [config.example.json](config.example.json). Las variables `PANEL_*` pisan al archivo.
 
-| Clave | Por defecto | Qué hace |
-|---|---|---|
-| `port` | `7820` | Puerto local. |
-| `workspaceRoots` | automáticas | Carpetas cuyos hijos directos son tus repos (p. ej. `C:/src`). Sin configurar, se deducen de las carpetas de trabajo de tus sesiones. Deciden qué repo toca cada sesión, los choques y qué archivos generados se pueden previsualizar. |
-| `deprioritizedRepos` | `[]` | Repos que casi toda sesión toca (un repo de control): van al final y no cuentan para sugerir proyecto. |
-| `dataDir` | `%LOCALAPPDATA%\claude-session-panel` | Base de datos, adjuntos y, si no dices otra cosa, los proyectos. |
-| `projectsDir` | `<dataDir>\projects` | Carpeta de proyectos (ficha + hilos). Puede ser una carpeta compartida por tu equipo. |
-| `scribe.enabled` / `scribe.model` | `true` / `haiku` | El escribano que mantiene los hilos. Usa tu `claude` CLI (`claude -p`). |
-| `vscode.workspace` | — | Carpeta o `.code-workspace` que se abre si no hay ninguna ventana de VS Code. |
-| `keyboard` | `true` | Enviar texto / aprobar en pestañas abiertas (UI Automation). |
-| `azureDevOps.org` | — | `https://dev.azure.com/<org>`: activa `AB#` → work items y vincular historias. Los PR de ADO se consultan con la organización de su propio enlace. |
-| `github.enabled` | `true` | Estado de PR de GitHub con `gh` (si está instalado). |
-| `tags` | tipos genéricos | Familias de etiquetas de Proyectos: `types` (uno por proyecto), `groups` (área, equipo, cliente) y `groupsLabel`. |
-| `staleHours` / `conflictHours` | `3` / `24` | Cuándo una sesión pasa a «en pausa» y la ventana para detectar choques. |
+| Clave                             | Por defecto                           | Qué hace                                                                                                                                                                                                                               |
+| --------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `port`                            | `7820`                                | Puerto local.                                                                                                                                                                                                                          |
+| `workspaceRoots`                  | automáticas                           | Carpetas cuyos hijos directos son tus repos (p. ej. `C:/src`). Sin configurar, se deducen de las carpetas de trabajo de tus sesiones. Deciden qué repo toca cada sesión, los choques y qué archivos generados se pueden previsualizar. |
+| `deprioritizedRepos`              | `[]`                                  | Repos que casi toda sesión toca (un repo de control): van al final y no cuentan para sugerir proyecto.                                                                                                                                 |
+| `dataDir`                         | `%LOCALAPPDATA%\claude-session-panel` | Base de datos, adjuntos y, si no dices otra cosa, los proyectos.                                                                                                                                                                       |
+| `projectsDir`                     | `<dataDir>\projects`                  | Carpeta de proyectos (ficha + hilos). Puede ser una carpeta compartida por tu equipo.                                                                                                                                                  |
+| `scribe.enabled` / `scribe.model` | `true` / `haiku`                      | El escribano que mantiene los hilos. Usa tu `claude` CLI (`claude -p`).                                                                                                                                                                |
+| `vscode.workspace`                | —                                     | Carpeta o `.code-workspace` que se abre si no hay ninguna ventana de VS Code.                                                                                                                                                          |
+| `keyboard`                        | `true`                                | Enviar texto / aprobar en pestañas abiertas (UI Automation).                                                                                                                                                                           |
+| `azureDevOps.org`                 | —                                     | `https://dev.azure.com/<org>`: activa `AB#` → work items y vincular historias. Los PR de ADO se consultan con la organización de su propio enlace.                                                                                     |
+| `github.enabled`                  | `true`                                | Estado de PR de GitHub con `gh` (si está instalado).                                                                                                                                                                                   |
+| `tags`                            | tipos genéricos                       | Familias de etiquetas de Proyectos: `types` (uno por proyecto), `groups` (área, equipo, cliente) y `groupsLabel`.                                                                                                                      |
+| `staleHours` / `conflictHours`    | `3` / `24`                            | Cuándo una sesión pasa a «en pausa» y la ventana para detectar choques.                                                                                                                                                                |
 
 Para ver la configuración efectiva: <http://127.0.0.1:7820/api/diagnostico>.
 

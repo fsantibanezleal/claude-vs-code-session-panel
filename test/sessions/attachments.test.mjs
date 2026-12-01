@@ -1,9 +1,9 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { saveAttachment, safeFileName } from "../../src/sessions/attachments.mjs";
+import test from "node:test";
+import { safeFileName, saveAttachment } from "../../src/sessions/attachments.mjs";
 
 const SID = "0123abcd-0000-4000-8000-00000000abcd";
 

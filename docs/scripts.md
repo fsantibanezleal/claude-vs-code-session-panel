@@ -3,18 +3,18 @@
 The PowerShell scripts work in Windows PowerShell 5.1 and PowerShell 7; run them from the repository root with
 `powershell -ExecutionPolicy Bypass -File scripts\<name>.ps1`.
 
-| Script | What it does | Changes outside the checkout |
-|---|---|---|
-| `ClaudeSessionPanel.cmd` (repo root) | Double-click launcher: `open` (default: start if needed, then open the browser), `status`, `stop`, `restart`, `foreground`, `shortcut`, `unshortcut`. | Starts the panel in its own process. |
-| `scripts/shortcut.ps1` | Creates or removes "Claude Session Panel" shortcuts (Desktop and Start menu) to the launcher, minimized. | Two `.lnk` files. Nothing in Startup. |
-| `scripts/bootstrap.ps1` | Checks the prerequisites (never installs system software), writes `config.json` when there is none, validates the checkout (`npm test`, `npm run check`, `npm run smoke`). | Creates `config.json` only if missing; with `-FocusKeybinding`, one VS Code shortcut (backup first). |
-| `scripts/panel.ps1` | Background lifecycle: `Init`, `Start`, `Open`, `Stop`, `Restart`, `Status`, `Install`, `Uninstall`, `Keybinding`. | `Install` registers a logon scheduled task; `Init`, `Install` and `Keybinding` add the VS Code shortcut. |
-| `scripts/run_local.ps1` | Runs the server in the current terminal; Ctrl+C stops it. `smoke` mode runs the smoke gate. | The panel's data folder (as configured). |
-| `scripts/smoke.mjs` (`npm run smoke`) | End-to-end gate on a generated, isolated Claude home and data folder (below). | None: one temporary folder, deleted at the end. |
-| `scripts/check.mjs` (`npm run check`) | Syntax of every module; no e-mails, personal paths, tokens or locally forbidden words in tracked files. | None. |
-| `scripts/vscode-ui.ps1` | Read-only diagnostics of the UI automation: `snapshot` (every VS Code window, its tabs, visible permission dialogs) and `locate` (where a session is and what an action would do). Run with `powershell -STA`. | None (nothing is clicked or opened). |
-| `scripts/restart-vscode.ps1` | Rescues a VS Code with live processes and no window (see `known-issues.md`). | Stops and restarts VS Code. |
-| `scripts/dev/test-vm.ps1` | Builds a clean Windows 11 VirtualBox VM for from-scratch tests (see `clean-install-test.md`). | A VirtualBox VM. |
+| Script                                | What it does                                                                                                                                                                                                   | Changes outside the checkout                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `ClaudeSessionPanel.cmd` (repo root)  | Double-click launcher: `open` (default: start if needed, then open the browser), `status`, `stop`, `restart`, `foreground`, `shortcut`, `unshortcut`.                                                          | Starts the panel in its own process.                                                                     |
+| `scripts/shortcut.ps1`                | Creates or removes "Claude Session Panel" shortcuts (Desktop and Start menu) to the launcher, minimized.                                                                                                       | Two `.lnk` files. Nothing in Startup.                                                                    |
+| `scripts/bootstrap.ps1`               | Checks the prerequisites (never installs system software), writes `config.json` when there is none, validates the checkout (`npm test`, `npm run check`, `npm run smoke`).                                     | Creates `config.json` only if missing; with `-FocusKeybinding`, one VS Code shortcut (backup first).     |
+| `scripts/panel.ps1`                   | Background lifecycle: `Init`, `Start`, `Open`, `Stop`, `Restart`, `Status`, `Install`, `Uninstall`, `Keybinding`.                                                                                              | `Install` registers a logon scheduled task; `Init`, `Install` and `Keybinding` add the VS Code shortcut. |
+| `scripts/run_local.ps1`               | Runs the server in the current terminal; Ctrl+C stops it. `smoke` mode runs the smoke gate.                                                                                                                    | The panel's data folder (as configured).                                                                 |
+| `scripts/smoke.mjs` (`npm run smoke`) | End-to-end gate on a generated, isolated Claude home and data folder (below).                                                                                                                                  | None: one temporary folder, deleted at the end.                                                          |
+| `scripts/check.mjs` (`npm run check`) | Syntax of every module; no e-mails, personal paths, tokens or locally forbidden words in tracked files.                                                                                                        | None.                                                                                                    |
+| `scripts/vscode-ui.ps1`               | Read-only diagnostics of the UI automation: `snapshot` (every VS Code window, its tabs, visible permission dialogs) and `locate` (where a session is and what an action would do). Run with `powershell -STA`. | None (nothing is clicked or opened).                                                                     |
+| `scripts/restart-vscode.ps1`          | Rescues a VS Code with live processes and no window (see `known-issues.md`).                                                                                                                                   | Stops and restarts VS Code.                                                                              |
+| `scripts/dev/test-vm.ps1`             | Builds a clean Windows 11 VirtualBox VM for from-scratch tests (see `clean-install-test.md`).                                                                                                                  | A VirtualBox VM.                                                                                         |
 
 ## First time
 
@@ -36,14 +36,14 @@ because the projects-history tests run git for every write; `-SkipTests` skips t
 
 Options that shape a NEW `config.json` (an existing one is never modified):
 
-| Option | config.json key | Use |
-|---|---|---|
-| `-Config <path>` | (file location) | Another profile; default `%APPDATA%\claude-session-panel\config.json`, or `$env:PANEL_CONFIG`. |
-| `-DataDir <path>` | `dataDir` | Where the database, attachments and projects live. |
-| `-WorkspaceRoots <a>,<b>` | `workspaceRoots` | Folders whose direct children are repos. Leave it out to let the panel learn them. |
-| `-DeprioritizedRepos <a>,<b>` | `deprioritizedRepos` | Control repos that most sessions touch. |
-| `-Port <n>` | `port` | Another local port. |
-| `-NoScribe` | `scribe.enabled = false` | No automatic `claude -p` thread summaries. |
+| Option                        | config.json key          | Use                                                                                            |
+| ----------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `-Config <path>`              | (file location)          | Another profile; default `%APPDATA%\claude-session-panel\config.json`, or `$env:PANEL_CONFIG`. |
+| `-DataDir <path>`             | `dataDir`                | Where the database, attachments and projects live.                                             |
+| `-WorkspaceRoots <a>,<b>`     | `workspaceRoots`         | Folders whose direct children are repos. Leave it out to let the panel learn them.             |
+| `-DeprioritizedRepos <a>,<b>` | `deprioritizedRepos`     | Control repos that most sessions touch.                                                        |
+| `-Port <n>`                   | `port`                   | Another local port.                                                                            |
+| `-NoScribe`                   | `scribe.enabled = false` | No automatic `claude -p` thread summaries.                                                     |
 
 ## Working on the code
 
@@ -51,14 +51,14 @@ Options that shape a NEW `config.json` (an existing one is never modified):
 powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 [-Port N] [-Config <path>] [-NoScribe] [-NoKeyboard] [-TempDir <path>] [-Open]
 ```
 
-| Option | Effect for this run only |
-|---|---|
-| `-Port N` | Overrides `PANEL_PORT` and the config port. |
-| `-Config <path>` | Sets `PANEL_CONFIG`. |
-| `-NoScribe` | `PANEL_SCRIBE=0`: the scribe does not call `claude -p`. |
-| `-NoKeyboard` | `PANEL_KEYBOARD=0`: read-only panel; no send, approve, close, open or auto-accept through UI Automation. |
-| `-TempDir <path>` | `TEMP`/`TMP` for the server and its UI worker (automation log). |
-| `-Open` | Opens the browser once `/health` answers (bounded 15 s wait). |
+| Option            | Effect for this run only                                                                                 |
+| ----------------- | -------------------------------------------------------------------------------------------------------- |
+| `-Port N`         | Overrides `PANEL_PORT` and the config port.                                                              |
+| `-Config <path>`  | Sets `PANEL_CONFIG`.                                                                                     |
+| `-NoScribe`       | `PANEL_SCRIBE=0`: the scribe does not call `claude -p`.                                                  |
+| `-NoKeyboard`     | `PANEL_KEYBOARD=0`: read-only panel; no send, approve, close, open or auto-accept through UI Automation. |
+| `-TempDir <path>` | `TEMP`/`TMP` for the server and its UI worker (automation log).                                          |
+| `-Open`           | Opens the browser once `/health` answers (bounded 15 s wait).                                            |
 
 If the panel already answers on that port, `run_local.ps1` says so and exits.
 

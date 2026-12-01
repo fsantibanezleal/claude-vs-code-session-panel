@@ -1,10 +1,11 @@
 // Auto-accept state machine (src/automation/auto-accept.mjs createAutoAccepter): injected registry, flags, clock and
 // approver; nothing touches VS Code. Config is read at import, so the environment is isolated first.
-import { after, test } from "node:test";
+
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after, test } from "node:test";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "auto-accept-test-"));
 process.env.PANEL_CONFIG = path.join(tmp, "missing.json");
@@ -15,19 +16,36 @@ const { createAutoAccepter, isPermissionWait, MAX_ATTEMPTS } = await import("../
 
 const SID = "aaaaaaaa-0000-4000-8000-000000000001";
 const OTHER = "bbbbbbbb-0000-4000-8000-000000000002";
-const waiting = (at = "2026-12-01T10:00:00.000Z") => ({ alive: true, entrypoint: "claude-vscode", status: "waiting", waiting_for: "permission prompt", status_at: at, cwd: "d:/work/api" });
+const waiting = (at = "2026-12-01T10:00:00.000Z") => ({
+  alive: true,
+  entrypoint: "claude-vscode",
+  status: "waiting",
+  waiting_for: "permission prompt",
+  status_at: at,
+  cwd: "d:/work/api",
+});
 
-function harness({ registry, flags = { all: false, sessions: new Set([SID]) }, results = [], classify = () => "command" } = {}) {
+function harness({
+  registry,
+  flags = { all: false, sessions: new Set([SID]) },
+  results = [],
+  classify = () => "command",
+} = {}) {
   const clock = { t: 1_000_000 };
   const reg = { map: registry ?? new Map([[SID, waiting()]]) };
   const calls = [];
   const acc = createAutoAccepter({
     readRegistry: () => reg.map,
     readFlags: () => flags,
-    approve: async (sid, live) => { calls.push({ sid, at: live.status_at }); return results.length ? results.shift() : { ok: true, verified: true, via: "tab" }; },
+    approve: async (sid, live) => {
+      calls.push({ sid, at: live.status_at });
+      return results.length ? results.shift() : { ok: true, verified: true, via: "tab" };
+    },
     classify,
     now: () => clock.t,
-    sleep: async (ms) => { clock.t += ms; },
+    sleep: async (ms) => {
+      clock.t += ms;
+    },
     verifyMs: 1000,
   });
   return { acc, calls, clock, reg };
@@ -53,10 +71,16 @@ test("a flagged session waiting on a permission is approved once, with no second
 });
 
 test("sessions that are not switched on are never approved; the global switch covers every VS Code chat", async () => {
-  const reg = new Map([[SID, waiting()], [OTHER, waiting()]]);
+  const reg = new Map([
+    [SID, waiting()],
+    [OTHER, waiting()],
+  ]);
   const off = harness({ registry: reg, flags: { all: false, sessions: new Set([SID]) } });
   await off.acc.tick();
-  assert.deepEqual(off.calls.map((c) => c.sid), [SID]);
+  assert.deepEqual(
+    off.calls.map((c) => c.sid),
+    [SID],
+  );
   const all = harness({ registry: new Map(reg), flags: { all: true, sessions: new Set() } });
   await all.acc.tick();
   assert.deepEqual(all.calls.map((c) => c.sid).sort(), [SID, OTHER].sort());
@@ -82,7 +106,10 @@ test("failures retry with backoff and stop after MAX_ATTEMPTS with the last reas
   assert.equal(h.acc.events()[0].status, "retrying");
   await h.acc.tick();
   assert.equal(h.calls.length, 1, "no new attempt before the backoff");
-  for (let i = 0; i < 10; i++) { h.clock.t += 10_000; await h.acc.tick(); }
+  for (let i = 0; i < 10; i++) {
+    h.clock.t += 10_000;
+    await h.acc.tick();
+  }
   assert.equal(h.calls.length, MAX_ATTEMPTS);
   assert.equal(h.acc.events()[0].status, "failed");
   assert.equal(h.acc.events()[0].reason, "no_dialog");
@@ -103,7 +130,10 @@ test("a new waiting period (new statusUpdatedAt) is a new prompt and is approved
   await h.acc.tick();
   h.reg.map = new Map([[SID, waiting("2026-12-01T10:05:00.000Z")]]);
   await h.acc.tick();
-  assert.deepEqual(h.calls.map((c) => c.at), ["2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z"]);
+  assert.deepEqual(
+    h.calls.map((c) => c.at),
+    ["2026-12-01T10:00:00.000Z", "2026-12-01T10:05:00.000Z"],
+  );
 });
 
 test("a prompt answered elsewhere after a failed attempt is recorded as resolved and not retried", async () => {
@@ -125,8 +155,16 @@ test("overlapping ticks never approve twice", async () => {
 test("an approver that throws is a failed attempt, not a crash", async () => {
   const h = harness();
   const acc = createAutoAccepter({
-    readRegistry: () => h.reg.map, readFlags: () => ({ all: true, sessions: new Set() }),
-    approve: async () => { throw new Error("boom"); }, now: () => h.clock.t, sleep: async (ms) => { h.clock.t += ms; }, verifyMs: 10,
+    readRegistry: () => h.reg.map,
+    readFlags: () => ({ all: true, sessions: new Set() }),
+    approve: async () => {
+      throw new Error("boom");
+    },
+    now: () => h.clock.t,
+    sleep: async (ms) => {
+      h.clock.t += ms;
+    },
+    verifyMs: 10,
   });
   await acc.tick();
   assert.equal(acc.events()[0].status, "retrying");

@@ -15,7 +15,9 @@ let timer = null;
 function persist() {
   clearTimeout(timer);
   timer = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(mem))); } catch {}
+    try {
+      localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(mem)));
+    } catch {}
   }, 300);
 }
 

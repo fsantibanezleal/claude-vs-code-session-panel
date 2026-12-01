@@ -33,7 +33,7 @@ export function priceOf(model) {
 export function costOf(model, u, speed) {
   const p = priceOf(model);
   const fast = speed === "fast" ? 2 : 1;
-  return fast * ((u.in * p.in) + (u.out * p.out) + (u.cr * p.read) + (u.cw5 * p.in * 1.25) + (u.cw1 * p.in * 2)) / 1e6;
+  return (fast * (u.in * p.in + u.out * p.out + u.cr * p.read + u.cw5 * p.in * 1.25 + u.cw1 * p.in * 2)) / 1e6;
 }
 
 // ---------- Escaneo incremental ----------
@@ -71,9 +71,21 @@ function objectAfter(line, key) {
 function humanText(rec) {
   const c = rec.message?.content;
   if (Array.isArray(c) && c.some((x) => x?.type === "tool_result")) return null;
-  const t = typeof c === "string" ? c : Array.isArray(c) ? c.filter((x) => x?.type === "text").map((x) => x.text).join("\n") : "";
-  const clean = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, "").trim();
-  if (!clean || /^<(task-notification|local-command|command-)/.test(clean) || clean.startsWith("[Request interrupted")) return null;
+  const t =
+    typeof c === "string"
+      ? c
+      : Array.isArray(c)
+        ? c
+            .filter((x) => x?.type === "text")
+            .map((x) => x.text)
+            .join("\n")
+        : "";
+  const clean = t
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+    .replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, "")
+    .trim();
+  if (!clean || /^<(task-notification|local-command|command-)/.test(clean) || clean.startsWith("[Request interrupted"))
+    return null;
   return clean;
 }
 
@@ -86,7 +98,11 @@ function handleLine(st, line) {
     // Los resultados de herramientas pueden pesar megas: se descartan sin parsear.
     if (line.includes('"tool_use_id"') || RE_SIDE.test(line.slice(0, 200))) return;
     let rec;
-    try { rec = JSON.parse(line); } catch { return; }
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      return;
+    }
     if (rec.isSidechain || rec.isMeta || !rec.timestamp || !humanText(rec)) return;
     st.prompts.push(rec.timestamp);
     return;
@@ -98,7 +114,9 @@ function handleLine(st, line) {
   if (!id || !ts) return;
   let u = null;
   const um = objectAfter(line, "usage");
-  try { u = um ? JSON.parse(um) : null; } catch {}
+  try {
+    u = um ? JSON.parse(um) : null;
+  } catch {}
   const usage = {
     in: u?.input_tokens ?? 0,
     out: u?.output_tokens ?? 0,
@@ -108,8 +126,12 @@ function handleLine(st, line) {
   };
   const prev = st.msgs.get(id);
   const ev = {
-    t: prev?.t ?? ts, end: ts, model: RE_MODEL.exec(head)?.[1] ?? prev?.model ?? null,
-    side: RE_SIDE.test(head), speed: u?.speed ?? prev?.speed ?? null, u: usage,
+    t: prev?.t ?? ts,
+    end: ts,
+    model: RE_MODEL.exec(head)?.[1] ?? prev?.model ?? null,
+    side: RE_SIDE.test(head),
+    speed: u?.speed ?? prev?.speed ?? null,
+    u: usage,
   };
   if (prev) for (const k of Object.keys(usage)) ev.u[k] = Math.max(prev.u[k], usage[k]);
   st.msgs.set(id, ev);
@@ -117,7 +139,11 @@ function handleLine(st, line) {
 
 export function scanEvents(file) {
   let size;
-  try { size = fs.statSync(file).size; } catch { return null; }
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return null;
+  }
   let st = scans.get(file);
   if (!st || size < st.offset) st = { offset: 0, rest: "", prompts: [], msgs: new Map() };
   if (size > st.offset) {
@@ -129,11 +155,13 @@ export function scanEvents(file) {
         const buf = Buffer.alloc(len);
         fs.readSync(fd, buf, 0, len, pos);
         const lines = (st.rest + buf.toString("utf8")).split("\n");
-        st.rest = lines.pop() ?? "";            // linea incompleta: se completa en la proxima lectura
+        st.rest = lines.pop() ?? ""; // linea incompleta: se completa en la proxima lectura
         if (st.rest.length > 64 * 1048576) st.rest = "";
         for (const l of lines) handleLine(st, l);
       }
-    } finally { fs.closeSync(fd); }
+    } finally {
+      fs.closeSync(fd);
+    }
     st.offset = size;
     scans.set(file, st);
   }
@@ -142,9 +170,9 @@ export function scanEvents(file) {
 
 // ---------- Dia ----------
 const ms = (iso) => Date.parse(iso ?? 0) || 0;
-const WORK_GAP = 10 * 60e3;       // respuestas separadas por menos de esto son un mismo tramo de trabajo
-const TURN_MAX = 8 * 3600e3;       // un turno mas largo que esto es un dato raro (sesion reanudada) y se ignora
-const MAX_WAIT = 12 * 3600e3;     // esperas mas largas (la noche) cuentan como inactividad
+const WORK_GAP = 10 * 60e3; // respuestas separadas por menos de esto son un mismo tramo de trabajo
+const TURN_MAX = 8 * 3600e3; // un turno mas largo que esto es un dato raro (sesion reanudada) y se ignora
+const MAX_WAIT = 12 * 3600e3; // esperas mas largas (la noche) cuentan como inactividad
 
 /** Linea de tiempo + tokens del dia `day` (YYYY-MM-DD, hora local). */
 export function dayActivity(day) {
@@ -174,7 +202,10 @@ export function dayActivity(day) {
       const t0 = ms(m.t);
       const t1 = ms(m.end) - t0 > 15 * 60e3 ? t0 : Math.max(ms(m.end), t0);
       if (cur && t0 - cur.b <= WORK_GAP) cur.b = Math.max(cur.b, t1);
-      else { if (cur) work.push(cur); cur = { k: "trabajando", a: t0, b: t1 }; }
+      else {
+        if (cur) work.push(cur);
+        cur = { k: "trabajando", a: t0, b: t1 };
+      }
     }
     if (cur) work.push(cur);
     // Turnos: de tu pedido a la ultima respuesta antes del siguiente (cubre comandos largos sin mensajes).
@@ -187,7 +218,11 @@ export function dayActivity(day) {
     // Unir tramos superpuestos.
     work.sort((x, y) => x.a - y.a);
     for (let i = 1; i < work.length; i++) {
-      if (work[i].a <= work[i - 1].b + 1000) { work[i - 1].b = Math.max(work[i - 1].b, work[i].b); work.splice(i, 1); i--; }
+      if (work[i].a <= work[i - 1].b + 1000) {
+        work[i - 1].b = Math.max(work[i - 1].b, work[i].b);
+        work.splice(i, 1);
+        i--;
+      }
     }
     // "Trabajando ahora" solo alarga el ultimo tramo si es reciente (un estado busy viejo no inventa horas).
     if (s.state === "trabajando" && work.length && now - work.at(-1).b < 30 * 60e3) work.at(-1).b = now;
@@ -227,23 +262,49 @@ export function dayActivity(day) {
     const promptsToday = prompts.filter((p) => p >= dayStart && p < dayEnd).length;
     if (!clipped.length && !tok.in && !tok.out && !tok.cr && !promptsToday) continue;
     rows.push({
-      session_id: s.session_id, title: s.title, repos: s.repos, workspace: s.workspace, state: s.state, open_url: s.open_url,
+      session_id: s.session_id,
+      title: s.title,
+      repos: s.repos,
+      workspace: s.workspace,
+      state: s.state,
+      open_url: s.open_url,
       segments: clipped.map((x) => ({ k: x.k, a: new Date(x.a).toISOString(), b: new Date(x.b).toISOString() })),
-      working_ms: sum("trabajando"), waiting_ms: sum("esperando"), prompts: promptsToday,
-      tokens: tok, cost_usd: Math.round(cost * 100) / 100, by_model: byModel, unknown_model: unknownModel,
+      working_ms: sum("trabajando"),
+      waiting_ms: sum("esperando"),
+      prompts: promptsToday,
+      tokens: tok,
+      cost_usd: Math.round(cost * 100) / 100,
+      by_model: byModel,
+      unknown_model: unknownModel,
     });
   }
-  rows.sort((a, b) => (b.working_ms + b.waiting_ms) - (a.working_ms + a.waiting_ms));
-  const total = { working_ms: 0, waiting_ms: 0, cost_usd: 0, prompts: 0, tokens: { in: 0, out: 0, cr: 0, cw5: 0, cw1: 0 } };
+  rows.sort((a, b) => b.working_ms + b.waiting_ms - (a.working_ms + a.waiting_ms));
+  const total = {
+    working_ms: 0,
+    waiting_ms: 0,
+    cost_usd: 0,
+    prompts: 0,
+    tokens: { in: 0, out: 0, cr: 0, cw5: 0, cw1: 0 },
+  };
   for (const r of rows) {
-    total.working_ms += r.working_ms; total.waiting_ms += r.waiting_ms; total.cost_usd += r.cost_usd; total.prompts += r.prompts;
+    total.working_ms += r.working_ms;
+    total.waiting_ms += r.waiting_ms;
+    total.cost_usd += r.cost_usd;
+    total.prompts += r.prompts;
     for (const k of Object.keys(r.tokens)) total.tokens[k] += r.tokens[k];
   }
   total.cost_usd = Math.round(total.cost_usd * 100) / 100;
-  return { day: localDay(start), day_start: new Date(dayStart).toISOString(), now: new Date(now).toISOString(), sessions: rows, total };
+  return {
+    day: localDay(start),
+    day_start: new Date(dayStart).toISOString(),
+    now: new Date(now).toISOString(),
+    sessions: rows,
+    total,
+  };
 }
 
-const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const localDay = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 function transcriptOf(id) {
   const base = path.join(CLAUDE_HOME, "projects");

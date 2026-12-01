@@ -34,7 +34,9 @@ export function dailyMarkdown() {
     out.push("");
     out.push(`## ${repo}`);
     for (const s of sessions) {
-      out.push(`- **[${esc(s.title)}](${s.open_url})** — ${STATE[s.state] ?? s.state}${s.note ? ` · _${esc(s.note)}_` : ""}`);
+      out.push(
+        `- **[${esc(s.title)}](${s.open_url})** — ${STATE[s.state] ?? s.state}${s.note ? ` · _${esc(s.note)}_` : ""}`,
+      );
       const extras = [];
       if (s.prs.length) extras.push("PR " + s.prs.map((p) => `[${p.repo} !${p.id}](${p.url})`).join(", "));
       if (s.work_items.length) extras.push(s.work_items.map((w) => `[AB#${w.id}](${w.url})`).join(", "));

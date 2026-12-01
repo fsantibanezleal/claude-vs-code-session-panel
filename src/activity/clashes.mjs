@@ -25,8 +25,15 @@ const FLUJOS_LOW = path.resolve(PROJECTS_DIR).toLowerCase() + path.sep;
 /** La carpeta de proyectos la escriben todas las sesiones a proposito (reservas, hilos): no genera choques. */
 const enFlujos = (file) => path.resolve(String(file)).toLowerCase().startsWith(FLUJOS_LOW);
 
-const resumen = (s, archivos) => ({ session_id: s.session_id, title: s.title, state: s.state, alive: !!s.pid, open_url: s.open_url,
-  git_branch: s.git_branch ?? null, archivos: archivos.slice(0, 6) });
+const resumen = (s, archivos) => ({
+  session_id: s.session_id,
+  title: s.title,
+  state: s.state,
+  alive: !!s.pid,
+  open_url: s.open_url,
+  git_branch: s.git_branch ?? null,
+  archivos: archivos.slice(0, 6),
+});
 
 /**
  * Lista de choques. `ruta` (opcional) filtra los que tocan ese repo o archivo (para el chequeo previo de un chat).
@@ -34,7 +41,8 @@ const resumen = (s, archivos) => ({ session_id: s.session_id, title: s.title, st
  */
 export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {}) {
   const limite = Date.now() - horas * 3600e3;
-  const porRepo = new Map(), porArchivo = new Map();
+  const porRepo = new Map(),
+    porArchivo = new Map();
   for (const s of sessions) {
     if (s.state === "cerrada") continue;
     for (const e of s.edited_files ?? []) {
@@ -57,13 +65,25 @@ export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {
   const out = [];
   for (const { file, sesiones } of porArchivo.values()) {
     if (sesiones.size < 2) continue;
-    out.push({ nivel: "archivo", repo: file.split("/")[0], file, sesiones: [...sesiones.values()].map((s) => resumen(s, [file.split("/").slice(1).join("/")])) });
+    out.push({
+      nivel: "archivo",
+      repo: file.split("/")[0],
+      file,
+      sesiones: [...sesiones.values()].map((s) => resumen(s, [file.split("/").slice(1).join("/")])),
+    });
   }
   for (const [repo, m] of porRepo) {
     if (m.size < 2) continue;
-    out.push({ nivel: "repo", repo, file: null, sesiones: [...m.values()].map(({ s, archivos }) => resumen(s, [...new Set(archivos)])) });
+    out.push({
+      nivel: "repo",
+      repo,
+      file: null,
+      sesiones: [...m.values()].map(({ s, archivos }) => resumen(s, [...new Set(archivos)])),
+    });
   }
-  return out.filter((c) => tocaRuta(c, ruta)).sort((a, b) => (a.nivel === "archivo" ? 0 : 1) - (b.nivel === "archivo" ? 0 : 1));
+  return out
+    .filter((c) => tocaRuta(c, ruta))
+    .sort((a, b) => (a.nivel === "archivo" ? 0 : 1) - (b.nivel === "archivo" ? 0 : 1));
 }
 
 /** ¿El choque toca la ruta pedida? Acepta un repo ("my-api"), una ruta absoluta o "repo/ruta/archivo". */
@@ -85,8 +105,14 @@ export function markRepos(sessions, choques) {
   for (const c of choques) {
     if (c.nivel !== "repo") continue;
     for (const x of c.sesiones) {
-      byId.get(x.session_id)?.repo_choques.push({ repo: c.repo, with: c.sesiones.filter((o) => o.session_id !== x.session_id)
-        .map((o) => ({ session_id: o.session_id, title: o.title, open_url: o.open_url, archivos: o.archivos })) });
+      byId
+        .get(x.session_id)
+        ?.repo_choques.push({
+          repo: c.repo,
+          with: c.sesiones
+            .filter((o) => o.session_id !== x.session_id)
+            .map((o) => ({ session_id: o.session_id, title: o.title, open_url: o.open_url, archivos: o.archivos })),
+        });
     }
   }
   return sessions;

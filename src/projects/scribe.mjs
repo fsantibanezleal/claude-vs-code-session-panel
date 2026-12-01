@@ -16,23 +16,31 @@ import fs from "node:fs";
 import path from "node:path";
 import { SCRIBE } from "../config.mjs";
 import { collectSessions } from "../sessions/index.mjs";
-import { PROJECTS_DIR, LIMITS, listProjects } from "./model.mjs";
 import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
+import { LIMITS, listProjects, PROJECTS_DIR } from "./model.mjs";
 
 export const SCRIBE_ON = SCRIBE.on;
 const MODEL = SCRIBE.model;
 const CLAUDE = SCRIBE.claude;
-const CWD = SCRIBE.cwd;      // carpeta vacia: no hay CLAUDE.md de proyecto
+const CWD = SCRIBE.cwd; // carpeta vacia: no hay CLAUDE.md de proyecto
 const STATE_FILE = path.join(PROJECTS_DIR, ".escriba.json");
-const TICK_MS = 20_000, IDLE_S = 60, MIN_BYTES = 400, MAX_DELTA = 60_000, BACKOFF_MS = 5 * 60_000, KEEP = 10;
+const TICK_MS = 20_000,
+  IDLE_S = 60,
+  MIN_BYTES = 400,
+  MAX_DELTA = 60_000,
+  BACKOFF_MS = 5 * 60_000,
+  KEEP = 10;
 const BUSY_STATES = new Set(["trabajando", "necesita_input"]);
 
 let state = loadState();
-let running = null;            // { sid, project, hilo, since }
-const forced = new Set();      // sesiones con "Guardar ahora" pendiente
+let running = null; // { sid, project, hilo, since }
+const forced = new Set(); // sesiones con "Guardar ahora" pendiente
 
 function loadState() {
-  try { const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8")); if (s?.items) return s; } catch {}
+  try {
+    const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+    if (s?.items) return s;
+  } catch {}
   return { created_at: new Date().toISOString(), items: {} };
 }
 function saveState() {
@@ -42,9 +50,23 @@ function saveState() {
 }
 
 // ---------- transcripcion -> texto compacto ----------
-const clip = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
-const stripTags = (s) => String(s ?? "").replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, "").trim();
-const hhmm = (ts) => { const d = new Date(ts); return isNaN(d) ? "" : `${String(d.getDate()).padStart(2, "0")}-${d.toLocaleString("es", { month: "short" }).replace(".", "")} ${d.toTimeString().slice(0, 5)}`; };
+const clip = (s, n) => {
+  s = String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return s.length > n ? `${s.slice(0, n)}…` : s;
+};
+const stripTags = (s) =>
+  String(s ?? "")
+    .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
+    .replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, "")
+    .trim();
+const hhmm = (ts) => {
+  const d = new Date(ts);
+  return isNaN(d)
+    ? ""
+    : `${String(d.getDate()).padStart(2, "0")}-${d.toLocaleString("es", { month: "short" }).replace(".", "")} ${d.toTimeString().slice(0, 5)}`;
+};
 
 function toolSummary(t) {
   const i = t.input ?? {};
@@ -59,17 +81,30 @@ function resultText(c) {
 
 /** Una linea JSONL -> 0..n lineas de texto para el escribano. */
 function renderLine(raw) {
-  let o; try { o = JSON.parse(raw); } catch { return []; }
+  let o;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return [];
+  }
   if (o.isSidechain || o.isMeta) return [];
   const ts = o.timestamp ? hhmm(o.timestamp) : "";
   const c = o.message?.content;
   const out = [];
   if (o.type === "user") {
-    if (typeof c === "string") { const t = stripTags(c); if (t && !t.startsWith("<command-")) out.push(`\n[${ts}] USUARIO: ${clip(t, 3000)}`); }
-    else if (Array.isArray(c)) for (const x of c) {
-      if (x.type === "text") { const t = stripTags(x.text); if (t) out.push(`\n[${ts}] USUARIO: ${clip(t, 3000)}`); }
-      else if (x.type === "tool_result") { const t = clip(stripTags(resultText(x.content)), 350); if (t) out.push(`   ↳ ${x.is_error ? "ERROR " : ""}${t}`); }
-    }
+    if (typeof c === "string") {
+      const t = stripTags(c);
+      if (t && !t.startsWith("<command-")) out.push(`\n[${ts}] USUARIO: ${clip(t, 3000)}`);
+    } else if (Array.isArray(c))
+      for (const x of c) {
+        if (x.type === "text") {
+          const t = stripTags(x.text);
+          if (t) out.push(`\n[${ts}] USUARIO: ${clip(t, 3000)}`);
+        } else if (x.type === "tool_result") {
+          const t = clip(stripTags(resultText(x.content)), 350);
+          if (t) out.push(`   ↳ ${x.is_error ? "ERROR " : ""}${t}`);
+        }
+      }
   } else if (o.type === "assistant" && Array.isArray(c)) {
     for (const x of c) {
       if (x.type === "text" && x.text?.trim()) out.push(`\n[${ts}] CLAUDE: ${clip(x.text, 2500)}`);
@@ -88,22 +123,39 @@ function readDelta(file, offset) {
     const len = Math.min(size - offset, 64 * 1024 * 1024);
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, offset);
-    let pos = 0, next = offset, text = "", first = null, last = null, more = false;
+    let pos = 0,
+      next = offset,
+      text = "",
+      first = null,
+      last = null,
+      more = false;
     while (pos < len) {
       const nl = buf.indexOf(10, pos);
-      if (nl < 0) break;                                            // linea incompleta: se lee en la proxima pasada
+      if (nl < 0) break; // linea incompleta: se lee en la proxima pasada
       const line = buf.toString("utf8", pos, nl);
       const parts = renderLine(line);
       const add = parts.join("\n");
-      if (text && text.length + add.length > MAX_DELTA) { more = true; break; }
+      if (text && text.length + add.length > MAX_DELTA) {
+        more = true;
+        break;
+      }
       if (add) {
         text += (text ? "\n" : "") + add;
-        try { const ts = JSON.parse(line).timestamp; if (ts) { first ??= ts; last = ts; } } catch {}
+        try {
+          const ts = JSON.parse(line).timestamp;
+          if (ts) {
+            first ??= ts;
+            last = ts;
+          }
+        } catch {}
       }
-      pos = nl + 1; next = offset + pos;
+      pos = nl + 1;
+      next = offset + pos;
     }
     return { text: text.slice(0, MAX_DELTA + 4000), next, size, first, last, more };
-  } finally { fs.closeSync(fd); }
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 // ---------- llamada a Haiku ----------
@@ -142,22 +194,45 @@ ${delta}
 
 function runClaude(prompt, system = SYSTEM, timeoutMs = 180_000) {
   return new Promise((resolve) => {
-    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VSCODE_|ELECTRON_|CHROME_CRASHPAD|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)/i.test(k)));
-    const args = ["-p", "--model", MODEL, "--tools", "", "--system-prompt", system, "--setting-sources", "",
-      "--strict-mcp-config", "--no-session-persistence", "--output-format", "json"];
-    let out = "", err = "";
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([k]) => !/^(VSCODE_|ELECTRON_|CHROME_CRASHPAD|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)/i.test(k),
+      ),
+    );
+    const args = [
+      "-p",
+      "--model",
+      MODEL,
+      "--tools",
+      "",
+      "--system-prompt",
+      system,
+      "--setting-sources",
+      "",
+      "--strict-mcp-config",
+      "--no-session-persistence",
+      "--output-format",
+      "json",
+    ];
+    let out = "",
+      err = "";
     const ch = spawn(CLAUDE, args, { cwd: CWD, env, windowsHide: true });
     const timer = setTimeout(() => ch.kill(), timeoutMs);
     ch.stdout.on("data", (d) => (out += d));
     ch.stderr.on("data", (d) => (err += d));
-    ch.on("error", (e) => { clearTimeout(timer); resolve({ ok: false, error: String(e.message) }); });
+    ch.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ ok: false, error: String(e.message) });
+    });
     ch.on("close", (code) => {
       clearTimeout(timer);
       try {
         const j = JSON.parse(out);
         if (j.is_error) return resolve({ ok: false, error: clip(j.result ?? "error", 300) });
         resolve({ ok: true, text: String(j.result ?? ""), cost: j.total_cost_usd ?? 0, usage: j.usage ?? {} });
-      } catch { resolve({ ok: false, error: clip(err || out || `salida ${code}`, 300) }); }
+      } catch {
+        resolve({ ok: false, error: clip(err || out || `salida ${code}`, 300) });
+      }
     });
     ch.stdin.end(prompt, "utf8");
   });
@@ -168,12 +243,19 @@ function backup(project, hiloFile, text) {
   const dir = path.join(PROJECTS_DIR, project, ".escriba", hiloFile.replace(/\.md$/, ""));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`), text, "utf8");
-  const old = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
+  const old = fs
+    .readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort();
   for (const f of old.slice(0, Math.max(0, old.length - KEEP))) fs.rmSync(path.join(dir, f), { force: true });
 }
 
 function cleanOutput(t) {
-  let s = t.trim().replace(/^```(?:markdown|md)?\s*\n/, "").replace(/\n```\s*$/, "").trim();
+  let s = t
+    .trim()
+    .replace(/^```(?:markdown|md)?\s*\n/, "")
+    .replace(/\n```\s*$/, "")
+    .trim();
   const i = s.indexOf("# Hilo");
   if (i > 0) s = s.slice(i);
   return s;
@@ -186,31 +268,73 @@ async function processOne(job) {
   running = { sid, project, hilo, since: new Date().toISOString() };
   try {
     const d = readDelta(transcript, it.offset);
-    if (!d.text.trim()) { Object.assign(it, { offset: d.next, size: d.size }); return; }
-    let current = ""; let mtime0 = 0;
-    try { current = fs.readFileSync(hiloPath, "utf8").replace(/\r/g, ""); mtime0 = fs.statSync(hiloPath).mtimeMs; } catch {}
+    if (!d.text.trim()) {
+      Object.assign(it, { offset: d.next, size: d.size });
+      return;
+    }
+    let current = "";
+    let mtime0 = 0;
+    try {
+      current = fs.readFileSync(hiloPath, "utf8").replace(/\r/g, "");
+      mtime0 = fs.statSync(hiloPath).mtimeMs;
+    } catch {}
     const r = await runClaude(buildPrompt({ project, hilo, sid, transcript, current, delta: d.text }));
     it.last_try = new Date().toISOString();
-    if (!r.ok) { Object.assign(it, { status: "error", error: r.error, retry_at: Date.now() + BACKOFF_MS }); return; }
+    if (!r.ok) {
+      Object.assign(it, { status: "error", error: r.error, retry_at: Date.now() + BACKOFF_MS });
+      return;
+    }
     it.cost_usd = Math.round(((it.cost_usd ?? 0) + r.cost) * 1e6) / 1e6;
     it.passes = (it.passes ?? 0) + 1;
-    it.last_tokens = (r.usage.input_tokens ?? 0) + (r.usage.cache_read_input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0);
+    it.last_tokens =
+      (r.usage.input_tokens ?? 0) + (r.usage.cache_read_input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0);
     const out = r.text.trim();
     if (out === "SIN_CAMBIOS") {
-      Object.assign(it, { offset: d.next, size: d.size, status: "ok", result: "sin_cambios", error: null, last_run: new Date().toISOString() });
+      Object.assign(it, {
+        offset: d.next,
+        size: d.size,
+        status: "ok",
+        result: "sin_cambios",
+        error: null,
+        last_run: new Date().toISOString(),
+      });
       return;
     }
     const md = cleanOutput(out);
     if (!md.startsWith("# Hilo") || md.length < 200) {
-      Object.assign(it, { status: "error", error: `respuesta no valida: ${clip(out, 160)}`, retry_at: Date.now() + BACKOFF_MS });
+      Object.assign(it, {
+        status: "error",
+        error: `respuesta no valida: ${clip(out, 160)}`,
+        retry_at: Date.now() + BACKOFF_MS,
+      });
       return;
     }
-    let mtime1 = 0; try { mtime1 = fs.statSync(hiloPath).mtimeMs; } catch {}
-    if (mtime1 !== mtime0) { it.status = "reintento"; it.error = "el hilo cambio mientras se resumia"; return; }   // otro escritor: se rehace
+    let mtime1 = 0;
+    try {
+      mtime1 = fs.statSync(hiloPath).mtimeMs;
+    } catch {}
+    if (mtime1 !== mtime0) {
+      it.status = "reintento";
+      it.error = "el hilo cambio mientras se resumia";
+      return;
+    } // otro escritor: se rehace
     if (current) backup(project, hiloFile, current);
-    writeThreadByScribe(project, hiloFile, md + "\n", `chat ${sid.slice(0, 8)} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`);
-    Object.assign(it, { offset: d.next, size: d.size, status: "ok", result: md.length > LIMITS.hilo ? "escrito_largo" : "escrito",
-      error: null, retry_at: null, last_run: new Date().toISOString(), chars: md.length });
+    writeThreadByScribe(
+      project,
+      hiloFile,
+      md + "\n",
+      `chat ${sid.slice(0, 8)} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`,
+    );
+    Object.assign(it, {
+      offset: d.next,
+      size: d.size,
+      status: "ok",
+      result: md.length > LIMITS.hilo ? "escrito_largo" : "escrito",
+      error: null,
+      retry_at: null,
+      last_run: new Date().toISOString(),
+      chars: md.length,
+    });
   } finally {
     running = null;
     saveState();
@@ -221,15 +345,25 @@ async function processOne(job) {
 function jobsFrom(flujos, sessions) {
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   const jobs = [];
-  for (const p of flujos.projects) for (const h of p.hilos) {
-    const ids = new Set((h.chats ?? []).map((c) => c.session_id));
-    if (h.session_info?.session_id) ids.add(h.session_info.session_id);
-    for (const sid of ids) {
-      const s = byId.get(sid);
-      if (!s?.transcript_path) continue;
-      jobs.push({ sid, s, project: p.slug, hilo: h.name, hiloFile: h.file, transcript: s.transcript_path, reservas: p.reservas, hiloObj: h });
+  for (const p of flujos.projects)
+    for (const h of p.hilos) {
+      const ids = new Set((h.chats ?? []).map((c) => c.session_id));
+      if (h.session_info?.session_id) ids.add(h.session_info.session_id);
+      for (const sid of ids) {
+        const s = byId.get(sid);
+        if (!s?.transcript_path) continue;
+        jobs.push({
+          sid,
+          s,
+          project: p.slug,
+          hilo: h.name,
+          hiloFile: h.file,
+          transcript: s.transcript_path,
+          reservas: p.reservas,
+          hiloObj: h,
+        });
+      }
     }
-  }
   return jobs;
 }
 
@@ -242,20 +376,34 @@ export async function tick() {
     const flujos = listProjects(sessions);
     const jobs = jobsFrom(flujos, sessions);
     const createdMs = Date.parse(state.created_at);
-    let changed = false, next = null;
+    let changed = false,
+      next = null;
     for (const j of jobs) {
-      let size = 0; try { size = fs.statSync(j.transcript).size; } catch { continue; }
+      let size = 0;
+      try {
+        size = fs.statSync(j.transcript).size;
+      } catch {
+        continue;
+      }
       let it = state.items[j.sid];
       if (!it) {
         // Sesiones que ya existian al encender el escribano: se parte desde el final (su historia ya esta en el hilo).
         const started = Date.parse(j.s.started_at ?? j.s.last_activity ?? 0);
-        it = state.items[j.sid] = { project: j.project, hilo: j.hilo, offset: started && started >= createdMs ? 0 : size, size, status: "nuevo" };
+        it = state.items[j.sid] = {
+          project: j.project,
+          hilo: j.hilo,
+          offset: started && started >= createdMs ? 0 : size,
+          size,
+          status: "nuevo",
+        };
         changed = true;
       }
       Object.assign(it, { project: j.project, hilo: j.hilo, size, alive: !!j.s.pid, title: j.s.title ?? null });
       const pending = size - it.offset;
       const idle = (Date.now() - Date.parse(j.s.last_activity ?? 0)) / 1000;
-      const ready = pending >= MIN_BYTES && (!it.retry_at || Date.now() > it.retry_at || forced.has(j.sid)) &&
+      const ready =
+        pending >= MIN_BYTES &&
+        (!it.retry_at || Date.now() > it.retry_at || forced.has(j.sid)) &&
         (forced.has(j.sid) || !j.s.pid || (!BUSY_STATES.has(j.s.state) && idle >= IDLE_S));
       if (ready && (!next || Date.parse(j.s.last_activity ?? 0) < Date.parse(next.s.last_activity ?? 0))) next = j;
       // Cierre: el chat estaba vivo, ya no, y no queda nada por leer -> liberar reservas del hilo si nadie mas sigue en el.
@@ -264,29 +412,46 @@ export async function tick() {
         if (!otherAlive) {
           const mine = j.reservas.filter((r) => r.hilo === j.hilo);
           for (const r of mine) releaseReservation(j.project, r.raw, { actor: "escriba" });
-          it.released = mine.length; it.closed_at = new Date().toISOString();
+          it.released = mine.length;
+          it.closed_at = new Date().toISOString();
         }
-        it.was_alive = false; changed = true;
-      } else if (j.s.pid && !it.was_alive) { it.was_alive = true; changed = true; }
+        it.was_alive = false;
+        changed = true;
+      } else if (j.s.pid && !it.was_alive) {
+        it.was_alive = true;
+        changed = true;
+      }
     }
     if (changed) saveState();
-    if (next) { forced.delete(next.sid); await processOne(next); }
+    if (next) {
+      forced.delete(next.sid);
+      await processOne(next);
+    }
   } catch (e) {
-    state.last_error = String(e?.message ?? e); saveState();
-  } finally { ticking = false; }
+    state.last_error = String(e?.message ?? e);
+    saveState();
+  } finally {
+    ticking = false;
+  }
 }
 
 export function startScribe() {
   if (!SCRIBE_ON) return;
   fs.mkdirSync(CWD, { recursive: true });
-  setInterval(() => { tick(); }, TICK_MS).unref?.();
+  setInterval(() => {
+    tick();
+  }, TICK_MS).unref?.();
   setTimeout(() => tick(), 3000);
 }
 
 /** "Guardar ahora": fuerza la pasada de todas las sesiones de un hilo (sin esperar los 60 s). */
 export function forceThread(project, hilo) {
   let n = 0;
-  for (const [sid, it] of Object.entries(state.items)) if (it.project === project && it.hilo === hilo) { forced.add(sid); n++; }
+  for (const [sid, it] of Object.entries(state.items))
+    if (it.project === project && it.hilo === hilo) {
+      forced.add(sid);
+      n++;
+    }
   setTimeout(() => tick(), 200);
   return { ok: true, sessions: n };
 }
@@ -301,8 +466,20 @@ export const RECENT_SPAN_BYTES = 1_500_000;
  */
 export function seedSession(sid, { project, hilo, transcript, reciente = false } = {}) {
   if (!sid || !transcript || state.items[sid]) return { ok: true, ya: !!state.items[sid] };
-  let size = 0; try { size = fs.statSync(transcript).size; } catch { return { ok: false, reason: "sin_transcripcion" }; }
-  state.items[sid] = { project, hilo, offset: reciente ? Math.max(0, size - RECENT_SPAN_BYTES) : size, size, status: "nuevo", seeded: reciente ? "reciente" : "desde_ahora" };
+  let size = 0;
+  try {
+    size = fs.statSync(transcript).size;
+  } catch {
+    return { ok: false, reason: "sin_transcripcion" };
+  }
+  state.items[sid] = {
+    project,
+    hilo,
+    offset: reciente ? Math.max(0, size - RECENT_SPAN_BYTES) : size,
+    size,
+    status: "nuevo",
+    seeded: reciente ? "reciente" : "desde_ahora",
+  };
   saveState();
   return { ok: true, pendiente_kb: Math.round((size - state.items[sid].offset) / 1024) };
 }
@@ -323,13 +500,26 @@ export function sessionScribeStatus(sid) {
   const it = state.items[sid];
   if (!it) return { on: SCRIBE_ON, conocida: false };
   const pend = Math.max(0, (it.size ?? 0) - (it.offset ?? 0));
-  return { on: SCRIBE_ON, conocida: true, project: it.project, hilo: it.hilo, pendiente_kb: Math.round(pend / 1024),
-    al_dia: pend < MIN_BYTES, corriendo: running?.sid === sid, en_cola: forced.has(sid), status: it.status, error: it.error ?? null,
-    last_run: it.last_run ?? null, result: it.result ?? null };
+  return {
+    on: SCRIBE_ON,
+    conocida: true,
+    project: it.project,
+    hilo: it.hilo,
+    pendiente_kb: Math.round(pend / 1024),
+    al_dia: pend < MIN_BYTES,
+    corriendo: running?.sid === sid,
+    en_cola: forced.has(sid),
+    status: it.status,
+    error: it.error ?? null,
+    last_run: it.last_run ?? null,
+    result: it.result ?? null,
+  };
 }
 
 /** Relee los tamaños de las transcripciones (para «Terminar»: lo ultimo que se dijo debe entrar en la pasada). */
-export async function refresh() { await tick(); }
+export async function refresh() {
+  await tick();
+}
 
 // ---------- consolidacion de la ficha («Terminar sesion») ----------
 const FICHA_SYSTEM = `Eres el escribano de un pseudoproyecto de trabajo. Mantienes al dia la FICHA del proyecto (su estado vivo) a partir de la bitacora de un hilo recien actualizada. Escribes en espanol, conciso, con datos literales. Nunca inventas ni deduces.`;
@@ -358,9 +548,19 @@ ${hiloMd.trim()}
 /** Texto de una seccion "## <empieza por nombre>" hasta la siguiente "## " (o null). */
 function seccion(md, nombre) {
   const lines = md.split("\n");
-  const i = lines.findIndex((l) => /^##\s+/.test(l) && l.replace(/^##\s+/, "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").startsWith(nombre));
+  const i = lines.findIndex(
+    (l) =>
+      /^##\s+/.test(l) &&
+      l
+        .replace(/^##\s+/, "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .startsWith(nombre),
+  );
   if (i < 0) return null;
-  let j = i + 1; while (j < lines.length && !/^##\s+/.test(lines[j])) j++;
+  let j = i + 1;
+  while (j < lines.length && !/^##\s+/.test(lines[j])) j++;
   return { i, j, text: lines.slice(i, j).join("\n") };
 }
 function reponerSeccion(md, nombre, original) {
@@ -390,10 +590,27 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
   running = { sid: sid || "ficha", project, hilo: `${hilo} → ficha`, since: new Date().toISOString() };
   try {
     let ficha, hiloMd, mtime0;
-    try { ficha = fs.readFileSync(fichaPath, "utf8").replace(/\r/g, ""); mtime0 = fs.statSync(fichaPath).mtimeMs; } catch { return { ok: false, reason: "sin_ficha" }; }
-    try { hiloMd = fs.readFileSync(hiloPath, "utf8").replace(/\r/g, ""); } catch { return { ok: false, reason: "sin_hilo" }; }
+    try {
+      ficha = fs.readFileSync(fichaPath, "utf8").replace(/\r/g, "");
+      mtime0 = fs.statSync(fichaPath).mtimeMs;
+    } catch {
+      return { ok: false, reason: "sin_ficha" };
+    }
+    try {
+      hiloMd = fs.readFileSync(hiloPath, "utf8").replace(/\r/g, "");
+    } catch {
+      return { ok: false, reason: "sin_hilo" };
+    }
     const fecha = new Date().toLocaleString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 16);
-    const limpiar = (t) => { let s = t.trim().replace(/^```(?:markdown|md)?\s*\n/, "").replace(/\n```\s*$/, "").trim(); const k = s.indexOf("# Ficha"); return k > 0 ? s.slice(k) : s; };
+    const limpiar = (t) => {
+      let s = t
+        .trim()
+        .replace(/^```(?:markdown|md)?\s*\n/, "")
+        .replace(/\n```\s*$/, "")
+        .trim();
+      const k = s.indexOf("# Ficha");
+      return k > 0 ? s.slice(k) : s;
+    };
     const r = await runClaude(buildFichaPrompt({ project, hilo, ficha, hiloMd, fecha }), FICHA_SYSTEM, 300_000);
     if (!r.ok) return { ok: false, reason: "modelo", error: r.error };
     const out = r.text.trim();
@@ -401,26 +618,43 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
     let md = limpiar(out);
     // Se paso del limite: una pasada de condensacion sobre su propia salida.
     if (md.length > LIMITS.ficha && md.startsWith("# ")) {
-      const r2 = await runClaude(`La ficha siguiente tiene ${md.length} caracteres y el limite es ${LIMITS.ficha - 300}. Condensala sin perder datos clave (IDs, rutas, cifras, fechas, pendientes). Conserva titulo, secciones, su orden, la tabla de Hilos completa y la seccion "En curso / reservas" exacta. Responde SOLO con el markdown.\n\n${md}`, FICHA_SYSTEM, 300_000);
-      if (r2.ok) { const md2 = limpiar(r2.text); if (md2.startsWith("# ") && md2.length >= 400 && md2.length < md.length) md = md2; r.cost += r2.cost; }
+      const r2 = await runClaude(
+        `La ficha siguiente tiene ${md.length} caracteres y el limite es ${LIMITS.ficha - 300}. Condensala sin perder datos clave (IDs, rutas, cifras, fechas, pendientes). Conserva titulo, secciones, su orden, la tabla de Hilos completa y la seccion "En curso / reservas" exacta. Responde SOLO con el markdown.\n\n${md}`,
+        FICHA_SYSTEM,
+        300_000,
+      );
+      if (r2.ok) {
+        const md2 = limpiar(r2.text);
+        if (md2.startsWith("# ") && md2.length >= 400 && md2.length < md.length) md = md2;
+        r.cost += r2.cost;
+      }
     }
-    if (!md.startsWith("# ") || md.length < 400) return { ok: false, reason: "respuesta_no_valida", error: clip(out, 160) };
+    if (!md.startsWith("# ") || md.length < 400)
+      return { ok: false, reason: "respuesta_no_valida", error: clip(out, 160) };
     if (md.length > LIMITS.ficha * 1.25) return { ok: false, reason: "demasiado_larga", chars: md.length };
     // Reservas: siempre las originales (las libera releaseReservation, no el modelo).
     const res0 = seccion(ficha, "en curso");
     if (res0) md = reponerSeccion(md, "en curso", res0.text);
     // Tabla de hilos: no puede perder filas.
-    const tabla0 = seccion(ficha, "hilos"), tabla1 = seccion(md, "hilos");
+    const tabla0 = seccion(ficha, "hilos"),
+      tabla1 = seccion(md, "hilos");
     if (tabla0) {
       if (!tabla1) return { ok: false, reason: "perdio_tabla_hilos" };
       const nombres = [...tabla0.text.matchAll(/hilos\/([\w.-]+\.md)/g)].map((m) => m[1]);
       const falta = nombres.filter((n) => !tabla1.text.includes(n));
       if (falta.length) return { ok: false, reason: "perdio_hilos", falta };
     }
-    let mtime1 = 0; try { mtime1 = fs.statSync(fichaPath).mtimeMs; } catch {}
+    let mtime1 = 0;
+    try {
+      mtime1 = fs.statSync(fichaPath).mtimeMs;
+    } catch {}
     if (mtime1 !== mtime0) return { ok: false, reason: "ficha_cambio" };
     backup(project, "_ficha.md", ficha);
-    writeCardByScribe(project, md + "\n", `desde hilo ${hilo}${sid ? ` · chat ${sid.slice(0, 8)}` : ""} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`);
+    writeCardByScribe(
+      project,
+      md + "\n",
+      `desde hilo ${hilo}${sid ? ` · chat ${sid.slice(0, 8)}` : ""} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`,
+    );
     return { ok: true, result: "escrita", chars: md.length, over: md.length > LIMITS.ficha, cost: r.cost };
   } finally {
     running = null;
@@ -429,18 +663,31 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
 
 /** Agrega a cada hilo el estado del escribano (para la vista Proyectos). */
 export function annotate(flujos) {
-  for (const p of flujos.projects) for (const h of p.hilos) {
-    const items = Object.entries(state.items).filter(([, it]) => it.project === p.slug && it.hilo === h.name).map(([sid, it]) => ({ sid, ...it }));
-    const pending = items.reduce((a, it) => a + Math.max(0, (it.size ?? 0) - (it.offset ?? 0)), 0);
-    const last = items.map((it) => it.last_run).filter(Boolean).sort().at(-1) ?? null;
-    const err = items.find((it) => it.status === "error");
-    h.escriba = {
-      on: SCRIBE_ON, last_run: last, pending_kb: Math.round(pending / 1024), sessions: items.length,
-      running: running?.project === p.slug && running?.hilo === h.name,
-      error: err?.error ?? null, cost_usd: Math.round(items.reduce((a, it) => a + (it.cost_usd ?? 0), 0) * 1e4) / 1e4,
-      passes: items.reduce((a, it) => a + (it.passes ?? 0), 0), forced: items.some((it) => forced.has(it.sid)),
-    };
-  }
+  for (const p of flujos.projects)
+    for (const h of p.hilos) {
+      const items = Object.entries(state.items)
+        .filter(([, it]) => it.project === p.slug && it.hilo === h.name)
+        .map(([sid, it]) => ({ sid, ...it }));
+      const pending = items.reduce((a, it) => a + Math.max(0, (it.size ?? 0) - (it.offset ?? 0)), 0);
+      const last =
+        items
+          .map((it) => it.last_run)
+          .filter(Boolean)
+          .sort()
+          .at(-1) ?? null;
+      const err = items.find((it) => it.status === "error");
+      h.escriba = {
+        on: SCRIBE_ON,
+        last_run: last,
+        pending_kb: Math.round(pending / 1024),
+        sessions: items.length,
+        running: running?.project === p.slug && running?.hilo === h.name,
+        error: err?.error ?? null,
+        cost_usd: Math.round(items.reduce((a, it) => a + (it.cost_usd ?? 0), 0) * 1e4) / 1e4,
+        passes: items.reduce((a, it) => a + (it.passes ?? 0), 0),
+        forced: items.some((it) => forced.has(it.sid)),
+      };
+    }
   flujos.escriba = { on: SCRIBE_ON, model: MODEL, running };
   return flujos;
 }

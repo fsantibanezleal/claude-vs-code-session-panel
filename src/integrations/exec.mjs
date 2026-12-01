@@ -14,10 +14,13 @@ const cache = new Map();
 
 function findOnPath(names, extraDirs = []) {
   const dirs = [...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean), ...extraDirs];
-  for (const dir of dirs) for (const n of names) {
-    const full = path.join(dir, n);
-    try { if (fs.statSync(full).isFile()) return full; } catch {}
-  }
+  for (const dir of dirs)
+    for (const n of names) {
+      const full = path.join(dir, n);
+      try {
+        if (fs.statSync(full).isFile()) return full;
+      } catch {}
+    }
   return null;
 }
 
@@ -32,14 +35,20 @@ export function azLauncher() {
     const p = findOnPath(["az"]);
     l = p ? { bin: p, prefix: [] } : null;
   } else {
-    const p = findOnPath(["az.cmd", "az.exe"], [
-      "C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin",
-      "C:\\Program Files (x86)\\Microsoft SDKs\\Azure\\CLI2\\wbin",
-    ]);
+    const p = findOnPath(
+      ["az.cmd", "az.exe"],
+      [
+        "C:\\Program Files\\Microsoft SDKs\\Azure\\CLI2\\wbin",
+        "C:\\Program Files (x86)\\Microsoft SDKs\\Azure\\CLI2\\wbin",
+      ],
+    );
     if (p) {
       const python = path.resolve(path.dirname(p), "..", "python.exe");
-      l = fs.existsSync(python) ? { bin: python, prefix: ["-IBm", "azure.cli"] }
-        : p.toLowerCase().endsWith(".exe") ? { bin: p, prefix: [] } : null;
+      l = fs.existsSync(python)
+        ? { bin: python, prefix: ["-IBm", "azure.cli"] }
+        : p.toLowerCase().endsWith(".exe")
+          ? { bin: p, prefix: [] }
+          : null;
     }
   }
   cache.set("az", l);
@@ -48,16 +57,31 @@ export function azLauncher() {
 
 /** Path to gh, or null. */
 export function ghPath() {
-  if (!cache.has("gh")) cache.set("gh", findOnPath(IS_WIN ? ["gh.exe"] : ["gh"], IS_WIN ? ["C:\\Program Files\\GitHub CLI"] : []));
+  if (!cache.has("gh"))
+    cache.set("gh", findOnPath(IS_WIN ? ["gh.exe"] : ["gh"], IS_WIN ? ["C:\\Program Files\\GitHub CLI"] : []));
   return cache.get("gh");
 }
 
 function runJson(bin, argv, timeout) {
   return new Promise((resolve, reject) => {
     execFile(bin, argv, { timeout, windowsHide: true, maxBuffer: 8 * 1048576 }, (err, stdout, stderr) => {
-      if (err) { reject(new Error(String(stderr || err.message).split("\n").find((x) => x.trim())?.slice(0, 300) ?? "error")); return; }
+      if (err) {
+        reject(
+          new Error(
+            String(stderr || err.message)
+              .split("\n")
+              .find((x) => x.trim())
+              ?.slice(0, 300) ?? "error",
+          ),
+        );
+        return;
+      }
       const t = String(stdout ?? "").trim();
-      try { resolve(t ? JSON.parse(t) : null); } catch { reject(new Error("invalid JSON from CLI")); }
+      try {
+        resolve(t ? JSON.parse(t) : null);
+      } catch {
+        reject(new Error("invalid JSON from CLI"));
+      }
     });
   });
 }

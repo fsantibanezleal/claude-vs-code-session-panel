@@ -27,17 +27,31 @@
  *   POST /api/abrir                               { url, send }   chat de Claude Code en VS Code (flujos/abrir.mjs)
  */
 import path from "node:path";
-import { collectSessions } from "../../sessions/index.mjs";
-import { PROJECTS_DIR, SLUG, listProjects, read } from "../../projects/model.mjs";
-import { archiveThread, assignSession, createThread, createProject, unassignSession, unlinkStory, moveThread, parseWorkItemId,
-  releaseReservation, restoreVersion, saveThread, setTags, linkStory, linkStories } from "../../projects/changes.mjs";
-import { fetchWorkItem, workItemInfo } from "../../integrations/ado.mjs";
-import { annotate, sessionScribeStatus, forceThread, forceSession, seedSession } from "../../projects/scribe.mjs";
-import { diffCommit, historyStatus, listHistory } from "../../projects/history.mjs";
-import { suggestAssignments } from "../../projects/suggest.mjs";
 import { detectClashes } from "../../activity/clashes.mjs";
 import { openInVsCode } from "../../automation/open-chat.mjs";
-import { finishStatus, finishSession } from "../../projects/finish.mjs";
+import { fetchWorkItem, workItemInfo } from "../../integrations/ado.mjs";
+import {
+  archiveThread,
+  assignSession,
+  createProject,
+  createThread,
+  linkStories,
+  linkStory,
+  moveThread,
+  parseWorkItemId,
+  releaseReservation,
+  restoreVersion,
+  saveThread,
+  setTags,
+  unassignSession,
+  unlinkStory,
+} from "../../projects/changes.mjs";
+import { finishSession, finishStatus } from "../../projects/finish.mjs";
+import { diffCommit, historyStatus, listHistory } from "../../projects/history.mjs";
+import { listProjects, PROJECTS_DIR, read, SLUG } from "../../projects/model.mjs";
+import { annotate, forceSession, forceThread, seedSession, sessionScribeStatus } from "../../projects/scribe.mjs";
+import { suggestAssignments } from "../../projects/suggest.mjs";
+import { collectSessions } from "../../sessions/index.mjs";
 
 const sesiones7d = () => collectSessions({ hours: 168, includeArchived: true }).sessions;
 const SIDP = /^\/api\/flujos\/sesion\/([0-9a-f-]{36})$/i;
@@ -68,17 +82,27 @@ export function register(router) {
     c.json(200, aligerar(data));
   });
   router.get("/api/flujos/texto", (c) => {
-    const project = c.query.get("project") ?? "", file = c.query.get("file") ?? "";
-    if (!SLUG.test(project) || project.startsWith(".") || (file && !/^[\w.-]+\.md$/.test(file))) return c.json(400, { ok: false, reason: "parametros" });
+    const project = c.query.get("project") ?? "",
+      file = c.query.get("file") ?? "";
+    if (!SLUG.test(project) || project.startsWith(".") || (file && !/^[\w.-]+\.md$/.test(file)))
+      return c.json(400, { ok: false, reason: "parametros" });
     const p = file ? path.join(PROJECTS_DIR, project, "hilos", file) : path.join(PROJECTS_DIR, project, "ficha.md");
     const text = read(p);
     c.json(200, text === null ? { ok: false, reason: "no_existe" } : { ok: true, text });
   });
 
-  router.post("/api/flujos/proyecto", (c) => c.json(200, createProject(c.body.slug, c.body.title, c.body.objetivo, c.body.semillas,
-    { etiquetas: c.body.etiquetas })));
+  router.post("/api/flujos/proyecto", (c) =>
+    c.json(
+      200,
+      createProject(c.body.slug, c.body.title, c.body.objetivo, c.body.semillas, { etiquetas: c.body.etiquetas }),
+    ),
+  );
   router.post("/api/flujos/hilo", (c) => c.json(200, createThread(c.body.project, c.body.name, c.body.objetivo)));
-  router.post("/api/flujos/hilo/guardar", (c) => c.json(200, saveThread(c.body.project, c.body.file, c.body.markdown, c.body.mtime)), { limit: 200_000 });
+  router.post(
+    "/api/flujos/hilo/guardar",
+    (c) => c.json(200, saveThread(c.body.project, c.body.file, c.body.markdown, c.body.mtime)),
+    { limit: 200_000 },
+  );
   router.post("/api/flujos/hilo/mover", (c) => c.json(200, moveThread(c.body.project, c.body.file, c.body.destino)));
   router.post("/api/flujos/hilo/sacar", (c) => c.json(200, archiveThread(c.body.project, c.body.file)));
   router.post("/api/flujos/liberar", (c) => c.json(200, releaseReservation(c.body.project, c.body.line)));
@@ -91,27 +115,42 @@ export function register(router) {
     const r = linkStory(c.body.project, id, info);
     c.json(200, r.ok ? { ...r, info } : r);
   });
-  router.post("/api/flujos/historia/lote", async (c) => {
-    const ids = (Array.isArray(c.body.ids) ? c.body.ids : []).map(parseWorkItemId).filter(Boolean).slice(0, 40);
-    if (!ids.length) return c.json(200, { ok: false, reason: "sin_ids" });
-    const infos = Object.fromEntries(workItemInfo(ids).map((x) => [x.id, x]));
-    for (const id of ids) if (!infos[id]?.title) infos[id] = await fetchWorkItem(id);   // lo que no estaba en cache
-    c.json(200, linkStories(c.body.project, ids, infos));
-  }, { limit: 16 * 1024 });
+  router.post(
+    "/api/flujos/historia/lote",
+    async (c) => {
+      const ids = (Array.isArray(c.body.ids) ? c.body.ids : []).map(parseWorkItemId).filter(Boolean).slice(0, 40);
+      if (!ids.length) return c.json(200, { ok: false, reason: "sin_ids" });
+      const infos = Object.fromEntries(workItemInfo(ids).map((x) => [x.id, x]));
+      for (const id of ids) if (!infos[id]?.title) infos[id] = await fetchWorkItem(id); // lo que no estaba en cache
+      c.json(200, linkStories(c.body.project, ids, infos));
+    },
+    { limit: 16 * 1024 },
+  );
   router.post("/api/flujos/historia/quitar", (c) => c.json(200, unlinkStory(c.body.project, c.body.id)));
-  router.post("/api/flujos/historia/refrescar", async (c) => {
-    const p = listProjects([]).projects.find((x) => x.slug === c.body.project);
-    if (!p) return c.json(200, { ok: false, reason: "no_existe" });
-    for (const h of p.historias) await fetchWorkItem(h.id);
-    c.json(200, { ok: true, n: p.historias.length });
-  }, { limit: 4096 });
+  router.post(
+    "/api/flujos/historia/refrescar",
+    async (c) => {
+      const p = listProjects([]).projects.find((x) => x.slug === c.body.project);
+      if (!p) return c.json(200, { ok: false, reason: "no_existe" });
+      for (const h of p.historias) await fetchWorkItem(h.id);
+      c.json(200, { ok: true, n: p.historias.length });
+    },
+    { limit: 4096 },
+  );
 
   // ---------- sesiones <-> proyectos ----------
   router.get("/api/flujos/sesiones", (c) => {
     const sessions = sesiones7d();
     const flujos = listProjects(sessions);
-    c.json(200, { asignaciones: suggestAssignments(sessions, flujos),
-      proyectos: flujos.projects.map((p) => ({ slug: p.slug, title: p.title, etiquetas: p.etiquetas, hilos: p.hilos.map((h) => h.name) })) });
+    c.json(200, {
+      asignaciones: suggestAssignments(sessions, flujos),
+      proyectos: flujos.projects.map((p) => ({
+        slug: p.slug,
+        title: p.title,
+        etiquetas: p.etiquetas,
+        hilos: p.hilos.map((h) => h.name),
+      })),
+    });
   });
   router.post("/api/flujos/asignar", (c) => {
     const sid = String(c.body.session ?? "").toLowerCase();
@@ -123,27 +162,45 @@ export function register(router) {
     }
     const s = sesiones7d().find((x) => x.session_id === sid);
     const r = assignSession(c.body.project, sid, hilo, { titulo: s?.title ?? "" });
-    if (r.ok && hilo && s?.transcript_path) r.escriba = seedSession(sid, { project: c.body.project, hilo, transcript: s.transcript_path, reciente: !!c.body.reciente });
+    if (r.ok && hilo && s?.transcript_path)
+      r.escriba = seedSession(sid, {
+        project: c.body.project,
+        hilo,
+        transcript: s.transcript_path,
+        reciente: !!c.body.reciente,
+      });
     c.json(200, r);
   });
   router.post("/api/flujos/desasignar", (c) => c.json(200, unassignSession(c.body.session)));
   router.get(SIDP, (c) => c.json(200, sessionScribeStatus(c.params[0].toLowerCase())));
-  router.post("/api/flujos/sesion/guardar", (c) => c.json(200, forceSession(String(c.body.session ?? "").toLowerCase())));
-  router.post("/api/flujos/sesion/terminar", (c) => c.json(200, finishSession(c.body.session, { cerrar: c.body.cerrar !== false })));
+  router.post("/api/flujos/sesion/guardar", (c) =>
+    c.json(200, forceSession(String(c.body.session ?? "").toLowerCase())),
+  );
+  router.post("/api/flujos/sesion/terminar", (c) =>
+    c.json(200, finishSession(c.body.session, { cerrar: c.body.cerrar !== false })),
+  );
   router.get(SIDT, (c) => c.json(200, finishStatus(c.params[0])));
 
   router.post("/api/escriba/ahora", (c) => c.json(200, forceThread(c.body.project, c.body.hilo)));
 
   router.get("/api/flujos/historial", async (c) => {
-    const project = c.query.get("project"), file = c.query.get("file");
-    c.json(200, await listHistory({
-      proyecto: /^[\w-]+$/.test(project ?? "") ? project : null,
-      archivo: /^[\w.-]+\/(ficha\.md|proyecto\.json|hilos\/[\w.-]+\.md)$/.test(file ?? "") ? file : null,
-      limit: c.query.get("limit"),
-    }));
+    const project = c.query.get("project"),
+      file = c.query.get("file");
+    c.json(
+      200,
+      await listHistory({
+        proyecto: /^[\w-]+$/.test(project ?? "") ? project : null,
+        archivo: /^[\w.-]+\/(ficha\.md|proyecto\.json|hilos\/[\w.-]+\.md)$/.test(file ?? "") ? file : null,
+        limit: c.query.get("limit"),
+      }),
+    );
   });
-  router.get("/api/flujos/historial/diff", async (c) => c.json(200, await diffCommit(c.query.get("hash"), c.query.get("file") || null)));
+  router.get("/api/flujos/historial/diff", async (c) =>
+    c.json(200, await diffCommit(c.query.get("hash"), c.query.get("file") || null)),
+  );
   router.post("/api/flujos/restaurar", async (c) => c.json(200, await restoreVersion(c.body.hash, c.body.file)));
 
-  router.post("/api/abrir", async (c) => c.json(200, await openInVsCode(c.body.url, { send: !!c.body.send })), { limit: 64 * 1024 });
+  router.post("/api/abrir", async (c) => c.json(200, await openInVsCode(c.body.url, { send: !!c.body.send })), {
+    limit: 64 * 1024,
+  });
 }

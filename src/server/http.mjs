@@ -22,10 +22,17 @@ export function readBody(req, limit = 8192, raw = false) {
     const chunks = [];
     req.on("data", (c) => {
       size += c.length;
-      if (size > limit) { reject(Object.assign(new Error("cuerpo demasiado grande"), { status: 413 })); req.destroy(); return; }
+      if (size > limit) {
+        reject(Object.assign(new Error("cuerpo demasiado grande"), { status: 413 }));
+        req.destroy();
+        return;
+      }
       chunks.push(c);
     });
-    req.on("end", () => { const b = Buffer.concat(chunks); resolve(raw ? b : b.toString("utf8")); });
+    req.on("end", () => {
+      const b = Buffer.concat(chunks);
+      resolve(raw ? b : b.toString("utf8"));
+    });
     req.on("error", reject);
   });
 }
@@ -40,11 +47,22 @@ export function createToken() {
   return { value, check };
 }
 
-export const num = (v, def, min, max) => { const n = Number(v); return Number.isFinite(n) && v !== null ? Math.min(max, Math.max(min, n)) : def; };
+export const num = (v, def, min, max) => {
+  const n = Number(v);
+  return Number.isFinite(n) && v !== null ? Math.min(max, Math.max(min, n)) : def;
+};
 
 export function createRouter({ token }) {
   const routes = [];
-  const add = (method, pattern, handler, opts = {}) => routes.push({ method, pattern, handler, auth: opts.auth ?? method === "POST", limit: opts.limit ?? 8192, raw: !!opts.raw });
+  const add = (method, pattern, handler, opts = {}) =>
+    routes.push({
+      method,
+      pattern,
+      handler,
+      auth: opts.auth ?? method === "POST",
+      limit: opts.limit ?? 8192,
+      raw: !!opts.raw,
+    });
   const test = (pattern, pathname) => {
     if (typeof pattern === "string") return pattern === pathname ? [] : null;
     const m = pathname.match(pattern);
@@ -59,17 +77,35 @@ export function createRouter({ token }) {
       if (!params) continue;
       pathMatched = true;
       if (r.method !== req.method) continue;
-      if (r.auth && !token.check(req)) { json(res, 403, { error: "token inválido" }); return true; }
+      if (r.auth && !token.check(req)) {
+        json(res, 403, { error: "token inválido" });
+        return true;
+      }
       let body = {};
       if (req.method === "POST") {
-        try { body = r.raw ? await readBody(req, r.limit, true) : JSON.parse((await readBody(req, r.limit)) || "{}"); }
-        catch (e) { json(res, e.status ?? 400, { ok: false, reason: e.status === 413 ? "demasiado_grande" : "json_invalido" }); return true; }
+        try {
+          body = r.raw ? await readBody(req, r.limit, true) : JSON.parse((await readBody(req, r.limit)) || "{}");
+        } catch (e) {
+          json(res, e.status ?? 400, { ok: false, reason: e.status === 413 ? "demasiado_grande" : "json_invalido" });
+          return true;
+        }
       }
-      await r.handler({ req, res, url, params, body, query: url.searchParams,
-        json: (code, obj) => json(res, code, obj), send: (code, type, b, h) => send(res, code, type, b, h) });
+      await r.handler({
+        req,
+        res,
+        url,
+        params,
+        body,
+        query: url.searchParams,
+        json: (code, obj) => json(res, code, obj),
+        send: (code, type, b, h) => send(res, code, type, b, h),
+      });
       return true;
     }
-    if (pathMatched) { send(res, 405, "text/plain", "método no permitido"); return true; }
+    if (pathMatched) {
+      send(res, 405, "text/plain", "método no permitido");
+      return true;
+    }
     return false;
   }
 

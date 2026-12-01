@@ -14,7 +14,14 @@ import { DatabaseSync } from "node:sqlite";
  * VS Code escribe ese archivo con unos segundos de retraso. Solo lectura y en cache por mtime.
  */
 const VSCODE_STATE_DBS = ["Code", "Code - Insiders"].map((p) =>
-  path.join(process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"), p, "User", "globalStorage", "state.vscdb"));
+  path.join(
+    process.env.APPDATA ?? path.join(os.homedir(), "AppData", "Roaming"),
+    p,
+    "User",
+    "globalStorage",
+    "state.vscdb",
+  ),
+);
 let unreadCache = { key: "", ids: new Set(), available: false };
 
 export function readVscodeUnread() {
@@ -36,10 +43,13 @@ export function readVscodeUnread() {
         available = true;
         for (const id of v) if (typeof id === "string") ids.add(id);
       }
-    } catch { /* VS Code escribiendo: se usa lo ultimo leido */
+    } catch {
+      /* VS Code escribiendo: se usa lo ultimo leido */
       return unreadCache;
     } finally {
-      try { db?.close(); } catch {}
+      try {
+        db?.close();
+      } catch {}
     }
   }
   unreadCache = { key, ids, available };

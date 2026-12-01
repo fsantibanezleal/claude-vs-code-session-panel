@@ -23,23 +23,34 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "powershe
 const START_TIMEOUT_MS = 30_000;
 export const LOG_FILE = path.join(os.tmpdir(), "claude-session-panel-automation.log");
 
-let child = null;          // { proc, ready }
+let child = null; // { proc, ready }
 let nextId = 1;
 const pending = new Map(); // id -> { proc, resolve, reject, timer }
 let queue = Promise.resolve();
 
 export function log(line) {
-  try { fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`); } catch { /* logging is best effort */ }
+  try {
+    fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    /* logging is best effort */
+  }
 }
 
 // Non-ASCII as \uXXXX: the pipe is pure ASCII whatever the console code page of the worker is.
-export const asciiJson = (o) => JSON.stringify(o).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+export const asciiJson = (o) =>
+  JSON.stringify(o).replace(/[\u007f-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 function start() {
-  const proc = spawn("powershell.exe", ["-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT],
-    { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const proc = spawn(
+    "powershell.exe",
+    ["-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT],
+    { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
+  );
   let resolveReady, rejectReady;
-  const ready = new Promise((res, rej) => { resolveReady = res; rejectReady = rej; });
+  const ready = new Promise((res, rej) => {
+    resolveReady = res;
+    rejectReady = rej;
+  });
   ready.catch(() => {});
   const readyTimer = setTimeout(() => rejectReady(new Error("worker_start_timeout")), START_TIMEOUT_MS);
   const me = { proc, ready };
@@ -55,8 +66,17 @@ function start() {
       buffer = buffer.slice(i + 1);
       if (!line.startsWith("@panel ")) continue;
       let msg;
-      try { msg = JSON.parse(line.slice(7)); } catch { continue; }
-      if (msg.id === 0) { clearTimeout(readyTimer); if (msg.ok) resolveReady(msg); else rejectReady(new Error(msg.reason ?? "worker_not_ready")); continue; }
+      try {
+        msg = JSON.parse(line.slice(7));
+      } catch {
+        continue;
+      }
+      if (msg.id === 0) {
+        clearTimeout(readyTimer);
+        if (msg.ok) resolveReady(msg);
+        else rejectReady(new Error(msg.reason ?? "worker_not_ready"));
+        continue;
+      }
       const p = pending.get(msg.id);
       if (!p || p.proc !== proc) continue;
       pending.delete(msg.id);
@@ -88,13 +108,26 @@ export function stopWorker() {
   const c = child;
   child = null;
   if (!c) return;
-  try { c.proc.stdin.end(); } catch { /* already closed */ }
-  try { c.proc.kill(); } catch { /* already gone */ }
+  try {
+    c.proc.stdin.end();
+  } catch {
+    /* already closed */
+  }
+  try {
+    c.proc.kill();
+  } catch {
+    /* already gone */
+  }
 }
 
 async function send(op, args, timeoutMs) {
   const w = child ?? start();
-  try { await w.ready; } catch (e) { if (child === w) stopWorker(); return { ok: false, reason: "worker_unavailable", detail: String(e.message) }; }
+  try {
+    await w.ready;
+  } catch (e) {
+    if (child === w) stopWorker();
+    return { ok: false, reason: "worker_unavailable", detail: String(e.message) };
+  }
   if (child !== w) return { ok: false, reason: "worker_exit" };
   const id = nextId++;
   return new Promise((resolve) => {
@@ -104,16 +137,31 @@ async function send(op, args, timeoutMs) {
       if (child === w) stopWorker();
       resolve({ ok: false, reason: "timeout", op });
     }, timeoutMs);
-    pending.set(id, { proc: w.proc, resolve, timer,
-      reject: (e) => resolve({ ok: false, reason: e.message === "worker_exit" ? "worker_exit" : "worker_error", detail: String(e.message) }) });
-    try { w.proc.stdin.write(`${asciiJson({ id, op, args })}\n`); }
-    catch (e) { clearTimeout(timer); pending.delete(id); resolve({ ok: false, reason: "worker_error", detail: String(e.message) }); }
+    pending.set(id, {
+      proc: w.proc,
+      resolve,
+      timer,
+      reject: (e) =>
+        resolve({
+          ok: false,
+          reason: e.message === "worker_exit" ? "worker_exit" : "worker_error",
+          detail: String(e.message),
+        }),
+    });
+    try {
+      w.proc.stdin.write(`${asciiJson({ id, op, args })}\n`);
+    } catch (e) {
+      clearTimeout(timer);
+      pending.delete(id);
+      resolve({ ok: false, reason: "worker_error", detail: String(e.message) });
+    }
   });
 }
 
 /** Runs one operation in the worker, after every request queued before it. Never throws. */
 export function request(op, args = {}, { timeoutMs = 25_000 } = {}) {
-  const run = () => send(op, args, timeoutMs).catch((e) => ({ ok: false, reason: "worker_error", detail: String(e?.message ?? e) }));
+  const run = () =>
+    send(op, args, timeoutMs).catch((e) => ({ ok: false, reason: "worker_error", detail: String(e?.message ?? e) }));
   const p = queue.then(run, run);
   queue = p.catch(() => {});
   return p;

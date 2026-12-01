@@ -69,15 +69,15 @@ No hace falta configurar nada. Si quieres ajustar algo, mira la sección «Confi
 
 ### Qué significa cada estado
 
-| Estado | Qué pasa | Qué hacer |
-|---|---|---|
-| 🔴 **Te necesita** | Pidió permiso para algo o te hizo una pregunta con opciones | Responder ya: el chat está detenido |
-| 🔵 **Sin ver** | Terminó y todavía no lo miraste | Leer la respuesta |
-| 🟡 **Tu turno** | Respondió y espera tu siguiente mensaje | Seguir cuando puedas |
-| ⚙️ **Trabajando** | Está en medio de una tarea | Nada |
-| 💤 **En pausa** | Nadie le escribe hace más de 3 horas | Cerrarlo o archivarlo si ya no sirve |
-| ⚪ **Sin uso** | Abierto pero sin ningún mensaje | Cerrarlo |
-| ⚫ **Cerrada** | La pestaña ya no existe | Nada (se ve 12 h para referencia) |
+| Estado             | Qué pasa                                                    | Qué hacer                            |
+| ------------------ | ----------------------------------------------------------- | ------------------------------------ |
+| 🔴 **Te necesita** | Pidió permiso para algo o te hizo una pregunta con opciones | Responder ya: el chat está detenido  |
+| 🔵 **Sin ver**     | Terminó y todavía no lo miraste                             | Leer la respuesta                    |
+| 🟡 **Tu turno**    | Respondió y espera tu siguiente mensaje                     | Seguir cuando puedas                 |
+| ⚙️ **Trabajando**  | Está en medio de una tarea                                  | Nada                                 |
+| 💤 **En pausa**    | Nadie le escribe hace más de 3 horas                        | Cerrarlo o archivarlo si ya no sirve |
+| ⚪ **Sin uso**     | Abierto pero sin ningún mensaje                             | Cerrarlo                             |
+| ⚫ **Cerrada**     | La pestaña ya no existe                                     | Nada (se ve 12 h para referencia)    |
 
 Los chats que te necesitan siempre aparecen arriba.
 
@@ -135,13 +135,13 @@ Botón **VS Code** del detalle, o `Enter` sobre la sesión seleccionada.
 
 ### Ordenar tu lista
 
-| Acción | Cómo | Para qué |
-|---|---|---|
-| Fijar | `p` o el chinche | Mantener arriba lo importante |
-| Archivar | `a` | Ocultar lo que ya no importa. Vuelve sola si hay actividad nueva |
-| Marcar como vista | `v` | Quitar el «Sin ver» |
-| Nota | `n` | Recordatorio corto: Bloqueo, En validación, Listo o Info |
-| Renombrar | `r` | Un título propio en vez del que puso Claude |
+| Acción            | Cómo             | Para qué                                                         |
+| ----------------- | ---------------- | ---------------------------------------------------------------- |
+| Fijar             | `p` o el chinche | Mantener arriba lo importante                                    |
+| Archivar          | `a`              | Ocultar lo que ya no importa. Vuelve sola si hay actividad nueva |
+| Marcar como vista | `v`              | Quitar el «Sin ver»                                              |
+| Nota              | `n`              | Recordatorio corto: Bloqueo, En validación, Listo o Info         |
+| Renombrar         | `r`              | Un título propio en vez del que puso Claude                      |
 
 Selecciona varias con `x` (o `Ctrl+clic`) para hacerlo en lote.
 
@@ -188,20 +188,20 @@ historial puedes ver diferencias y **restaurar** una versión anterior.
 
 ## Atajos de teclado
 
-| Tecla | Acción |
-|---|---|
-| `j` / `k` | Bajar / subir por las sesiones |
-| `Enter` | Abrir en VS Code |
-| `e` | Escribir una respuesta |
-| `f` | Modo lectura (conversación a pantalla completa) |
-| `g` | Cambiar de vista |
-| `h` | Día |
-| `/` | Buscar |
-| `x` | Seleccionar para acciones en lote |
-| `v` · `p` · `a` · `n` · `r` | Vista · fijar · archivar · nota · renombrar |
-| `,` | Ajustes |
-| `?` | Ver todos los atajos |
-| `Esc` | Cerrar |
+| Tecla                       | Acción                                          |
+| --------------------------- | ----------------------------------------------- |
+| `j` / `k`                   | Bajar / subir por las sesiones                  |
+| `Enter`                     | Abrir en VS Code                                |
+| `e`                         | Escribir una respuesta                          |
+| `f`                         | Modo lectura (conversación a pantalla completa) |
+| `g`                         | Cambiar de vista                                |
+| `h`                         | Día                                             |
+| `/`                         | Buscar                                          |
+| `x`                         | Seleccionar para acciones en lote               |
+| `v` · `p` · `a` · `n` · `r` | Vista · fijar · archivar · nota · renombrar     |
+| `,`                         | Ajustes                                         |
+| `?`                         | Ver todos los atajos                            |
+| `Esc`                       | Cerrar                                          |
 
 ## Privacidad
 
@@ -213,12 +213,12 @@ historial puedes ver diferencias y **restaurar** una versión anterior.
 
 ## Si algo no funciona
 
-| Síntoma | Solución |
-|---|---|
-| El navegador dice que no puede conectar | `powershell -ExecutionPolicy Bypass -File scripts\panel.ps1 -Action Start` |
-| «Enviar» no llega al chat | `scripts\panel.ps1 -Action Install` (crea el atajo que falta) |
-| VS Code desapareció pero sigue en el Administrador de tareas | `powershell -ExecutionPolicy Bypass -File scripts\restart-vscode.ps1` |
-| Quiero ver qué está usando el panel | Abre `http://127.0.0.1:7820/api/diagnostico` |
+| Síntoma                                                      | Solución                                                                   |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| El navegador dice que no puede conectar                      | `powershell -ExecutionPolicy Bypass -File scripts\panel.ps1 -Action Start` |
+| «Enviar» no llega al chat                                    | `scripts\panel.ps1 -Action Install` (crea el atajo que falta)              |
+| VS Code desapareció pero sigue en el Administrador de tareas | `powershell -ExecutionPolicy Bypass -File scripts\restart-vscode.ps1`      |
+| Quiero ver qué está usando el panel                          | Abre `http://127.0.0.1:7820/api/diagnostico`                               |
 
 Más casos en [problemas conocidos](known-issues.md). Los registros quedan en
 `%LOCALAPPDATA%\claude-session-panel\logs`.

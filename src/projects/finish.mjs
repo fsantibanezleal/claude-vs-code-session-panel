@@ -6,13 +6,14 @@
  * Corre en el servidor (sigue aunque se recargue el panel). Si el paso 1 o 2 falla, NO se cierra nada.
  * Estado por sesion en memoria: GET /api/flujos/sesion/<id>/terminar.
  */
-import { collectSessions, setSessionMeta } from "../sessions/index.mjs";
-import { closeSession } from "../automation/actions.mjs";
-import { listProjects } from "./model.mjs";
-import { suggestAssignments } from "./suggest.mjs";
-import { consolidateCard, sessionScribeStatus, forceSession, refresh } from "./scribe.mjs";
 
-const jobs = new Map();          // sid -> estado
+import { closeSession } from "../automation/actions.mjs";
+import { collectSessions, setSessionMeta } from "../sessions/index.mjs";
+import { listProjects } from "./model.mjs";
+import { consolidateCard, forceSession, refresh, sessionScribeStatus } from "./scribe.mjs";
+import { suggestAssignments } from "./suggest.mjs";
+
+const jobs = new Map(); // sid -> estado
 const HILO_MAX_MS = 8 * 60_000;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -34,15 +35,24 @@ async function pasoHilo(job) {
   const t0 = Date.now();
   let pasadas = 0;
   while (Date.now() - t0 < HILO_MAX_MS) {
-    await refresh();                                   // relee el tamaño de la transcripcion
+    await refresh(); // relee el tamaño de la transcripcion
     const st = sessionScribeStatus(job.sid);
     if (!st.on) throw new Error("el escribano está apagado (scribe.enabled = false)");
     if (st.conocida) {
       // Una pasada que forzamos termino en error (processOne deja status al final de cada pasada).
-      if (st.status === "error" && !st.corriendo && !st.en_cola && pasadas > 0) throw new Error(st.error ?? "error del escribano");
-      if (st.al_dia && !st.corriendo && !st.en_cola) { job.hilo_result = st.result; return; }
-      if (!st.corriendo && !st.en_cola) { const f = forceSession(job.sid); if (f.ok && !f.nada) pasadas++; }
-      job.detalle = st.corriendo ? `resumiendo (${st.pendiente_kb} KB pendientes)` : `en cola (${st.pendiente_kb} KB pendientes)`;
+      if (st.status === "error" && !st.corriendo && !st.en_cola && pasadas > 0)
+        throw new Error(st.error ?? "error del escribano");
+      if (st.al_dia && !st.corriendo && !st.en_cola) {
+        job.hilo_result = st.result;
+        return;
+      }
+      if (!st.corriendo && !st.en_cola) {
+        const f = forceSession(job.sid);
+        if (f.ok && !f.nada) pasadas++;
+      }
+      job.detalle = st.corriendo
+        ? `resumiendo (${st.pendiente_kb} KB pendientes)`
+        : `en cola (${st.pendiente_kb} KB pendientes)`;
     } else job.detalle = "esperando que el escribano registre la sesión";
     await sleep(3000);
   }
@@ -51,19 +61,32 @@ async function pasoHilo(job) {
 
 async function correr(job) {
   try {
-    job.paso = "hilo"; await pasoHilo(job);
-    job.paso = "ficha"; job.detalle = "actualizando la ficha";
+    job.paso = "hilo";
+    await pasoHilo(job);
+    job.paso = "ficha";
+    job.detalle = "actualizando la ficha";
     const f = await consolidateCard(job.project, job.hiloFile, { sid: job.sid });
     job.ficha_result = f;
-    if (!f.ok) throw new Error(`la ficha no se actualizó (${f.reason}${f.error ? `: ${f.error}` : ""}${f.falta ? `: ${f.falta.join(", ")}` : ""}); el hilo sí quedó guardado`);
+    if (!f.ok)
+      throw new Error(
+        `la ficha no se actualizó (${f.reason}${f.error ? `: ${f.error}` : ""}${f.falta ? `: ${f.falta.join(", ")}` : ""}); el hilo sí quedó guardado`,
+      );
     if (job.cerrar && job.live) {
-      job.paso = "cerrar"; job.detalle = "cerrando la pestaña en VS Code";
+      job.paso = "cerrar";
+      job.detalle = "cerrando la pestaña en VS Code";
       job.cerrar_result = await closeSession(job.sid);
     }
-    if (job.cerrar) { try { setSessionMeta(job.sid, { archived: true }); job.archivada = true; } catch {} }
-    job.paso = "listo"; job.detalle = null;
+    if (job.cerrar) {
+      try {
+        setSessionMeta(job.sid, { archived: true });
+        job.archivada = true;
+      } catch {}
+    }
+    job.paso = "listo";
+    job.detalle = null;
   } catch (e) {
-    job.error = String(e?.message ?? e); job.paso = "error";
+    job.error = String(e?.message ?? e);
+    job.paso = "error";
   } finally {
     job.fin = new Date().toISOString();
   }
@@ -77,8 +100,19 @@ export function finishSession(sid, { cerrar = true } = {}) {
   if (prev && !prev.fin) return { ok: true, ya: true, ...prev };
   const r = resolver(sid);
   if (r.error) return { ok: false, reason: r.error, project: r.project ?? null };
-  const job = { sid, project: r.project, hilo: r.hilo, hiloFile: r.hiloFile, live: r.live, cerrar: !!cerrar,
-    paso: "inicio", detalle: null, inicio: new Date().toISOString(), fin: null, error: null };
+  const job = {
+    sid,
+    project: r.project,
+    hilo: r.hilo,
+    hiloFile: r.hiloFile,
+    live: r.live,
+    cerrar: !!cerrar,
+    paso: "inicio",
+    detalle: null,
+    inicio: new Date().toISOString(),
+    fin: null,
+    error: null,
+  };
   jobs.set(sid, job);
   correr(job);
   return { ok: true, ...job };

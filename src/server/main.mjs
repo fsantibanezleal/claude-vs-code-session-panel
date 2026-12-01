@@ -25,17 +25,17 @@
  * HTML (another page cannot read it), and the Host header must be 127.0.0.1/localhost (DNS rebinding).
  */
 import http from "node:http";
-import { ADO_ORG, CONFIG_FILE, PORT, PROFILE, PROJECTS_DIR, SCRIBE, VERSION, WORKSPACE_ROOTS } from "../config.mjs";
-import { openSessionsDb } from "../sessions/index.mjs";
-import { setMode } from "../automation/permissions.mjs";
 import { startAutoAccept, stopAutoAccept } from "../automation/auto-accept.mjs";
+import { setMode } from "../automation/permissions.mjs";
 import { stopWorker } from "../automation/ui-worker.mjs";
+import { ADO_ORG, CONFIG_FILE, PORT, PROFILE, PROJECTS_DIR, SCRIBE, VERSION, WORKSPACE_ROOTS } from "../config.mjs";
+import { startHistory } from "../projects/history.mjs";
+import { startScribe } from "../projects/scribe.mjs";
+import { openSessionsDb } from "../sessions/index.mjs";
 import { createRouter, createToken, send } from "./http.mjs";
 import * as pageRoutes from "./routes/page.mjs";
-import * as sessionRoutes from "./routes/sessions.mjs";
 import * as projectRoutes from "./routes/projects.mjs";
-import { startScribe } from "../projects/scribe.mjs";
-import { startHistory } from "../projects/history.mjs";
+import * as sessionRoutes from "./routes/sessions.mjs";
 
 // Create the tables once at start: later reads are read-only.
 openSessionsDb().close();
@@ -48,7 +48,10 @@ for (const m of [pageRoutes, sessionRoutes, projectRoutes]) m.register(router, {
 
 const server = http.createServer(async (req, res) => {
   const host = String(req.headers.host ?? "").toLowerCase();
-  if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) { send(res, 421, "text/plain", "host no permitido"); return; }
+  if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) {
+    send(res, 421, "text/plain", "host no permitido");
+    return;
+  }
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
   try {
     if (!(await router.handle(req, res, url))) send(res, 404, "text/plain", "no encontrado");
@@ -58,7 +61,8 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.on("error", (e) => {
-  if (e.code === "EADDRINUSE") console.error(`El puerto ${PORT} ya está en uso (¿el panel ya corre?). Usa --port N o "port" en ${CONFIG_FILE}.`);
+  if (e.code === "EADDRINUSE")
+    console.error(`El puerto ${PORT} ya está en uso (¿el panel ya corre?). Usa --port N o "port" en ${CONFIG_FILE}.`);
   else console.error(`No se pudo levantar el servidor: ${e.message}`);
   process.exit(1);
 });
@@ -70,13 +74,21 @@ function shutdown() {
   setTimeout(() => process.exit(0), 3000).unref();
 }
 for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"]) process.on(sig, shutdown);
-process.on("unhandledRejection", (e) => console.error(`[${new Date().toISOString()}] promesa rechazada sin manejar:`, e));
+process.on("unhandledRejection", (e) =>
+  console.error(`[${new Date().toISOString()}] promesa rechazada sin manejar:`, e),
+);
 
 server.listen(PORT, "127.0.0.1", () => {
-  console.log(`[${new Date().toISOString()}] Claude session panel v${VERSION} (${PROFILE}) en http://127.0.0.1:${PORT}/`);
-  console.log(`  config: ${CONFIG_FILE} · proyectos: ${PROJECTS_DIR} · escribano: ${SCRIBE.on ? SCRIBE.model : "apagado"}`);
-  console.log(`  raices de trabajo: ${WORKSPACE_ROOTS.length ? WORKSPACE_ROOTS.join(", ") : "(automaticas)"} · Azure DevOps: ${ADO_ORG ?? "apagado"}`);
-  startHistory();      // projects folder in git: one commit per change + a sweep of external edits every minute
-  startScribe();       // keeps hilos/*.md up to date from the transcripts
-  startAutoAccept();   // approves the permission prompts of the chats it is switched on for
+  console.log(
+    `[${new Date().toISOString()}] Claude session panel v${VERSION} (${PROFILE}) en http://127.0.0.1:${PORT}/`,
+  );
+  console.log(
+    `  config: ${CONFIG_FILE} · proyectos: ${PROJECTS_DIR} · escribano: ${SCRIBE.on ? SCRIBE.model : "apagado"}`,
+  );
+  console.log(
+    `  raices de trabajo: ${WORKSPACE_ROOTS.length ? WORKSPACE_ROOTS.join(", ") : "(automaticas)"} · Azure DevOps: ${ADO_ORG ?? "apagado"}`,
+  );
+  startHistory(); // projects folder in git: one commit per change + a sweep of external edits every minute
+  startScribe(); // keeps hilos/*.md up to date from the transcripts
+  startAutoAccept(); // approves the permission prompts of the chats it is switched on for
 });

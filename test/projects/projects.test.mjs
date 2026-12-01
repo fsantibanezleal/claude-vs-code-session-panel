@@ -1,15 +1,16 @@
 // Pruebas de pseudoproyectos: escrituras + historial en git. Corren sobre una carpeta temporal (nunca la real).
 //   npm test
-import { test, before, after } from "node:test";
+
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after, before, test } from "node:test";
 
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "flujos-test-"));
 process.env.PANEL_PROJECTS_DIR = DIR;
-process.env.PANEL_CONFIG = path.join(DIR, "no-config.json");   // nunca la configuracion real
+process.env.PANEL_CONFIG = path.join(DIR, "no-config.json"); // nunca la configuracion real
 process.env.PANEL_SCRIBE = "0";
 const WS = fs.mkdtempSync(path.join(os.tmpdir(), "panel-ws-"));
 process.env.PANEL_WORKSPACE_ROOTS = WS;
@@ -21,8 +22,12 @@ const H = await import("../../src/projects/history.mjs");
 const log = () => execFileSync("git", ["-C", DIR, "log", "--format=%an|%s"], { encoding: "utf8" }).trim().split("\n");
 const ficha = (p) => fs.readFileSync(path.join(DIR, p, "ficha.md"), "utf8");
 
-before(async () => { await H.initHistory("inicial: prueba"); });
-after(() => { for (const d of [DIR, WS]) fs.rmSync(d, { recursive: true, force: true }); });
+before(async () => {
+  await H.initHistory("inicial: prueba");
+});
+after(() => {
+  for (const d of [DIR, WS]) fs.rmSync(d, { recursive: true, force: true });
+});
 
 test("historial: crea el repo con .gitignore e identidad propia", () => {
   assert.ok(fs.existsSync(path.join(DIR, ".git")));
@@ -51,7 +56,10 @@ test("crear proyecto e hilo: archivos, fila en la tabla y commits con actor pane
 test("guardar hilo: detecta conflicto por mtime y registra la edicion", async () => {
   const p = listProjects([]).projects.find((x) => x.slug === "proy_a");
   const h = p.hilos[0];
-  assert.equal(C.saveThread("proy_a", h.file, "# Hilo: hilo-uno\n\neditado\n", "2000-01-01T00:00:00.000Z").reason, "cambiado");
+  assert.equal(
+    C.saveThread("proy_a", h.file, "# Hilo: hilo-uno\n\neditado\n", "2000-01-01T00:00:00.000Z").reason,
+    "cambiado",
+  );
   assert.equal(C.saveThread("proy_a", "../../x.md", "a", null).reason, "no_existe");
   const r = C.saveThread("proy_a", h.file, "# Hilo: hilo-uno\n\neditado\n", h.mtime);
   assert.equal(r.ok, true);
@@ -68,7 +76,10 @@ test("mover hilo: archivo y fila pasan al destino; el historial lo sigue", async
   assert.match(ficha("proy_b"), /\| hilo-uno \| — \| Nuevo \(desde proy_a\) \|/);
   assert.equal(log()[0], "panel|mover_hilo: proy_b/hilo-uno");
   const h = await H.listHistory({ archivo: "proy_b/hilos/hilo-uno.md" });
-  assert.deepEqual(h.items.map((x) => x.accion), ["mover_hilo", "editar_hilo", "crear_hilo"]);
+  assert.deepEqual(
+    h.items.map((x) => x.accion),
+    ["mover_hilo", "editar_hilo", "crear_hilo"],
+  );
   assert.equal(h.items[0].actor, "panel");
 });
 
@@ -76,7 +87,10 @@ test("historial de un hilo nuevo no hereda el de otro hilo parecido (misma plant
   assert.equal(C.createThread("proy_a", "gemelo-uno").ok, true);
   assert.equal(C.createThread("proy_a", "gemelo-dos").ok, true);
   const h = await H.listHistory({ archivo: "proy_a/hilos/gemelo-dos.md" });
-  assert.deepEqual(h.items.map((x) => x.accion), ["crear_hilo"]);
+  assert.deepEqual(
+    h.items.map((x) => x.accion),
+    ["crear_hilo"],
+  );
   assert.equal(C.archiveThread("proy_a", "gemelo-uno.md").ok, true);
   assert.equal(C.archiveThread("proy_a", "gemelo-dos.md").ok, true);
 });
@@ -92,10 +106,16 @@ test("edicion externa: el barrido la atribuye a 'chat' por proyecto", async () =
 test("escribano y reservas: actor escriba", async () => {
   C.writeThreadByScribe("proy_b", "hilo-uno.md", "# Hilo: hilo-uno\n\nresumen\n", "chat abcd1234");
   fs.appendFileSync(path.join(DIR, "proy_b", "ficha.md"), "");
-  const md = ficha("proy_b").replace(/## En curso \/ reservas\n/, "## En curso / reservas\n- [2026-11-22 10:00] hilo-uno · repo/ruta · prueba\n");
+  const md = ficha("proy_b").replace(
+    /## En curso \/ reservas\n/,
+    "## En curso / reservas\n- [2026-11-22 10:00] hilo-uno · repo/ruta · prueba\n",
+  );
   fs.writeFileSync(path.join(DIR, "proy_b", "ficha.md"), md);
   await H.sweepExternalEdits();
-  assert.equal(C.releaseReservation("proy_b", "[2026-11-22 10:00] hilo-uno · repo/ruta · prueba", { actor: "escriba" }).ok, true);
+  assert.equal(
+    C.releaseReservation("proy_b", "[2026-11-22 10:00] hilo-uno · repo/ruta · prueba", { actor: "escriba" }).ok,
+    true,
+  );
   await H.waitForHistory();
   const l = log();
   assert.equal(l[0], "escriba|liberar_reserva: proy_b");
@@ -140,7 +160,10 @@ test("etiquetas e historias: proyecto.json, registradas en git, detectadas y cha
   assert.equal(C.parseWorkItemId("hola"), null);
 
   assert.equal(C.createProject("proy_t", "Proyecto T", "", [], { etiquetas: ["DCH", "dch", "alertas"] }).ok, true);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(DIR, "proy_t", "proyecto.json"), "utf8")).etiquetas, ["dch", "alertas"]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(DIR, "proy_t", "proyecto.json"), "utf8")).etiquetas, [
+    "dch",
+    "alertas",
+  ]);
   assert.equal(C.setTags("proy_t", ["dch", "Calidad de datos"]).ok, true);
   assert.equal(C.setTags("proy_t", ["dch", "calidad-de-datos"]).sin_cambios, true);
   assert.equal(log()[0], "panel|etiquetas: proy_t");
@@ -151,23 +174,38 @@ test("etiquetas e historias: proyecto.json, registradas en git, detectadas y cha
   assert.equal(C.linkStory("proy_t", "82637").reason, "ya_vinculada");
   assert.equal(log()[0], "panel|vincular_historia: proy_t");
 
-  const ses = [{ session_id: "aaaaaaaa-0000-4000-8000-000000000001", first_prompt: "sin el slug", work_items: [{ id: 82637 }] },
-    { session_id: "aaaaaaaa-0000-4000-8000-000000000002", first_prompt: "otra cosa", work_items: [{ id: 11111 }] }];
+  const ses = [
+    { session_id: "aaaaaaaa-0000-4000-8000-000000000001", first_prompt: "sin el slug", work_items: [{ id: 82637 }] },
+    { session_id: "aaaaaaaa-0000-4000-8000-000000000002", first_prompt: "otra cosa", work_items: [{ id: 11111 }] },
+  ];
   const p = listProjects(ses).projects.find((x) => x.slug === "proy_t");
   assert.deepEqual(p.etiquetas, ["dch", "calidad-de-datos"]);
-  assert.deepEqual(p.historias.map((h) => h.id), [82637]);
+  assert.deepEqual(
+    p.historias.map((h) => h.id),
+    [82637],
+  );
   assert.deepEqual(p.us_detectadas, [81856], "sugiere lo citado que no esta vinculado");
-  assert.deepEqual(p.chats.map((c) => [c.session_id.slice(-1), c.via_us]), [["1", 82637]]);
+  assert.deepEqual(
+    p.chats.map((c) => [c.session_id.slice(-1), c.via_us]),
+    [["1", 82637]],
+  );
 
   assert.equal(C.unlinkStory("proy_t", 82637).ok, true);
   assert.equal(log()[0], "panel|desvincular_historia: proy_t");
   const hist = await H.listHistory({ archivo: "proy_t/proyecto.json" });
-  assert.deepEqual(hist.items.map((i) => i.accion).slice(0, 3), ["desvincular_historia", "vincular_historia", "etiquetas"], "proyecto.json tiene su propio historial");
+  assert.deepEqual(
+    hist.items.map((i) => i.accion).slice(0, 3),
+    ["desvincular_historia", "vincular_historia", "etiquetas"],
+    "proyecto.json tiene su propio historial",
+  );
 });
 
 test("ado: cache con lector inyectado; un error no rompe", async () => {
   const A = await import("../../src/integrations/ado.mjs");
-  A.setReader(async (id) => { if (id === 2) throw new Error("az sin sesion"); return { type: "User Story", title: `US ${id}`, state: "Active" }; });
+  A.setReader(async (id) => {
+    if (id === 2) throw new Error("az sin sesion");
+    return { type: "User Story", title: `US ${id}`, state: "Active" };
+  });
   assert.equal((await A.fetchWorkItem(1)).title, "US 1");
   assert.match((await A.fetchWorkItem(2)).error, /az sin sesion/);
   assert.equal(A.workItemInfo([1])[0].state, "Active");
@@ -191,11 +229,29 @@ test("asignar sesion: va a un proyecto/hilo, sale del anterior, manda sobre el n
   const L = listProjects(ses).projects;
   assert.equal(L.find((p) => p.slug === "proy_s1").chats.length, 0);
   const p2 = L.find((p) => p.slug === "proy_s2");
-  assert.deepEqual(p2.chats.map((c) => [c.hilo, c.via]), [["frente-x", "asignada"]]);
-  assert.deepEqual(p2.hilos.find((h) => h.name === "frente-x").chats.map((c) => c.session_id), [SID], "el escribano lo toma desde h.chats");
+  assert.deepEqual(
+    p2.chats.map((c) => [c.hilo, c.via]),
+    [["frente-x", "asignada"]],
+  );
+  assert.deepEqual(
+    p2.hilos.find((h) => h.name === "frente-x").chats.map((c) => c.session_id),
+    [SID],
+    "el escribano lo toma desde h.chats",
+  );
 
   const { suggestAssignments } = await import("../../src/projects/suggest.mjs");
-  const a = suggestAssignments([...ses, { session_id: "bbbbbbbb-0000-4000-8000-000000000002", title: "Proyecto S1 otra", first_prompt: "sigo con proy_s1", work_items: [] }], listProjects(ses));
+  const a = suggestAssignments(
+    [
+      ...ses,
+      {
+        session_id: "bbbbbbbb-0000-4000-8000-000000000002",
+        title: "Proyecto S1 otra",
+        first_prompt: "sigo con proy_s1",
+        work_items: [],
+      },
+    ],
+    listProjects(ses),
+  );
   assert.equal(a[SID].project, "proy_s2");
   assert.equal(a["bbbbbbbb-0000-4000-8000-000000000002"].sugerencias[0].project, "proy_s1");
 
@@ -221,14 +277,36 @@ test("choques: mismo archivo (sesiones no cerradas) y mismo repo (sesiones vivas
   const f = (rel) => path.join(WS, rel).toLowerCase();
   const now = new Date().toISOString();
   const S = [
-    { session_id: "1", state: "en_pausa", pid: 1, edited_files: [{ file: f("app_api/a.py"), at: now }, { file: path.join(DIR, "x", "ficha.md").toLowerCase(), at: now }] },
-    { session_id: "2", state: "trabajando", pid: 2, edited_files: [{ file: f("app_api/a.py"), at: now }, { file: path.join(DIR, "x", "ficha.md").toLowerCase(), at: now }] },
+    {
+      session_id: "1",
+      state: "en_pausa",
+      pid: 1,
+      edited_files: [
+        { file: f("app_api/a.py"), at: now },
+        { file: path.join(DIR, "x", "ficha.md").toLowerCase(), at: now },
+      ],
+    },
+    {
+      session_id: "2",
+      state: "trabajando",
+      pid: 2,
+      edited_files: [
+        { file: f("app_api/a.py"), at: now },
+        { file: path.join(DIR, "x", "ficha.md").toLowerCase(), at: now },
+      ],
+    },
     { session_id: "3", state: "en_pausa", pid: 3, edited_files: [{ file: f("app_api/b.py"), at: now }] },
     { session_id: "4", state: "cerrada", pid: null, edited_files: [{ file: f("app_api/a.py"), at: now }] },
   ];
   assert.equal(repoOf(f("app_api/a.py")).repo, "app_api");
   const c = detectClashes(S);
-  assert.deepEqual(c.map((x) => [x.nivel, x.repo, x.sesiones.length]), [["archivo", "app_api", 2], ["repo", "app_api", 3]]);
+  assert.deepEqual(
+    c.map((x) => [x.nivel, x.repo, x.sesiones.length]),
+    [
+      ["archivo", "app_api", 2],
+      ["repo", "app_api", 3],
+    ],
+  );
   assert.equal(detectClashes(S, { ruta: "app_api/b.py" }).length, 1, "b.py: solo el choque de repo");
   assert.equal(detectClashes(S, { ruta: "app_web" }).length, 0);
 });
@@ -239,11 +317,27 @@ test("sesion origen: la sesion que la tabla de hilos cita es chat del proyecto (
   assert.equal(C.createThread("proy_o", "diseno").ok, true);
   assert.equal(C.createThread("proy_o", "pipeline").ok, true);
   const f = path.join(DIR, "proy_o", "ficha.md");
-  fs.writeFileSync(f, fs.readFileSync(f, "utf8")
-    .replace("| diseno | — | Nuevo |", "| diseno | cccccccc | Cerrado (en develop) |")
-    .replace("| pipeline | — | Nuevo |", "| pipeline | cccccccc | Activo |"));
-  const ses = [{ session_id: SID, title: "otra cosa", first_prompt: "sin nombrar nada", work_items: [], note: "esperando prod", note_kind: "bloqueo" }];
+  fs.writeFileSync(
+    f,
+    fs
+      .readFileSync(f, "utf8")
+      .replace("| diseno | — | Nuevo |", "| diseno | cccccccc | Cerrado (en develop) |")
+      .replace("| pipeline | — | Nuevo |", "| pipeline | cccccccc | Activo |"),
+  );
+  const ses = [
+    {
+      session_id: SID,
+      title: "otra cosa",
+      first_prompt: "sin nombrar nada",
+      work_items: [],
+      note: "esperando prod",
+      note_kind: "bloqueo",
+    },
+  ];
   const p = listProjects(ses).projects.find((x) => x.slug === "proy_o");
-  assert.deepEqual(p.chats.map((c) => [c.hilo, c.via, c.note_kind]), [["pipeline", "origen", "bloqueo"]]);
+  assert.deepEqual(
+    p.chats.map((c) => [c.hilo, c.via, c.note_kind]),
+    [["pipeline", "origen", "bloqueo"]],
+  );
   H.sweepExternalEdits();
 });

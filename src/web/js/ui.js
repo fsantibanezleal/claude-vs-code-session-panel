@@ -1,15 +1,20 @@
 // Piezas de interfaz compartidas por las tres vistas.
-import { settings, projectColor, STATE_LABEL } from "./store.js";
-import { icon, STATE_ICON } from "./icons.js";
-import { assetList } from "./viewer.js";
-import { renderMarkdown } from "./markdown.js";
+
 import { attsHtml, hasAtts } from "./attachments.js";
-import { getDraft } from "./drafts.js";
-import { spBarHtml } from "./session-project.js";
 import { outcomeText } from "./auto-accept.js";
+import { getDraft } from "./drafts.js";
+import { icon, STATE_ICON } from "./icons.js";
+import { renderMarkdown } from "./markdown.js";
+import { spBarHtml } from "./session-project.js";
+import { projectColor, STATE_LABEL, settings } from "./store.js";
+import { assetList } from "./viewer.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
-export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+export const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
 
 export function ago(iso) {
   if (!iso) return "—";
@@ -19,7 +24,10 @@ export function ago(iso) {
   if (s < 86400) return `${(s / 3600).toFixed(1).replace(".0", "")}h`;
   return `${Math.round(s / 86400)}d`;
 }
-export const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString("es-CL", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" }) : "—");
+export const fmtTime = (iso) =>
+  iso
+    ? new Date(iso).toLocaleString("es-CL", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })
+    : "—";
 
 /** Markdown a texto plano de una linea (para listas y tarjetas). */
 export function plain(s) {
@@ -28,18 +36,21 @@ export function plain(s) {
     .replace(/[*`]+/g, "")
     .replace(/(^|\s)[#>]+\s/g, "$1")
     .replace(/\|[\s|:-]*\|/g, " | ")
-    .replace(/\s+/g, " ").trim();
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** Markdown de la conversacion en el detalle (mismo renderizador que el visor; enlaces relativos como texto). */
 export function md(src, mentionBases) {
   // Todo nombre o ruta de archivo es clicable: si es un documento de la sesión (mentionBases) se previsualiza;
   // si no (p. ej. un .pptx que hizo un script), el servidor lo ubica y abre su carpeta.
-  const mention = mentionBases ? (u) => {
-    const s = String(u).trim();
-    const b = s.split(/[\\/]/).pop();
-    return b && /\.[a-z0-9]{1,6}$/i.test(b) && !/^[a-z]+:\/\//i.test(s) ? s : null;
-  } : undefined;
+  const mention = mentionBases
+    ? (u) => {
+        const s = String(u).trim();
+        const b = s.split(/[\\/]/).pop();
+        return b && /\.[a-z0-9]{1,6}$/i.test(b) && !/^[a-z]+:\/\//i.test(s) ? s : null;
+      }
+    : undefined;
   return renderMarkdown(src, { headingOffset: 2, resolve: () => null, mention });
 }
 export const assetBases = (r) => new Set((r?.assets ?? []).map((a) => a.path.split(/[\\/]/).pop().toLowerCase()));
@@ -53,17 +64,22 @@ export function statePill(r) {
 
 export function badges(r, { pin = true } = {}) {
   let h = "";
-  if (r.unseen) h += `<span class="pill unseen" title="Terminó mientras no la mirabas">${icon("eye", { size: 13 })}sin ver</span>`;
-  if (r.asks_question) h += `<span class="pill q" title="Su última respuesta termina en pregunta">${icon("question", { size: 13 })}te preguntó</span>`;
-  if (r.conflicts?.length) h += `<span class="pill conflict" title="Otra sesión editó los mismos archivos">${icon("alert", { size: 13 })}conflicto</span>`;
-  else if (r.repo_choques?.length) h += `<span class="pill esperando" title="Otra sesión abierta edita el mismo repo (${esc(r.repo_choques.map((c) => c.repo).join(", "))}): comparten árbol de trabajo y rama">${icon("branch", { size: 13 })}mismo repo</span>`;
+  if (r.unseen)
+    h += `<span class="pill unseen" title="Terminó mientras no la mirabas">${icon("eye", { size: 13 })}sin ver</span>`;
+  if (r.asks_question)
+    h += `<span class="pill q" title="Su última respuesta termina en pregunta">${icon("question", { size: 13 })}te preguntó</span>`;
+  if (r.conflicts?.length)
+    h += `<span class="pill conflict" title="Otra sesión editó los mismos archivos">${icon("alert", { size: 13 })}conflicto</span>`;
+  else if (r.repo_choques?.length)
+    h += `<span class="pill esperando" title="Otra sesión abierta edita el mismo repo (${esc(r.repo_choques.map((c) => c.repo).join(", "))}): comparten árbol de trabajo y rama">${icon("branch", { size: 13 })}mismo repo</span>`;
   if (pin && r.pinned) h += `<span class="pill pinned" title="Fijada">${icon("pin", { size: 13 })}fijada</span>`;
-  if (r.auto_accept) h += `<span class="pill autoacc" title="Aceptación automática activa: aprueba sola los permisos (menos preguntas)${r.auto_last ? `&#10;Último: ${esc(outcomeText(r.auto_last))}` : ""}">${icon("zap", { size: 13 })}auto${r.auto_last?.status === "failed" ? " !" : ""}</span>`;
+  if (r.auto_accept)
+    h += `<span class="pill autoacc" title="Aceptación automática activa: aprueba sola los permisos (menos preguntas)${r.auto_last ? `&#10;Último: ${esc(outcomeText(r.auto_last))}` : ""}">${icon("zap", { size: 13 })}auto${r.auto_last?.status === "failed" ? " !" : ""}</span>`;
   return h;
 }
 
 export function projects(r) {
-  const repos = r.repos.length ? r.repos : (r.workspace ? [r.workspace] : []);
+  const repos = r.repos.length ? r.repos : r.workspace ? [r.workspace] : [];
   return repos.map((x) => `<span class="proj" style="--c:${projectColor(x)}"><i></i>${esc(x)}</span>`).join(" ");
 }
 
@@ -77,9 +93,14 @@ export function ctxBar(p) {
 
 // ---------- Git y PRs (los trae app.js desde /api/git) ----------
 let GIT = { repos: {}, prs: {} };
-export const setGit = (g) => { GIT = g ?? GIT; };
+export const setGit = (g) => {
+  GIT = g ?? GIT;
+};
 export const prOf = (p) => GIT.prs[`${p.repo}#${p.id}`];
-export const reposOf = (r) => [...new Set([...(r.repos ?? []), r.workspace].filter(Boolean))].filter((x) => GIT.repos[x]).map((x) => [x, GIT.repos[x]]);
+export const reposOf = (r) =>
+  [...new Set([...(r.repos ?? []), r.workspace].filter(Boolean))]
+    .filter((x) => GIT.repos[x])
+    .map((x) => [x, GIT.repos[x]]);
 /** Resumen de trabajo sin subir en los repos de la sesion: cambios sin commit o commits sin push. */
 export function gitDirty(r) {
   const items = reposOf(r).filter(([, g]) => g.changed || g.untracked || g.ahead);
@@ -88,36 +109,59 @@ export function gitDirty(r) {
   const ahead = items.reduce((n, [, g]) => n + g.ahead, 0);
   return {
     label: [changed && `${changed} sin commit`, ahead && `${ahead} sin push`].filter(Boolean).join(" · "),
-    title: items.map(([n, g]) => `${n} (${g.branch}): ${g.changed} modificados, ${g.untracked} nuevos, ${g.ahead} commits sin push`).join("\n"),
+    title: items
+      .map(
+        ([n, g]) => `${n} (${g.branch}): ${g.changed} modificados, ${g.untracked} nuevos, ${g.ahead} commits sin push`,
+      )
+      .join("\n"),
   };
 }
 
 export function chips(r) {
   const f = settings.fields;
   let h = "";
-  if (f.rama && r.git_branch && r.git_branch !== "HEAD") h += `<span class="chip">${icon("branch", { size: 12 })}${esc(r.git_branch)}</span>`;
-  if (f.ab) h += r.work_items.map((w) => `<a class="chip ab" href="${esc(w.url)}" target="_blank" title="Work item en Azure DevOps">${icon("ticket", { size: 12 })}${w.id}</a>`).join("");
+  if (f.rama && r.git_branch && r.git_branch !== "HEAD")
+    h += `<span class="chip">${icon("branch", { size: 12 })}${esc(r.git_branch)}</span>`;
+  if (f.ab)
+    h += r.work_items
+      .map(
+        (w) =>
+          `<a class="chip ab" href="${esc(w.url)}" target="_blank" title="Work item en Azure DevOps">${icon("ticket", { size: 12 })}${w.id}</a>`,
+      )
+      .join("");
   if (f.git) {
     const dirty = gitDirty(r);
-    if (dirty) h += `<span class="chip gitdirty" title="${esc(dirty.title)}">${icon("branch", { size: 12 })}${dirty.label}</span>`;
+    if (dirty)
+      h += `<span class="chip gitdirty" title="${esc(dirty.title)}">${icon("branch", { size: 12 })}${dirty.label}</span>`;
   }
-  if (f.prs) h += r.prs.map((p) => {
-    const st = prOf(p)?.state;
-    return `<a class="chip pr pr-${st?.key ?? "cargando"}" href="${esc(p.url)}" target="_blank" title="PR ${p.id} en ${esc(p.repo)}${st ? " · " + esc(st.label) : ""}">${icon("pr", { size: 12 })}${p.id}${st && st.key !== "cargando" && st.key !== "error" ? ` <small>${esc(st.label.split(" ·")[0])}</small>` : ""}</a>`;
-  }).join("");
+  if (f.prs)
+    h += r.prs
+      .map((p) => {
+        const st = prOf(p)?.state;
+        return `<a class="chip pr pr-${st?.key ?? "cargando"}" href="${esc(p.url)}" target="_blank" title="PR ${p.id} en ${esc(p.repo)}${st ? " · " + esc(st.label) : ""}">${icon("pr", { size: 12 })}${p.id}${st && st.key !== "cargando" && st.key !== "error" ? ` <small>${esc(st.label.split(" ·")[0])}</small>` : ""}</a>`;
+      })
+      .join("");
   const docs = (r.assets ?? []).filter((a) => a.type === "markdown" || a.type === "html");
-  if (f.archivos && docs.length) h += `<span class="chip doc" title="Documentos generados (.md / .html)">${icon("note", { size: 12 })}${docs.length}</span>`;
-  if (f.archivos && r.edited_files.length) h += `<span class="chip" title="Archivos editados">${icon("file", { size: 12 })}${r.edited_files.length}</span>`;
+  if (f.archivos && docs.length)
+    h += `<span class="chip doc" title="Documentos generados (.md / .html)">${icon("note", { size: 12 })}${docs.length}</span>`;
+  if (f.archivos && r.edited_files.length)
+    h += `<span class="chip" title="Archivos editados">${icon("file", { size: 12 })}${r.edited_files.length}</span>`;
   return h;
 }
 
 /** Linea "en que esta": { kind, icon, text } segun el estado. */
 export function summary(r) {
-  if (r.state === "necesita_input") return { kind: "need", icon: "hand", text: r.needs_input_detail ?? "Pide tu input" };
+  if (r.state === "necesita_input")
+    return { kind: "need", icon: "hand", text: r.needs_input_detail ?? "Pide tu input" };
   if (r.state === "trabajando" && settings.fields.accion && r.last_action)
-    return { kind: "act", icon: "terminal", text: `${r.last_action.tool}${r.last_action.label ? " · " + r.last_action.label : ""}` };
+    return {
+      kind: "act",
+      icon: "terminal",
+      text: `${r.last_action.tool}${r.last_action.label ? " · " + r.last_action.label : ""}`,
+    };
   if (settings.fields.respuesta && r.last_response) return { kind: "", icon: "message", text: plain(r.last_response) };
-  if (settings.fields.pedido && r.last_prompt) return { kind: "", icon: "message", text: `Tú: ${plain(r.last_prompt)}` };
+  if (settings.fields.pedido && r.last_prompt)
+    return { kind: "", icon: "message", text: `Tú: ${plain(r.last_prompt)}` };
   return null;
 }
 export const summaryLine = (r) => summary(r)?.text ?? "";
@@ -153,7 +197,8 @@ function composer(r) {
 
 // ---------- Pedido de permiso/decisión (lo deduce el servidor del transcript; los hooks están bloqueados) ----------
 const KIND_LABEL = { command: "Comando", edit: "Edición", plan: "Plan", choice: "Pregunta", tool: "Herramienta" };
-const btnKeys = (keys, label, cls, extra = "") => `<button class="btn ${cls}" data-respond='${esc(JSON.stringify(keys))}' ${extra}>${label}</button>`;
+const btnKeys = (keys, label, cls, extra = "") =>
+  `<button class="btn ${cls}" data-respond='${esc(JSON.stringify(keys))}' ${extra}>${label}</button>`;
 
 function diffHtml(d) {
   if (!d) return "";
@@ -178,8 +223,14 @@ export function renderPending(p, el, r) {
   else if (p.kind === "plan") body = `<pre class="cmd">${esc(p.detail?.plan ?? "")}</pre>`;
   else if (p.kind === "tool") body = `<pre class="cmd">${esc(p.detail?.input ?? "")}</pre>`;
   else if (p.kind === "choice") {
-    body = (p.questions ?? []).map((q) => `<div class="pq"><b>${esc(q.question)}</b>${q.multiSelect ? ` <span class="muted">(elige varias)</span>` : ""}
-      <ul class="popts">${q.options.map((o) => `<li><b>${esc(o.label)}</b>${o.description ? ` — ${esc(o.description)}` : ""}</li>`).join("")}</ul></div>`).join("");
+    body = (p.questions ?? [])
+      .map(
+        (
+          q,
+        ) => `<div class="pq"><b>${esc(q.question)}</b>${q.multiSelect ? ` <span class="muted">(elige varias)</span>` : ""}
+      <ul class="popts">${q.options.map((o) => `<li><b>${esc(o.label)}</b>${o.description ? ` — ${esc(o.description)}` : ""}</li>`).join("")}</ul></div>`,
+      )
+      .join("");
   }
 
   // Aprobar/Rechazar desde aquí SÍ funciona vía UI Automation (aprobar.ps1): encuentra el botón Yes/No del
@@ -191,12 +242,19 @@ export function renderPending(p, el, r) {
     const auto = (p.questions ?? []).length === 1 && q && !q.multiSelect && (q.options ?? []).length;
     if (auto) {
       // Una sola pregunta de selección única: cada opción se elige y se envía por UIA (aprobar.ps1).
-      actions = q.options.map((o) => `<button class="btn choose" data-choose="${esc(o.label)}" title="${esc(o.description ?? o.label)}">${esc(o.label)}</button>`).join("")
-        + `<a class="btn ghost" href="${esc(r.open_url)}" data-act="open">${icon("external")}Abrir</a>`
-        + `<span class="pr-tip">Se elige la opción y se envía en VS Code por ti.</span>`;
+      actions =
+        q.options
+          .map(
+            (o) =>
+              `<button class="btn choose" data-choose="${esc(o.label)}" title="${esc(o.description ?? o.label)}">${esc(o.label)}</button>`,
+          )
+          .join("") +
+        `<a class="btn ghost" href="${esc(r.open_url)}" data-act="open">${icon("external")}Abrir</a>` +
+        `<span class="pr-tip">Se elige la opción y se envía en VS Code por ti.</span>`;
     } else {
-      actions = `<a class="btn primary" href="${esc(r.open_url)}" data-act="open">${icon("external")}Elegir en VS Code</a>`
-        + `<span class="pr-tip">${q?.multiSelect ? "Selección múltiple" : "Varias preguntas"}: respóndela en VS Code.</span>`;
+      actions =
+        `<a class="btn primary" href="${esc(r.open_url)}" data-act="open">${icon("external")}Elegir en VS Code</a>` +
+        `<span class="pr-tip">${q?.multiSelect ? "Selección múltiple" : "Varias preguntas"}: respóndela en VS Code.</span>`;
     }
   } else {
     actions = `${btnKeys(["1"], `${icon("check")}Aprobar`, "primary")}${btnKeys(["2"], `${icon("x")}Rechazar`, "danger")}
@@ -205,16 +263,19 @@ export function renderPending(p, el, r) {
   }
 
   // Laboratorio de teclas (?debugteclas=1): prueba combinaciones en vivo sobre el diálogo real.
-  const dbg = window.__dbgteclas ? `<div class="pr-dbg">
+  const dbg = window.__dbgteclas
+    ? `<div class="pr-dbg">
       <div class="muted">🔬 Laboratorio de teclas (manda estas teclas al diálogo):</div>
       <div class="pr-dbgrow">
         ${["a", "1", "2", "enter", "esc", "down,1", "down,2", "up,1", "down,enter", "tab,1", "tab,enter", "down,down,1"]
-          .map((c) => `<button class="btn" data-dbgcombo="${esc(c)}">${esc(c)}</button>`).join("")}
+          .map((c) => `<button class="btn" data-dbgcombo="${esc(c)}">${esc(c)}</button>`)
+          .join("")}
       </div>
       <div class="pr-dbgrow"><input class="input" data-dbgkeys placeholder="p. ej. down,down,enter" style="flex:1">
         <button class="btn primary" data-dbgsend>Probar</button></div>
       <div class="muted" style="font-size:11px">La sonda <b>a</b> escribe una «a»: si aparece en el cuadro «Tell Claude what to do instead», las teclas sí llegan ahí.</div>
-    </div>` : "";
+    </div>`
+    : "";
 
   el.className = `permreq ${p.kind}`;
   el.innerHTML = `<div class="pr-top">${icon("hand", { size: 16 })}<b>${esc(p.summary)}</b>
@@ -228,7 +289,10 @@ export function renderPending(p, el, r) {
 export function showPending(text) {
   document.querySelectorAll(".timeline").forEach((tl) => {
     if (!tl.isConnected) return;
-    tl.insertAdjacentHTML("beforeend", `<div class="turn pending"><div class="bubble me"><div class="who">Tú <span>enviando…</span></div>${esc(text)}</div></div>`);
+    tl.insertAdjacentHTML(
+      "beforeend",
+      `<div class="turn pending"><div class="bubble me"><div class="who">Tú <span>enviando…</span></div>${esc(text)}</div></div>`,
+    );
     const body = tl.closest(".d-body");
     if (body) body.scrollTop = body.scrollHeight;
   });
@@ -238,29 +302,43 @@ function gitBox(r) {
   const repos = reposOf(r);
   const prList = settings.fields.prs ? r.prs : [];
   if (!settings.fields.git || (!repos.length && !prList.length)) return "";
-  const rows = repos.map(([name, g]) => {
-    const pend = [g.changed && `${g.changed} modificados`, g.untracked && `${g.untracked} nuevos`, g.ahead && `${g.ahead} sin push`, g.behind && `${g.behind} atrás de ${esc(g.upstream ?? "origen")}`].filter(Boolean);
-    return `<div class="gitrow"><span class="proj" style="--c:${projectColor(name)}"><i></i>${esc(name)}</span>
+  const rows = repos
+    .map(([name, g]) => {
+      const pend = [
+        g.changed && `${g.changed} modificados`,
+        g.untracked && `${g.untracked} nuevos`,
+        g.ahead && `${g.ahead} sin push`,
+        g.behind && `${g.behind} atrás de ${esc(g.upstream ?? "origen")}`,
+      ].filter(Boolean);
+      return `<div class="gitrow"><span class="proj" style="--c:${projectColor(name)}"><i></i>${esc(name)}</span>
       <span class="chip">${icon("branch", { size: 12 })}${esc(g.branch ?? "—")}</span>
       ${pend.length ? `<span class="${g.changed || g.untracked || g.ahead ? "warntext" : "muted"}">${pend.join(" · ")}</span>` : `<span class="muted">al día</span>`}
       ${g.last ? `<span class="muted mono" title="${esc(g.last.subject)}">${esc(g.last.hash)} · ${esc(g.last.when)}</span>` : ""}</div>`;
-  }).join("");
-  const prRows = prList.map((p) => {
-    const d = prOf(p);
-    const st = d?.state ?? { key: "cargando", label: "consultando…" };
-    return `<div class="gitrow"><span class="pill prpill pr-${st.key}">${icon("pr", { size: 12 })}${esc(st.label)}</span>
+    })
+    .join("");
+  const prRows = prList
+    .map((p) => {
+      const d = prOf(p);
+      const st = d?.state ?? { key: "cargando", label: "consultando…" };
+      return `<div class="gitrow"><span class="pill prpill pr-${st.key}">${icon("pr", { size: 12 })}${esc(st.label)}</span>
       <a href="${esc(p.url)}" target="_blank" class="prtitle">!${p.id} ${esc(d?.title ?? p.repo)}</a>
       <span class="muted mono">${esc(p.repo)}${d?.target ? " → " + esc(d.target.replace("refs/heads/", "")) : ""}</span></div>`;
-  }).join("");
+    })
+    .join("");
   return `<div class="box"><h3>${icon("branch")}Git y pull requests</h3>${rows}${prRows}</div>`;
 }
 
 // ---------- Detalle (bandeja y panel lateral) ----------
 const detailCache = new Map();
-const stat = (ico, label, value, cls = "") => `<div><dt>${icon(ico)}${label}</dt><dd class="${cls}" title="${esc(String(value).replace(/<[^>]+>/g, ""))}">${value}</dd></div>`;
+const stat = (ico, label, value, cls = "") =>
+  `<div><dt>${icon(ico)}${label}</dt><dd class="${cls}" title="${esc(String(value).replace(/<[^>]+>/g, ""))}">${value}</dd></div>`;
 
 /** Firma de lo que cambia el detalle desde fuera (git/PR), para saber cuando redibujar. */
-export const gitSig = (r) => JSON.stringify([reposOf(r).map(([n, g]) => [n, g.branch, g.changed, g.untracked, g.ahead, g.behind]), r.prs.map((p) => prOf(p)?.state?.key)]);
+export const gitSig = (r) =>
+  JSON.stringify([
+    reposOf(r).map(([n, g]) => [n, g.branch, g.changed, g.untracked, g.ahead, g.behind]),
+    r.prs.map((p) => prOf(p)?.state?.key),
+  ]);
 
 // Pestaña activa del detalle: vuelve a "chat" al cambiar de sesion.
 let dTab = "chat";
@@ -279,23 +357,40 @@ export function setReading(on) {
   });
   if (body && atBottom) body.scrollTop = body.scrollHeight;
 }
-const ibtn = (act, ico, label, key, extra = "") => `<button class="btn ghost icon" data-act="${act}" title="${label}${key ? ` (${key})` : ""}" aria-label="${label}" ${extra}>${icon(ico)}</button>`;
+const ibtn = (act, ico, label, key, extra = "") =>
+  `<button class="btn ghost icon" data-act="${act}" title="${label}${key ? ` (${key})` : ""}" aria-label="${label}" ${extra}>${icon(ico)}</button>`;
 
 export function renderDetail(r, host) {
   const same = host.dataset.rid === (r?.session_id ?? "") && !!r;
   // Conservar lo que estabas escribiendo, la conversacion ya cargada y la posicion del scroll.
   const prevTa = host.querySelector("[data-replytext]");
-  const keep = same && prevTa ? { text: prevTa.value, focus: document.activeElement === prevTa, sel: prevTa.selectionStart } : null;
+  const keep =
+    same && prevTa
+      ? { text: prevTa.value, focus: document.activeElement === prevTa, sel: prevTa.selectionStart }
+      : null;
   const prevBody = host.querySelector(".d-body");
   const prevTl = same ? host.querySelector("#tl")?.innerHTML : null;
-  const scroll = same && prevBody ? { top: prevBody.scrollTop, bottom: prevBody.scrollHeight - prevBody.scrollTop - prevBody.clientHeight < 40 } : null;
-  if (!same || dTabFor !== r?.session_id) { dTab = "chat"; dTabFor = r?.session_id ?? null; }
+  const scroll =
+    same && prevBody
+      ? { top: prevBody.scrollTop, bottom: prevBody.scrollHeight - prevBody.scrollTop - prevBody.clientHeight < 40 }
+      : null;
+  if (!same || dTabFor !== r?.session_id) {
+    dTab = "chat";
+    dTabFor = r?.session_id ?? null;
+  }
   host.dataset.rid = r?.session_id ?? "";
   host.classList.add("chatmode");
   renderDetailInner(r, host, { prevTl, scroll });
   if (keep) {
     const ta = host.querySelector("[data-replytext]");
-    if (ta) { ta.value = keep.text; autoGrow(ta); if (keep.focus) { ta.focus(); ta.setSelectionRange(keep.sel, keep.sel); } }
+    if (ta) {
+      ta.value = keep.text;
+      autoGrow(ta);
+      if (keep.focus) {
+        ta.focus();
+        ta.setSelectionRange(keep.sel, keep.sel);
+      }
+    }
   } else {
     // Otra sesión: el composer ya trae su borrador (borradores.js); solo falta ajustar el alto.
     const ta = host.querySelector("[data-replytext]");
@@ -305,9 +400,13 @@ export function renderDetail(r, host) {
     const old = e.target.closest("[data-older]");
     if (old && r) {
       turnosDe.set(r.session_id, (turnosDe.get(r.session_id) ?? 8) + 30);
-      old.disabled = true; old.textContent = "Cargando…";
+      old.disabled = true;
+      old.textContent = "Cargando…";
       const tl = host.querySelector("#tl");
-      if (tl) { tl.dataset.older = "1"; loadTimeline(r, tl, false); }
+      if (tl) {
+        tl.dataset.older = "1";
+        loadTimeline(r, tl, false);
+      }
       return;
     }
     const t = e.target.closest("[data-dtab]");
@@ -315,7 +414,9 @@ export function renderDetail(r, host) {
     dTab = t.dataset.dtab;
     renderDetail(r, host);
   };
-  host.oninput = (e) => { if (e.target.matches("[data-replytext]")) autoGrow(e.target); };
+  host.oninput = (e) => {
+    if (e.target.matches("[data-replytext]")) autoGrow(e.target);
+  };
 }
 
 export function autoGrow(ta) {
@@ -324,7 +425,10 @@ export function autoGrow(ta) {
 }
 
 function renderDetailInner(r, host, { prevTl, scroll }) {
-  if (!r) { host.innerHTML = `<div class="empty">${icon("inbox", { size: 32 })}Elige una sesión de la lista.</div>`; return; }
+  if (!r) {
+    host.innerHTML = `<div class="empty">${icon("inbox", { size: 32 })}Elige una sesión de la lista.</div>`;
+    return;
+  }
   const f = settings.fields;
   const files = r.edited_files.map((x) => x.file.split(/[\\/]/).slice(-3).join("/"));
   const nFiles = (r.assets?.length ?? 0) + (f.archivos ? files.length : 0);
@@ -333,13 +437,20 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
     `<span title="${esc(fmtTime(r.last_activity))}">${icon("clock", { size: 12 })}${whenText(r)}</span>`,
     r.model ? `<span class="mono">${esc(r.model.replace("claude-", ""))}</span>` : "",
     r.context_pct != null ? ctxBar(r.context_pct) : "",
-  ].filter(Boolean).join("");
-  const tabs = [["chat", "Conversación", ""], ["info", "Detalles", r.conflicts?.length || r.repo_choques?.length ? "!" : ""], ["files", "Archivos", nFiles || ""]];
+  ]
+    .filter(Boolean)
+    .join("");
+  const tabs = [
+    ["chat", "Conversación", ""],
+    ["info", "Detalles", r.conflicts?.length || r.repo_choques?.length ? "!" : ""],
+    ["files", "Archivos", nFiles || ""],
+  ];
 
   let body;
   if (dTab === "info") body = infoPane(r, f);
   else if (dTab === "files") body = filesPane(r, f, files);
-  else body = `<div class="timeline" id="tl">${prevTl ?? `<div class="skeleton" style="width:70%"></div><div class="skeleton" style="width:90%;align-self:flex-end"></div><div class="skeleton" style="width:55%"></div>`}</div>
+  else
+    body = `<div class="timeline" id="tl">${prevTl ?? `<div class="skeleton" style="width:70%"></div><div class="skeleton" style="width:90%;align-self:flex-end"></div><div class="skeleton" style="width:55%"></div>`}</div>
     ${working ? `<div class="typing"><span class="dots"><i></i><i></i><i></i></span>Claude está trabajando${r.last_action ? ` · <span class="mono">${esc(r.last_action.tool)}${r.last_action.label ? " " + esc(r.last_action.label) : ""}</span>` : ""}</div>` : ""}`;
 
   host.innerHTML = `<div class="d-wrap">
@@ -371,7 +482,8 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
   const bodyEl = host.querySelector(".d-body");
   if (dTab === "chat") {
     const stick = !scroll || scroll.bottom;
-    if (stick) bodyEl.scrollTop = bodyEl.scrollHeight; else bodyEl.scrollTop = scroll.top;
+    if (stick) bodyEl.scrollTop = bodyEl.scrollHeight;
+    else bodyEl.scrollTop = scroll.top;
     loadTimeline(r, host.querySelector("#tl"), stick);
     if (r.state === "necesita_input") loadPending(r, host.querySelector("[data-permreq]"));
   } else if (scroll) bodyEl.scrollTop = scroll.top;
@@ -384,8 +496,11 @@ async function loadPending(r, el) {
   const key = `${r.session_id}:${r.last_activity}`;
   let p = pendingCache.get(key);
   if (p === undefined) {
-    try { p = await (await fetch(`/api/sesiones/${r.session_id}/pendiente`, { cache: "no-store" })).json(); }
-    catch { p = null; }
+    try {
+      p = await (await fetch(`/api/sesiones/${r.session_id}/pendiente`, { cache: "no-store" })).json();
+    } catch {
+      p = null;
+    }
     if (pendingCache.size > 30) pendingCache.clear();
     pendingCache.set(key, p);
   }
@@ -403,7 +518,10 @@ export const NOTE_KIND_META = {
 /** Caja de Estado/Nota en el panel de detalles: presets de estado (color) + texto libre. */
 function noteBox(r) {
   const presets = Object.entries(NOTE_KIND_META)
-    .map(([k, m]) => `<button class="notekind k-${k} ${r.note_kind === k ? "on" : ""}" data-notekind="${k}" title="Marcar como ${esc(m.label)}">${esc(m.label)}</button>`)
+    .map(
+      ([k, m]) =>
+        `<button class="notekind k-${k} ${r.note_kind === k ? "on" : ""}" data-notekind="${k}" title="Marcar como ${esc(m.label)}">${esc(m.label)}</button>`,
+    )
     .join("");
   const text = r.note
     ? `<div class="notetext ${r.note_kind ? "k-" + r.note_kind : ""}">${esc(r.note)}</div>`
@@ -419,12 +537,33 @@ function noteBox(r) {
 
 function infoPane(r, f) {
   return `<div class="panepad">
-    ${r.conflicts?.length ? `<div class="box warn"><h3>${icon("alert")}Otra sesión editó los mismos archivos</h3>${r.conflicts.map((c) =>
-      `<div class="mono">${esc(c.file)}</div><div style="margin:2px 0 8px">con ${c.with.map((w) => `<a href="${esc(w.open_url)}">${esc(w.title)}</a>`).join(", ")}</div>`).join("")}</div>` : ""}
-    ${r.repo_choques?.length ? `<div class="box warn"><h3>${icon("branch")}Otra sesión abierta edita el mismo repo</h3>
+    ${
+      r.conflicts?.length
+        ? `<div class="box warn"><h3>${icon("alert")}Otra sesión editó los mismos archivos</h3>${r.conflicts
+            .map(
+              (c) =>
+                `<div class="mono">${esc(c.file)}</div><div style="margin:2px 0 8px">con ${c.with.map((w) => `<a href="${esc(w.open_url)}">${esc(w.title)}</a>`).join(", ")}</div>`,
+            )
+            .join("")}</div>`
+        : ""
+    }
+    ${
+      r.repo_choques?.length
+        ? `<div class="box warn"><h3>${icon("branch")}Otra sesión abierta edita el mismo repo</h3>
       <div class="muted small" style="margin-bottom:6px">Comparten árbol de trabajo y rama: un commit de una puede llevarse los cambios de la otra. Coordinen antes de commitear.</div>
-      ${r.repo_choques.map((c) => `<div class="mono">${esc(c.repo)}</div><div style="margin:2px 0 8px">con ${c.with.map((w) =>
-        `<a href="${esc(w.open_url)}" title="${esc(w.archivos.join("\n"))}">${esc(w.title)}</a> <span class="muted small">(${w.archivos.length} archivo${w.archivos.length > 1 ? "s" : ""})</span>`).join(", ")}</div>`).join("")}</div>` : ""}
+      ${r.repo_choques
+        .map(
+          (c) =>
+            `<div class="mono">${esc(c.repo)}</div><div style="margin:2px 0 8px">con ${c.with
+              .map(
+                (w) =>
+                  `<a href="${esc(w.open_url)}" title="${esc(w.archivos.join("\n"))}">${esc(w.title)}</a> <span class="muted small">(${w.archivos.length} archivo${w.archivos.length > 1 ? "s" : ""})</span>`,
+              )
+              .join(", ")}</div>`,
+        )
+        .join("")}</div>`
+        : ""
+    }
     ${f.nota ? noteBox(r) : ""}
     <dl class="stats">
       ${stat("clock", "Actividad", `${whenText(r)} · ${fmtTime(r.last_activity)}`)}
@@ -442,8 +581,14 @@ function infoPane(r, f) {
 
 function filesPane(r, f, files) {
   const parts = [];
-  if (r.assets?.length) parts.push(`<div class="box"><h3>${icon("note")}Generados · ${r.assets.length}<span class="spacer"></span><span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">clic para ver</span></h3>${assetList(r.assets)}</div>`);
-  if (f.archivos && files.length) parts.push(`<div class="box"><h3>${icon("file")}Editados · ${files.length}</h3><ul class="files">${files.map((x) => `<li title="${esc(x)}">${esc(x)}</li>`).join("")}</ul></div>`);
+  if (r.assets?.length)
+    parts.push(
+      `<div class="box"><h3>${icon("note")}Generados · ${r.assets.length}<span class="spacer"></span><span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">clic para ver</span></h3>${assetList(r.assets)}</div>`,
+    );
+  if (f.archivos && files.length)
+    parts.push(
+      `<div class="box"><h3>${icon("file")}Editados · ${files.length}</h3><ul class="files">${files.map((x) => `<li title="${esc(x)}">${esc(x)}</li>`).join("")}</ul></div>`,
+    );
   return `<div class="panepad">${parts.join("") || `<div class="empty">${icon("file", { size: 30 })}Esta sesión todavía no generó ni editó archivos.</div>`}</div>`;
 }
 
@@ -454,24 +599,41 @@ async function loadTimeline(r, el, stick = true) {
   const key = `${r.session_id}:${r.last_activity}:${n}`;
   let d = detailCache.get(key);
   if (!d) {
-    try { d = await (await fetch(`/api/sesiones/${r.session_id}/detalle?turnos=${n}`, { cache: "no-store" })).json(); }
-    catch { el.innerHTML = `<div class="muted">No se pudo leer la conversación.</div>`; return; }
+    try {
+      d = await (await fetch(`/api/sesiones/${r.session_id}/detalle?turnos=${n}`, { cache: "no-store" })).json();
+    } catch {
+      el.innerHTML = `<div class="muted">No se pudo leer la conversación.</div>`;
+      return;
+    }
     if (detailCache.size > 20) detailCache.clear();
     detailCache.set(key, d);
   }
   if (!el.isConnected) return;
   const body = el.closest(".d-body");
   const atBottom = body && body.scrollHeight - body.scrollTop - body.clientHeight < 40;
-  if (!d.turns.length) { el.innerHTML = `<div class="muted">Sin intercambios todavía.</div>`; return; }
+  if (!d.turns.length) {
+    el.innerHTML = `<div class="muted">Sin intercambios todavía.</div>`;
+    return;
+  }
   const bases = assetBases(r);
   const fromBottom = body ? body.scrollHeight - body.scrollTop : 0;
-  el.innerHTML = (d.hay_mas ? `<div class="tl-older muted">Se muestran los últimos ${d.turns.length} intercambios · <button class="btn small" data-older="${esc(r.session_id)}">${icon("clock", { size: 12 })}Cargar anteriores</button></div>` : d.turns.length >= 6 ? `<div class="tl-older muted">Inicio de la conversación · ${d.turns.length} intercambios</div>` : "") + d.turns.map((t) => `<div class="turn">
+  el.innerHTML =
+    (d.hay_mas
+      ? `<div class="tl-older muted">Se muestran los últimos ${d.turns.length} intercambios · <button class="btn small" data-older="${esc(r.session_id)}">${icon("clock", { size: 12 })}Cargar anteriores</button></div>`
+      : d.turns.length >= 6
+        ? `<div class="tl-older muted">Inicio de la conversación · ${d.turns.length} intercambios</div>`
+        : "") +
+    d.turns
+      .map(
+        (t) => `<div class="turn">
     <div class="bubble me"><div class="who">Tú <span>${fmtTime(t.at)}</span></div>${esc(t.prompt)}</div>
     ${t.tool_count ? `<details class="tools"><summary>${icon("terminal", { size: 14 })}${t.tool_count} acciones con herramientas</summary><ul>${t.tools.map((x) => `<li>${esc(x.tool)}${x.label ? " · " + esc(x.label) : ""}</li>`).join("")}</ul></details>` : ""}
     ${t.reply ? `<div class="bubble ai"><div class="who">Claude <span>${fmtTime(t.end_at)}</span></div><div class="md">${md(t.reply, bases)}</div></div>` : ""}
-  </div>`).join("");
+  </div>`,
+      )
+      .join("");
   if (body && (stick || atBottom)) body.scrollTop = body.scrollHeight;
-  else if (body && el.dataset.older) body.scrollTop = body.scrollHeight - fromBottom;   // al cargar anteriores, no saltar
+  else if (body && el.dataset.older) body.scrollTop = body.scrollHeight - fromBottom; // al cargar anteriores, no saltar
   delete el.dataset.older;
 }
 

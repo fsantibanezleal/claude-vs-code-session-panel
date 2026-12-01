@@ -21,20 +21,40 @@ const IDE_DIR = path.join(CLAUDE_HOME, "ide");
 // argv only (no shell), so a quote is harmless; encodeURIComponent leaves ' unescaped.
 const ALLOWED = /^vscode:\/\/anthropic\.claude-code\/open(\?[^\s"<>]*)?$/;
 const WORKSPACE = VSCODE.workspace;
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Live VS Code windows with the Claude Code extension, from the extension's lock files. */
 function extensionWindows() {
   let files = [];
-  try { files = fs.readdirSync(IDE_DIR).filter((f) => f.endsWith(".lock")); } catch { /* no locks */ }
-  return files.map((f) => { try { return JSON.parse(fs.readFileSync(path.join(IDE_DIR, f), "utf8")); } catch { return null; } })
+  try {
+    files = fs.readdirSync(IDE_DIR).filter((f) => f.endsWith(".lock"));
+  } catch {
+    /* no locks */
+  }
+  return files
+    .map((f) => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(IDE_DIR, f), "utf8"));
+      } catch {
+        return null;
+      }
+    })
     .filter((l) => l?.pid && alive(l.pid) && (!l.ideName || /code/i.test(l.ideName)));
 }
 
 function launch(args) {
   // Started from a VS Code terminal the panel inherits VSCODE_*/ELECTRON_*: with them Code.exe starts as an internal
   // process (or rejects --user-data-dir) instead of the application. They are all removed.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(VSCODE_|ELECTRON_|CHROME_CRASHPAD)/i.test(k)));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !/^(VSCODE_|ELECTRON_|CHROME_CRASHPAD)/i.test(k)),
+  );
   const pre = VSCODE.userDataDir ? ["--user-data-dir", VSCODE.userDataDir] : [];
   spawn(VSCODE.exe, [...pre, ...args], { env, detached: true, stdio: "ignore", windowsHide: false }).unref();
 }
@@ -45,11 +65,11 @@ async function ensureVsCode() {
   const until = Date.now() + 45_000;
   while (extensionWindows().length === 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 1000));
   if (extensionWindows().length === 0) return { error: `${VSCODE.label} no terminó de abrir (45 s)` };
-  await new Promise((r) => setTimeout(r, 2500));   // the extension writes its lock before it accepts links
+  await new Promise((r) => setTimeout(r, 2500)); // the extension writes its lock before it accepts links
   return { started: true };
 }
 
-let queue = Promise.resolve();   // one at a time: two opens with send would fight over the focus
+let queue = Promise.resolve(); // one at a time: two opens with send would fight over the focus
 export function openInVsCode(url, { send = false } = {}) {
   const run = () => openNow(url, send);
   const p = queue.then(run, run);
@@ -68,7 +88,10 @@ async function openNow(url, send) {
     if (session) {
       const r = await revealSession(session, { prompt: q.get("prompt") ?? "" });
       // Without UI Automation (keyboard off) the link is the only way left; VS Code picks the window.
-      if (r.reason === "keyboard_disabled") { launch(["--open-url", url]); return { ok: true, started: vs.started, via: "link_unrouted" }; }
+      if (r.reason === "keyboard_disabled") {
+        launch(["--open-url", url]);
+        return { ok: true, started: vs.started, via: "link_unrouted" };
+      }
       return { ...r, started: vs.started };
     }
     launch(["--open-url", url]);

@@ -4,14 +4,30 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { rootOf, shortPath } from "./workspace.mjs";
 import { normPath } from "./text.mjs";
+import { rootOf, shortPath } from "./workspace.mjs";
 
 /** Tipos que el panel sabe mostrar (o al menos abrir en VS Code). */
 export const ASSET_TYPES = {
-  md: "markdown", markdown: "markdown", html: "html", htm: "html", svg: "imagen", png: "imagen", jpg: "imagen",
-  jpeg: "imagen", gif: "imagen", webp: "imagen", pdf: "pdf", pptx: "office", xlsx: "office", docx: "office",
-  csv: "datos", json: "datos", yml: "datos", yaml: "datos", txt: "texto",
+  md: "markdown",
+  markdown: "markdown",
+  html: "html",
+  htm: "html",
+  svg: "imagen",
+  png: "imagen",
+  jpg: "imagen",
+  jpeg: "imagen",
+  gif: "imagen",
+  webp: "imagen",
+  pdf: "pdf",
+  pptx: "office",
+  xlsx: "office",
+  docx: "office",
+  csv: "datos",
+  json: "datos",
+  yml: "datos",
+  yaml: "datos",
+  txt: "texto",
 };
 // Nunca se ofrecen ni se sirven archivos con pinta de secreto, aunque esten en la lista.
 export const SECRET_RE = /(^|[\\/])(\.env[^\\/]*|[^\\/]*(secret|token|credential|password|\.pem|\.key|\.pfx)[^\\/]*)$/i;
@@ -30,11 +46,23 @@ export function assetsOf(written) {
     const type = ASSET_TYPES[ext];
     if (!type || SECRET_RE.test(w.path)) continue;
     let st = null;
-    try { st = fs.statSync(w.path); } catch { /* borrado o movido */ }
+    try {
+      st = fs.statSync(w.path);
+    } catch {
+      /* borrado o movido */
+    }
     if (w.mention && (!st || !st.isFile())) continue; // una mencion solo cuenta si el archivo existe
     out.push({
-      path: w.path, name: path.basename(w.path), ext, type, op: w.op, at: w.at ?? st?.mtime.toISOString() ?? null,
-      exists: !!st, size: st?.size ?? null, mtime: st?.mtime.toISOString() ?? null, rel: shortPath(normPath(w.path)),
+      path: w.path,
+      name: path.basename(w.path),
+      ext,
+      type,
+      op: w.op,
+      at: w.at ?? st?.mtime.toISOString() ?? null,
+      exists: !!st,
+      size: st?.size ?? null,
+      mtime: st?.mtime.toISOString() ?? null,
+      rel: shortPath(normPath(w.path)),
       // Solo lo que vive bajo una raiz de trabajo se previsualiza en el panel; lo demas, solo en VS Code.
       servable: !!st && !!rootOf(w.path),
       vscode_url: "vscode://file/" + path.resolve(w.path).replace(/\\/g, "/"),
@@ -57,27 +85,45 @@ function addSiblings(out) {
     if (!a.exists || !a.servable || a.op === "mencionado") continue;
     const dir = path.dirname(path.resolve(a.path));
     const root = rootOf(dir);
-    if (!root || path.resolve(root).toLowerCase() === dir.toLowerCase() || fs.existsSync(path.join(dir, ".git"))) continue;
+    if (!root || path.resolve(root).toLowerCase() === dir.toLowerCase() || fs.existsSync(path.join(dir, ".git")))
+      continue;
     if (!dirs.has(dir)) dirs.set(dir, a.at);
   }
   for (const [dir, at] of dirs) {
     const ref = Date.parse(at ?? 0) || Date.now();
     for (const sub of ["", "diagramas", "exports"]) {
       let names = [];
-      try { names = fs.readdirSync(path.join(dir, sub)); } catch { continue; }
+      try {
+        names = fs.readdirSync(path.join(dir, sub));
+      } catch {
+        continue;
+      }
       for (const n of names.slice(0, 200)) {
         const ext = n.split(".").pop().toLowerCase();
         if (!["html", "htm", "pdf", "pptx"].includes(ext)) continue;
         const p = path.join(dir, sub, n);
         if (seen.has(normPath(p)) || SECRET_RE.test(p)) continue;
         let st;
-        try { st = fs.statSync(p); } catch { continue; }
+        try {
+          st = fs.statSync(p);
+        } catch {
+          continue;
+        }
         if (!st.isFile() || Math.abs(st.mtimeMs - ref) > 3 * 864e5) continue;
         seen.add(normPath(p));
         out.push({
-          path: p, name: n, ext, type: ASSET_TYPES[ext], op: "en carpeta", at: st.mtime.toISOString(),
-          exists: true, size: st.size, mtime: st.mtime.toISOString(), rel: shortPath(normPath(p)),
-          servable: true, vscode_url: "vscode://file/" + p.replace(/\\/g, "/"),
+          path: p,
+          name: n,
+          ext,
+          type: ASSET_TYPES[ext],
+          op: "en carpeta",
+          at: st.mtime.toISOString(),
+          exists: true,
+          size: st.size,
+          mtime: st.mtime.toISOString(),
+          rel: shortPath(normPath(p)),
+          servable: true,
+          vscode_url: "vscode://file/" + p.replace(/\\/g, "/"),
         });
       }
     }
@@ -91,7 +137,11 @@ function addSiblings(out) {
  */
 export function resolveServable(requested, sessions) {
   let real;
-  try { real = fs.realpathSync(path.resolve(requested)); } catch { return null; }
+  try {
+    real = fs.realpathSync(path.resolve(requested));
+  } catch {
+    return null;
+  }
   const low = real.toLowerCase();
   if (!rootOf(real) || SECRET_RE.test(real)) return null;
   const ext = path.extname(real).slice(1).toLowerCase();
@@ -99,7 +149,11 @@ export function resolveServable(requested, sessions) {
   for (const s of sessions) {
     for (const a of s.assets ?? []) {
       let ar;
-      try { ar = fs.realpathSync(a.path).toLowerCase(); } catch { continue; }
+      try {
+        ar = fs.realpathSync(a.path).toLowerCase();
+      } catch {
+        continue;
+      }
       if (ar === low) return real;
       if (a.type === "html" && low.startsWith(path.dirname(ar) + path.sep)) return real;
     }

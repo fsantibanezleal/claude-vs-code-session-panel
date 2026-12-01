@@ -14,12 +14,18 @@
  */
 import { CLAUDE_HOME, KEYBOARD_ON, VSCODE } from "../config.mjs";
 import { pendingRequest, sessionRow } from "../sessions/index.mjs";
-import { ownerLabelFor, storageFileFor } from "./windows.mjs";
 import { log, request } from "./ui-worker.mjs";
+import { ownerLabelFor, storageFileFor } from "./windows.mjs";
 
 const SID_RE = /^[0-9a-f-]{36}$/i;
-const KEY_DECISION = { "1": "yes", y: "yes", enter: "yes", "2": "no", n: "no", esc: "no" };
-const safe = (fn) => { try { return fn(); } catch { return null; } };
+const KEY_DECISION = { 1: "yes", y: "yes", enter: "yes", 2: "no", n: "no", esc: "no" };
+const safe = (fn) => {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+};
 
 /** Worker arguments that identify a session's chat: id, title candidates and owner window label. */
 export function sessionTarget(row) {
@@ -43,7 +49,10 @@ const disabled = () => ({ ok: false, reason: "keyboard_disabled" });
 /** Decision from an explicit decision or the legacy keys ("1" approve, "2"/"esc" reject). */
 export function decisionOf({ decision, keys } = {}) {
   if (decision === "yes" || decision === "no") return decision;
-  for (const k of Array.isArray(keys) ? keys : []) { const d = KEY_DECISION[String(k).toLowerCase()]; if (d) return d; }
+  for (const k of Array.isArray(keys) ? keys : []) {
+    const d = KEY_DECISION[String(k).toLowerCase()];
+    if (d) return d;
+  }
   return null;
 }
 
@@ -53,19 +62,25 @@ export function decisionOf({ decision, keys } = {}) {
  */
 export async function respondToSession(id, { decision, keys, options, expect } = {}) {
   if (!KEYBOARD_ON) return disabled();
-  const opts = (Array.isArray(options) ? options : []).map((o) => String(o)).filter((o) => o.trim()).slice(0, 8);
+  const opts = (Array.isArray(options) ? options : [])
+    .map((o) => String(o))
+    .filter((o) => o.trim())
+    .slice(0, 8);
   const d = decisionOf({ decision, keys });
   if (!d && !opts.length) return { ok: false, reason: "no_keys" };
   const t = resolve(id);
   if (t.error) return { ok: false, reason: t.error };
   if (expect) {
     const p = safe(() => pendingRequest(t.row.session_id));
-    if (p && p.pending !== false && p.id && p.id !== expect) return { ok: false, reason: "changed", now: p.summary ?? null };
+    if (p && p.pending !== false && p.id && p.id !== expect)
+      return { ok: false, reason: "changed", now: p.summary ?? null };
   }
   const out = opts.length
     ? await request("answer", { ...t.args, options: opts }, { timeoutMs: 35_000 })
     : await request("approve", { ...t.args, decision: d, restore: false, wait_ms: 6000 }, { timeoutMs: 35_000 });
-  log(`respond ${t.row.session_id.slice(0, 8)} ${opts.length ? `options=${opts.join("|")}` : `decision=${d}`} -> ${JSON.stringify(out)}`);
+  log(
+    `respond ${t.row.session_id.slice(0, 8)} ${opts.length ? `options=${opts.join("|")}` : `decision=${d}`} -> ${JSON.stringify(out)}`,
+  );
   return out;
 }
 
@@ -76,7 +91,11 @@ export async function sendToSession(id, text) {
   if (msg.length > 20_000) return { ok: false, reason: "too_long" };
   const t = resolve(id);
   if (t.error) return { ok: false, reason: t.error };
-  const out = await request("send", { ...t.args, text: msg, transcript: t.row.transcript_path ?? null }, { timeoutMs: 45_000 });
+  const out = await request(
+    "send",
+    { ...t.args, text: msg, transcript: t.row.transcript_path ?? null },
+    { timeoutMs: 45_000 },
+  );
   log(`send ${t.row.session_id.slice(0, 8)} -> ${JSON.stringify(out)}`);
   return out;
 }
@@ -98,7 +117,11 @@ export async function revealSession(id, { prompt = "" } = {}) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id, { live: false });
   if (t.error) return { ok: false, reason: t.error };
-  const out = await request("reveal", { ...t.args, prompt: String(prompt ?? "").slice(0, 20_000) }, { timeoutMs: 25_000 });
+  const out = await request(
+    "reveal",
+    { ...t.args, prompt: String(prompt ?? "").slice(0, 20_000) },
+    { timeoutMs: 25_000 },
+  );
   log(`reveal ${t.row.session_id.slice(0, 8)} -> ${JSON.stringify(out)}`);
   return out;
 }
@@ -108,7 +131,11 @@ export async function locateSession(id) {
   if (!KEYBOARD_ON) return disabled();
   const t = resolve(id, { live: false });
   if (t.error) return { ok: false, reason: t.error };
-  return { ...(await request("locate", t.args, { timeoutMs: 20_000 })), owner_label: t.args.owner_label, titles: t.args.titles };
+  return {
+    ...(await request("locate", t.args, { timeoutMs: 20_000 })),
+    owner_label: t.args.owner_label,
+    titles: t.args.titles,
+  };
 }
 
 /** Read only: every VS Code window, its editor tabs and whether a permission dialog is visible. */

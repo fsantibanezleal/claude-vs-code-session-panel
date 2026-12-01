@@ -4,8 +4,8 @@
  */
 import fs from "node:fs";
 import { readLiveRegistry } from "./registry.mjs";
-import { TAIL_BYTES, findTranscript, parseLines, readSlice } from "./transcript.mjs";
 import { actionLabel, clip } from "./text.mjs";
+import { findTranscript, parseLines, readSlice, TAIL_BYTES } from "./transcript.mjs";
 
 // ---------- Pedido de permiso/decisión pendiente ----------
 // Los hooks pueden estar bloqueados por política (allowManagedHooksOnly), así que NO sabemos del permiso
@@ -39,7 +39,11 @@ export function pendingRequest(sessionId) {
   const file = findTranscript(sessionId, live?.cwd ?? null, null);
   if (!file) return null;
   let size;
-  try { size = fs.statSync(file).size; } catch { return null; }
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return null;
+  }
   const start = Math.max(0, size - TAIL_BYTES);
   const recs = parseLines(readSlice(file, start, size - start), { dropFirst: start > 0 });
 
@@ -52,16 +56,19 @@ export function pendingRequest(sessionId) {
     if (!Array.isArray(content)) continue;
     if (r.type === "assistant") {
       const uses = content.filter((c) => c?.type === "tool_use");
-      if (uses.length) { lastUse = { uses, at: r.timestamp ?? null }; resolved.clear(); }
+      if (uses.length) {
+        lastUse = { uses, at: r.timestamp ?? null };
+        resolved.clear();
+      }
     } else if (r.type === "user") {
       for (const c of content) if (c?.type === "tool_result" && c.tool_use_id) resolved.add(c.tool_use_id);
     }
   }
   if (!lastUse) return null;
   const pend = lastUse.uses.filter((c) => !resolved.has(c.id));
-  if (!pend.length) return null;                 // ya respondidas: no hay permiso en espera
+  if (!pend.length) return null; // ya respondidas: no hay permiso en espera
 
-  const c = pend[0];                              // el diálogo pregunta de a una herramienta
+  const c = pend[0]; // el diálogo pregunta de a una herramienta
   const base = { id: c.id, tool: c.name, at: lastUse.at, label: actionLabel(c) };
 
   if (c.name === "AskUserQuestion") {
@@ -74,20 +81,50 @@ export function pendingRequest(sessionId) {
     // Las preferencias (AskUserQuestion) se responden en VS Code: elegir una opción no es una sola tecla
     // (son radios/checkboxes que luego se confirman), así que no se automatiza. La persona decide.
     return {
-      ...base, kind: "choice", manual: true,
+      ...base,
+      kind: "choice",
+      manual: true,
       summary: questions[0]?.question ?? "Elige una opción",
       questions,
     };
   }
   if (c.name === "ExitPlanMode") {
-    return { ...base, kind: "plan", manual: false, summary: "Aprobar el plan para empezar a ejecutarlo", detail: { plan: clip(c.input?.plan, 1500) } };
+    return {
+      ...base,
+      kind: "plan",
+      manual: false,
+      summary: "Aprobar el plan para empezar a ejecutarlo",
+      detail: { plan: clip(c.input?.plan, 1500) },
+    };
   }
   if (c.name === "Bash") {
-    return { ...base, kind: "command", manual: false, summary: c.input?.description ? clip(c.input.description, 120) : "Ejecutar un comando", detail: { command: clip(c.input?.command, 1500), description: clip(c.input?.description, 200) } };
+    return {
+      ...base,
+      kind: "command",
+      manual: false,
+      summary: c.input?.description ? clip(c.input.description, 120) : "Ejecutar un comando",
+      detail: { command: clip(c.input?.command, 1500), description: clip(c.input?.description, 200) },
+    };
   }
   if (EDIT_DIFF_TOOLS.has(c.name)) {
     const d = diffOf(c);
-    return { ...base, kind: "edit", manual: false, summary: `Editar ${String(d.file_path ?? "").split(/[\/]/).pop() || "un archivo"}`, detail: d };
+    return {
+      ...base,
+      kind: "edit",
+      manual: false,
+      summary: `Editar ${
+        String(d.file_path ?? "")
+          .split(/[\/]/)
+          .pop() || "un archivo"
+      }`,
+      detail: d,
+    };
   }
-  return { ...base, kind: "tool", manual: false, summary: `Permitir ${c.name}${base.label ? " · " + base.label : ""}`, detail: { input: clip(JSON.stringify(c.input ?? {}), 800) } };
+  return {
+    ...base,
+    kind: "tool",
+    manual: false,
+    summary: `Permitir ${c.name}${base.label ? " · " + base.label : ""}`,
+    detail: { input: clip(JSON.stringify(c.input ?? {}), 800) },
+  };
 }

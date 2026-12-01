@@ -1,18 +1,20 @@
 // Sessions layer on an empty Claude home: no sessions or projects folder, then a half-written registry file.
-import { test, after } from "node:test";
+
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after, test } from "node:test";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "panel-sessions-empty-"));
-const CLAUDE = path.join(TMP, "claude");                           // does not exist yet
+const CLAUDE = path.join(TMP, "claude"); // does not exist yet
 process.env.CLAUDE_CONFIG_DIR = CLAUDE;
 process.env.PANEL_CONFIG = path.join(TMP, "no-config.json");
 process.env.PANEL_DATA_DIR = path.join(TMP, "data");
 process.env.PANEL_WORKSPACE_ROOTS = path.join(TMP, "work");
 process.env.APPDATA = path.join(TMP, "appdata");
-delete process.env.PANEL_ADO_ORG; delete process.env.ADO_ORG_URL;
+delete process.env.PANEL_ADO_ORG;
+delete process.env.ADO_ORG_URL;
 
 const S = await import("../../src/sessions/index.mjs");
 after(() => fs.rmSync(TMP, { recursive: true, force: true }));

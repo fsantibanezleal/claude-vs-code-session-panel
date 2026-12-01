@@ -13,8 +13,8 @@ import { WORKSPACE_ROOTS } from "../config.mjs";
 
 const norm = (p) => path.resolve(p).toLowerCase();
 const configured = WORKSPACE_ROOTS.map((p) => path.resolve(p));
-const learned = new Map();            // norm(root) -> root
-const gitRootCache = new Map();       // norm(dir) -> git root | null
+const learned = new Map(); // norm(root) -> root
+const gitRootCache = new Map(); // norm(dir) -> git root | null
 
 /** All roots, configured first. */
 export function roots() {
@@ -27,9 +27,17 @@ export function gitRootOf(dir) {
   if (!dir) return null;
   const key = norm(dir);
   if (gitRootCache.has(key)) return gitRootCache.get(key);
-  let cur = path.resolve(dir), found = null;
+  let cur = path.resolve(dir),
+    found = null;
   for (let i = 0; i < 12; i++) {
-    try { if (fs.existsSync(path.join(cur, ".git"))) { found = cur; break; } } catch { break; }
+    try {
+      if (fs.existsSync(path.join(cur, ".git"))) {
+        found = cur;
+        break;
+      }
+    } catch {
+      break;
+    }
     const up = path.dirname(cur);
     if (up === cur) break;
     cur = up;
@@ -41,9 +49,14 @@ export function gitRootOf(dir) {
 const seenCwd = new Set();
 const gitChildren = (dir) => {
   try {
-    return fs.readdirSync(dir, { withFileTypes: true }).slice(0, 300)
-      .filter((d) => d.isDirectory() && !d.name.startsWith(".") && fs.existsSync(path.join(dir, d.name, ".git"))).length;
-  } catch { return 0; }
+    return fs
+      .readdirSync(dir, { withFileTypes: true })
+      .slice(0, 300)
+      .filter((d) => d.isDirectory() && !d.name.startsWith(".") && fs.existsSync(path.join(dir, d.name, ".git")))
+      .length;
+  } catch {
+    return 0;
+  }
 };
 const usable = (dir) => dir && norm(dir) !== norm(os.homedir()) && path.parse(dir).root !== path.resolve(dir);
 
@@ -60,11 +73,15 @@ export function learnFromCwd(cwd) {
   const here = path.resolve(cwd);
   let root = g ? path.dirname(g) : null;
   if (!root) {
-    const nHere = gitChildren(here), nUp = gitChildren(path.dirname(here));
+    const nHere = gitChildren(here),
+      nUp = gitChildren(path.dirname(here));
     root = nUp > nHere ? path.dirname(here) : nHere > 0 ? here : null;
   }
   if (!usable(root)) return;
-  if (!learned.has(norm(root))) { learned.set(norm(root), root); rootPatterns = null; }
+  if (!learned.has(norm(root))) {
+    learned.set(norm(root), root);
+    rootPatterns = null;
+  }
 }
 
 /** Root that contains `p`, or null. */
@@ -128,7 +145,11 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 function patterns() {
   if (rootPatterns) return rootPatterns;
   rootPatterns = roots().map((r) => {
-    const segs = path.resolve(r).split(/[\\/]+/).filter(Boolean).filter((s) => !/^[a-z]:$/i.test(s));
+    const segs = path
+      .resolve(r)
+      .split(/[\\/]+/)
+      .filter(Boolean)
+      .filter((s) => !/^[a-z]:$/i.test(s));
     return { root: r, re: new RegExp(`${segs.map(esc).join("[\\\\/]+")}[\\\\/]+([A-Za-z0-9_.-]+)`, "gi") };
   });
   return rootPatterns;

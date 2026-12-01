@@ -1,8 +1,9 @@
 // Adjuntos de la caja de respuesta: clip, Ctrl+V de una imagen o arrastrar archivos.
 // Quedan pendientes por sesión (sobreviven al repintado del detalle) y se suben al enviar:
 // el servidor los guarda en una carpeta local y la ruta se agrega al mensaje para que Claude los lea con Read.
-import { esc, toast } from "./ui.js";
+
 import { icon } from "./icons.js";
+import { esc, toast } from "./ui.js";
 
 const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
 const MAX = 25 * 1024 * 1024;
@@ -16,17 +17,24 @@ const listFor = (sid) => pend.get(sid) ?? [];
 export function attsHtml(sid) {
   const l = listFor(sid);
   if (!l.length) return "";
-  return l.map((a) => `<span class="attchip" title="${esc(a.name)} · ${kb(a.file.size)}">
+  return l
+    .map(
+      (a) => `<span class="attchip" title="${esc(a.name)} · ${kb(a.file.size)}">
       ${a.url ? `<img src="${a.url}" alt="">` : icon("file", { size: 14 })}
       <span class="attname">${esc(a.name)}</span><span class="attsize">${kb(a.file.size)}</span>
       <button type="button" class="attrm" data-attrm="${a.id}" aria-label="Quitar ${esc(a.name)}">${icon("x", { size: 12 })}</button>
-    </span>`).join("");
+    </span>`,
+    )
+    .join("");
 }
 
 export const hasAtts = (sid) => listFor(sid).length > 0;
 
 function repaint(sid) {
-  document.querySelectorAll(`[data-atts="${sid}"]`).forEach((el) => { el.innerHTML = attsHtml(sid); el.hidden = !hasAtts(sid); });
+  document.querySelectorAll(`[data-atts="${sid}"]`).forEach((el) => {
+    el.innerHTML = attsHtml(sid);
+    el.hidden = !hasAtts(sid);
+  });
 }
 
 function addFiles(sid, files) {
@@ -34,9 +42,13 @@ function addFiles(sid, files) {
   const l = listFor(sid);
   for (const f of files) {
     if (!f || !f.size) continue;
-    if (f.size > MAX) { toast(`${f.name || "archivo"} pesa más de 25 MB`, "alert"); continue; }
+    if (f.size > MAX) {
+      toast(`${f.name || "archivo"} pesa más de 25 MB`, "alert");
+      continue;
+    }
     let name = f.name || "";
-    if (!name || name === "image.png") name = `captura_${new Date().toTimeString().slice(0, 8).replace(/:/g, "")}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
+    if (!name || name === "image.png")
+      name = `captura_${new Date().toTimeString().slice(0, 8).replace(/:/g, "")}.${(f.type.split("/")[1] || "png").replace("jpeg", "jpg")}`;
     l.push({ id: ++seq, file: f, name, url: f.type.startsWith("image/") ? URL.createObjectURL(f) : null });
   }
   pend.set(sid, l);
@@ -47,7 +59,10 @@ function dropAtt(sid, id) {
   const l = listFor(sid);
   const a = l.find((x) => x.id === id);
   if (a?.url) URL.revokeObjectURL(a.url);
-  pend.set(sid, l.filter((x) => x.id !== id));
+  pend.set(
+    sid,
+    l.filter((x) => x.id !== id),
+  );
   repaint(sid);
 }
 
@@ -58,10 +73,16 @@ export async function uploadAtts(sid) {
   for (const a of l) {
     let res;
     try {
-      res = await (await fetch(`/api/sesiones/${sid}/adjunto?name=${encodeURIComponent(a.name)}`, {
-        method: "POST", headers: { "content-type": "application/octet-stream", "x-monitor-token": TOKEN }, body: a.file,
-      })).json();
-    } catch { res = { ok: false, reason: "red" }; }
+      res = await (
+        await fetch(`/api/sesiones/${sid}/adjunto?name=${encodeURIComponent(a.name)}`, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream", "x-monitor-token": TOKEN },
+          body: a.file,
+        })
+      ).json();
+    } catch {
+      res = { ok: false, reason: "red" };
+    }
     if (!res.ok) throw new Error(`${a.name}: ${res.reason ?? "error"}`);
     paths.push(res.path);
   }
@@ -81,11 +102,16 @@ export function withAtts(text, paths) {
   return `${text ? `${text}\n\n` : ""}${head}\n${paths.map((p) => `- ${p}`).join("\n")}`;
 }
 
-const sidOf = (el) => el?.closest("[data-replyform]")?.dataset.sid ?? el?.closest(".composer")?.querySelector("[data-replyform]")?.dataset.sid;
+const sidOf = (el) =>
+  el?.closest("[data-replyform]")?.dataset.sid ??
+  el?.closest(".composer")?.querySelector("[data-replyform]")?.dataset.sid;
 
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-attach]");
-  if (b) { b.closest("[data-replyform]")?.querySelector("[data-attinput]")?.click(); return; }
+  if (b) {
+    b.closest("[data-replyform]")?.querySelector("[data-attinput]")?.click();
+    return;
+  }
   const rm = e.target.closest("[data-attrm]");
   if (rm) dropAtt(sidOf(rm), Number(rm.dataset.attrm));
 });

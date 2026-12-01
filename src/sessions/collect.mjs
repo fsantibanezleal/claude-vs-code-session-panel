@@ -4,14 +4,14 @@
  */
 import path from "node:path";
 import { ADO_ORG, CONFLICT_HOURS, STALE_HOURS } from "../config.mjs";
-import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
-import { clip, ms, nowIso } from "./text.mjs";
+import { assetsOf, mergeWrites } from "./assets.mjs";
 import { readHookRows, readMetaRows } from "./db.mjs";
 import { readLiveRegistry } from "./registry.mjs";
-import { readVscodeUnread } from "./vscode-state.mjs";
-import { findTranscript, recentTranscripts, scanWrites, summarizeTranscript } from "./transcript.mjs";
 import { deriveState, rank, waitingText } from "./state.mjs";
-import { assetsOf, mergeWrites } from "./assets.mjs";
+import { clip, ms, nowIso } from "./text.mjs";
+import { findTranscript, recentTranscripts, scanWrites, summarizeTranscript } from "./transcript.mjs";
+import { readVscodeUnread } from "./vscode-state.mjs";
+import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
 
 function repoFromCwd(cwd) {
   if (!cwd) return null;
@@ -25,7 +25,13 @@ function repoFromCwd(cwd) {
 export const openUrl = (id) => `vscode://anthropic.claude-code/open?session=${encodeURIComponent(id)}`;
 
 /** Lista unificada de sesiones. `hours`: ventana para incluir sesiones cerradas recientes. */
-export function collectSessions({ hours = 12, includeArchived = false, staleHours = STALE_HOURS, conflictHours = CONFLICT_HOURS, only = null } = {}) {
+export function collectSessions({
+  hours = 12,
+  includeArchived = false,
+  staleHours = STALE_HOURS,
+  conflictHours = CONFLICT_HOURS,
+  only = null,
+} = {}) {
   const live = readLiveRegistry();
   const hooks = readHookRows();
   const metas = readMetaRows();
@@ -34,7 +40,10 @@ export function collectSessions({ hours = 12, includeArchived = false, staleHour
   const ids = new Set(only ?? [...live.keys()]);
   const hint = new Map();
   if (!only) {
-    for (const t of recentTranscripts(hours)) { ids.add(t.sessionId); hint.set(t.sessionId, t.path); }
+    for (const t of recentTranscripts(hours)) {
+      ids.add(t.sessionId);
+      hint.set(t.sessionId, t.path);
+    }
     const recentLimit = Date.now() - hours * 3600e3;
     for (const [id, h] of hooks) if (ms(h.last_event_at) >= recentLimit) ids.add(id);
   }
@@ -51,11 +60,13 @@ export function collectSessions({ hours = 12, includeArchived = false, staleHour
     const tp = findTranscript(id, cwd, hint.get(id) ?? h?.transcript_path);
     const tr = tp ? summarizeTranscript(tp) : null;
     if (!l?.alive && !tr?.first_prompt && !tr?.last_prompt && !h?.first_prompt) continue; // ruido: sesiones vacias ya cerradas
-    const lastActivity = [tr?.last_activity, h?.last_event_at, l?.status_at]
-      .filter(Boolean).sort((a, b) => ms(b) - ms(a))[0] ?? tr?.transcript_mtime ?? null;
+    const lastActivity =
+      [tr?.last_activity, h?.last_event_at, l?.status_at].filter(Boolean).sort((a, b) => ms(b) - ms(a))[0] ??
+      tr?.transcript_mtime ??
+      null;
     const state = deriveState(l, h, tr, lastActivity, staleHours);
     const realCwd = tr?.cwd ?? cwd;
-    learnFromCwd(realCwd);   // tambien de las transcripciones (no solo de los procesos vivos)
+    learnFromCwd(realCwd); // tambien de las transcripciones (no solo de los procesos vivos)
     const m = metas.get(id) ?? null;
     // Archivar es "no me la muestres hasta que pase algo nuevo".
     const archived = !!m?.archived_at && ms(lastActivity) <= ms(m.archived_at) + 5000;
@@ -69,7 +80,10 @@ export function collectSessions({ hours = 12, includeArchived = false, staleHour
       archived,
       // Terminó y no la viste: marca de la extension, salvo que la marcaras vista en el panel
       // despues de su ultima respuesta (el panel no puede borrar la marca de VS Code).
-      unseen: unread.ids.has(id) && state !== "trabajando" && state !== "cerrada" &&
+      unseen:
+        unread.ids.has(id) &&
+        state !== "trabajando" &&
+        state !== "cerrada" &&
         ms(tr?.last_assistant_at ?? lastActivity) > ms(m?.seen_at),
       finished_at: tr?.last_assistant_at ?? null,
       note: m?.note ?? null,
@@ -89,11 +103,14 @@ export function collectSessions({ hours = 12, includeArchived = false, staleHour
       git_branch: tr?.git_branch ?? null,
       first_prompt: clip(tr?.first_prompt ?? h?.first_prompt ?? tr?.last_prompt, 400),
       last_prompt: clip(tr?.last_prompt ?? h?.last_prompt, 400),
-      last_response: clip(h?.last_summary && ms(h.last_event_at) >= ms(tr?.last_activity) ? h.last_summary : tr?.last_response, 600),
+      last_response: clip(
+        h?.last_summary && ms(h.last_event_at) >= ms(tr?.last_activity) ? h.last_summary : tr?.last_response,
+        600,
+      ),
       needs_input_detail: state === "necesita_input" ? waitingText(l, h, tr) : null,
       asks_question: state === "esperando" || state === "en_pausa" ? !!tr?.asks_question : false,
       open_url: openUrl(id),
-      turn_started_at: state === "trabajando" ? h?.turn_started_at ?? l?.status_at ?? null : null,
+      turn_started_at: state === "trabajando" ? (h?.turn_started_at ?? l?.status_at ?? null) : null,
       last_turn_secs: h?.last_turn_secs ?? null,
       last_activity: lastActivity,
       started_at: l?.started_at ?? h?.started_at ?? null,
@@ -107,11 +124,19 @@ export function collectSessions({ hours = 12, includeArchived = false, staleHour
   }
   markConflicts(rows, conflictHours);
   const visible = includeArchived ? rows : rows.filter((r) => !r.archived);
-  visible.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (rank(a) - rank(b)) ||
-    (ms(b.finished_at ?? b.last_activity) - ms(a.finished_at ?? a.last_activity)));
+  visible.sort(
+    (a, b) =>
+      Number(b.pinned) - Number(a.pinned) ||
+      rank(a) - rank(b) ||
+      ms(b.finished_at ?? b.last_activity) - ms(a.finished_at ?? a.last_activity),
+  );
   return {
-    generated_at: nowIso(), hours, archived_count: rows.length - visible.length,
-    unread_source: unread.available, unseen_count: visible.filter((r) => r.unseen).length, sessions: visible,
+    generated_at: nowIso(),
+    hours,
+    archived_count: rows.length - visible.length,
+    unread_source: unread.available,
+    unseen_count: visible.filter((r) => r.unseen).length,
+    sessions: visible,
   };
 }
 
@@ -120,7 +145,6 @@ export function sessionRow(sessionId) {
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("session_id inválido");
   return collectSessions({ only: [sessionId.toLowerCase()], includeArchived: true }).sessions[0] ?? null;
 }
-
 
 /**
  * Dos sesiones vivas que editaron el mismo archivo en las ultimas CONFLICT_HOURS horas:

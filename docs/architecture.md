@@ -72,22 +72,22 @@ Dependencies point one way: `server` uses every area; `automation`, `activity` a
 
 ## Data sources (read only)
 
-| Source | What it gives |
-|---|---|
-| `~/.claude/sessions/<pid>.json` | Live sessions: pid, cwd, `status` (`busy`, `idle`, `waiting`), `waitingFor` (for example `permission prompt`). |
+| Source                                 | What it gives                                                                                                                           |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `~/.claude/sessions/<pid>.json`        | Live sessions: pid, cwd, `status` (`busy`, `idle`, `waiting`), `waitingFor` (for example `permission prompt`).                          |
 | `~/.claude/projects/<slug>/<id>.jsonl` | Transcript: title, prompts, replies, tools, edited files, PRs and work items, context use. Head and tail only, cached by size and date. |
-| VS Code `state.vscdb` | Which sessions finished without being seen. |
-| VS Code `globalStorage/storage.json` | The open windows and the workspace file or folder of each one. |
-| `~/.claude/ide/*.lock` | Live VS Code windows that run the extension. |
+| VS Code `state.vscdb`                  | Which sessions finished without being seen.                                                                                             |
+| VS Code `globalStorage/storage.json`   | The open windows and the workspace file or folder of each one.                                                                          |
+| `~/.claude/ide/*.lock`                 | Live VS Code windows that run the extension.                                                                                            |
 
 ## What the panel writes
 
-| Where | What |
-|---|---|
-| `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch. |
-| Projects folder | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute. |
-| Attachments | Files you send to a chat from the panel; deleted after 30 days. |
-| Temp folder | `claude-session-panel-automation.log` (worker lifecycle and every action's result). |
+| Where                              | What                                                                                                                             |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch.        |
+| Projects folder                    | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute. |
+| Attachments                        | Files you send to a chat from the panel; deleted after 30 days.                                                                  |
+| Temp folder                        | `claude-session-panel-automation.log` (worker lifecycle and every action's result).                                              |
 
 ## Driving VS Code
 

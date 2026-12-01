@@ -25,19 +25,35 @@
  * Send, answer, close, open and auto-accept go through src/automation (one UI worker, one queue); all are off with
  * config.keyboard = false.
  */
-import { collectSessions, pendingRequest, sessionDetail, sessionRow, setSessionMeta } from "../../sessions/index.mjs";
+
 import { dayActivity } from "../../activity/activity.mjs";
-import { searchTranscripts } from "../../activity/search.mjs";
-import { gitInfo } from "../../integrations/git.mjs";
-import { dailyMarkdown } from "../../activity/daily.mjs";
-import { WAIT_SECS, assessRisk, decide, getHookSeen, getMode, listRequests, setMode } from "../../automation/permissions.mjs";
-import { num } from "../http.mjs";
-import { automationSnapshot, closeSession, locateSession, respondToSession, revealSession, sendToSession } from "../../automation/actions.mjs";
-import { autoAcceptStatus, setAutoAcceptAll } from "../../automation/auto-accept.mjs";
 import { detectClashes, markRepos } from "../../activity/clashes.mjs";
-import { saveAttachment } from "../../sessions/attachments.mjs";
+import { dailyMarkdown } from "../../activity/daily.mjs";
+import { searchTranscripts } from "../../activity/search.mjs";
+import {
+  automationSnapshot,
+  closeSession,
+  locateSession,
+  respondToSession,
+  revealSession,
+  sendToSession,
+} from "../../automation/actions.mjs";
+import { autoAcceptStatus, setAutoAcceptAll } from "../../automation/auto-accept.mjs";
+import {
+  assessRisk,
+  decide,
+  getHookSeen,
+  getMode,
+  listRequests,
+  setMode,
+  WAIT_SECS,
+} from "../../automation/permissions.mjs";
 import { buscarArchivo, revelar } from "../../automation/reveal.mjs";
 import { ATTACHMENTS } from "../../config.mjs";
+import { gitInfo } from "../../integrations/git.mjs";
+import { saveAttachment } from "../../sessions/attachments.mjs";
+import { collectSessions, pendingRequest, sessionDetail, sessionRow, setSessionMeta } from "../../sessions/index.mjs";
+import { num } from "../http.mjs";
 
 const SID = "([0-9a-f-]{36})";
 const sid = (suffix) => new RegExp(`^\\/api\\/sesiones\\/${SID}\\/${suffix}$`, "i");
@@ -54,15 +70,25 @@ export function register(router) {
     c.json(200, data);
   });
   // Chequeo previo de un chat antes de editar (regla 2): ¿hay otra sesion abierta tocando ese repo o archivo?
-  router.get("/api/choques", (c) => c.json(200, { choques: detectClashes(collectSessions({ hours: 48 }).sessions,
-    { ruta: c.query.get("ruta"), horas: num(c.query.get("horas"), undefined, 1, 72) }) }));
+  router.get("/api/choques", (c) =>
+    c.json(200, {
+      choques: detectClashes(collectSessions({ hours: 48 }).sessions, {
+        ruta: c.query.get("ruta"),
+        horas: num(c.query.get("horas"), undefined, 1, 72),
+      }),
+    }),
+  );
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
   router.get("/api/actividad", (c) => {
     const dia = c.query.get("dia");
     c.json(200, dayActivity(/^\d{4}-\d{2}-\d{2}$/.test(dia ?? "") ? dia : undefined));
   });
-  router.get("/api/buscar", (c) => c.json(200, searchTranscripts(String(c.query.get("q") ?? "").slice(0, 200),
-    { days: num(c.query.get("dias"), 14, 1, 120) })));
+  router.get("/api/buscar", (c) =>
+    c.json(
+      200,
+      searchTranscripts(String(c.query.get("q") ?? "").slice(0, 200), { days: num(c.query.get("dias"), 14, 1, 120) }),
+    ),
+  );
   router.get("/api/git", (c) => c.json(200, gitInfo(collectSessions({ hours: 24 }).sessions)));
 
   // Solo sesiones vivas de VS Code que esperan tu decision (necesita_input). NO viene del hook (la politica lo bloquea).
@@ -71,19 +97,34 @@ export function register(router) {
     for (const s of collectSessions({ hours: 24 }).sessions) {
       if (!s.pid || s.entrypoint !== "claude-vscode" || s.state !== "necesita_input") continue;
       let p = null;
-      try { p = pendingRequest(s.session_id); } catch {}
+      try {
+        p = pendingRequest(s.session_id);
+      } catch {}
       if (!p || p.pending === false) continue;
       const risk = p.kind === "command" ? assessRisk(p.tool, { command: p.detail?.command }) : null;
       out.push({
-        id: p.id ?? null, session_id: s.session_id, title: s.title, open_url: s.open_url, workspace: s.workspace, auto_accept: !!s.auto_accept,
-        kind: p.kind, manual: !!p.manual, tool: p.tool, summary: p.summary,
-        detail: p.detail ?? null, questions: p.questions ?? null, risky: !!risk, risk_reason: risk,
+        id: p.id ?? null,
+        session_id: s.session_id,
+        title: s.title,
+        open_url: s.open_url,
+        workspace: s.workspace,
+        auto_accept: !!s.auto_accept,
+        kind: p.kind,
+        manual: !!p.manual,
+        tool: p.tool,
+        summary: p.summary,
+        detail: p.detail ?? null,
+        questions: p.questions ?? null,
+        risky: !!risk,
+        risk_reason: risk,
       });
     }
     c.json(200, { pendientes: out, generated_at: new Date().toISOString() });
   });
 
-  router.get(sid("detalle"), (c) => c.json(200, sessionDetail(c.params[0], { maxTurns: num(c.query.get("turnos"), 8, 1, 400) })));
+  router.get(sid("detalle"), (c) =>
+    c.json(200, sessionDetail(c.params[0], { maxTurns: num(c.query.get("turnos"), 8, 1, 400) })),
+  );
   // Fila de cualquier sesion (aunque sea vieja): para abrir su conversacion en el panel desde Proyectos.
   router.get(sid("fila"), (c) => {
     const row = sessionRow(c.params[0]);
@@ -92,13 +133,19 @@ export function register(router) {
   });
   router.get(sid("pendiente"), (c) => {
     let p = null;
-    try { p = pendingRequest(c.params[0]); } catch {}
+    try {
+      p = pendingRequest(c.params[0]);
+    } catch {}
     c.json(200, p ?? { pending: false });
   });
   router.post(sid("meta"), (c) => c.json(200, setSessionMeta(c.params[0], c.body)));
-  router.post(sid("enviar"), async (c) => c.json(200, await sendToSession(c.params[0], String(c.body.text ?? ""))), { limit: 64 * 1024 });
-  router.post(sid("adjunto"), (c) => c.json(200, saveAttachment(c.params[0], c.query.get("name"), c.body)),
-    { limit: ATTACHMENTS.maxBytes, raw: true });
+  router.post(sid("enviar"), async (c) => c.json(200, await sendToSession(c.params[0], String(c.body.text ?? ""))), {
+    limit: 64 * 1024,
+  });
+  router.post(sid("adjunto"), (c) => c.json(200, saveAttachment(c.params[0], c.query.get("name"), c.body)), {
+    limit: ATTACHMENTS.maxBytes,
+    raw: true,
+  });
   // Abrir la carpeta de un archivo que la sesion menciona (lo ubica por nombre en sus documentos o su transcripcion).
   router.post(sid("revelar"), (c) => {
     const p = buscarArchivo(c.params[0], c.body.nombre);
@@ -106,16 +153,29 @@ export function register(router) {
   });
   router.post("/api/revelar", (c) => c.json(200, revelar(c.body.path)));
   router.post(sid("cerrar"), async (c) => c.json(200, await closeSession(c.params[0])));
-  router.post(sid("responder"), async (c) => c.json(200, await respondToSession(c.params[0],
-    { decision: c.body.decision, keys: c.body.keys, options: c.body.options, expect: typeof c.body.expect === "string" ? c.body.expect : null })));
-  router.post(sid("abrir"), async (c) => c.json(200, await revealSession(c.params[0], { prompt: c.body.prompt })), { limit: 64 * 1024 });
+  router.post(sid("responder"), async (c) =>
+    c.json(
+      200,
+      await respondToSession(c.params[0], {
+        decision: c.body.decision,
+        keys: c.body.keys,
+        options: c.body.options,
+        expect: typeof c.body.expect === "string" ? c.body.expect : null,
+      }),
+    ),
+  );
+  router.post(sid("abrir"), async (c) => c.json(200, await revealSession(c.params[0], { prompt: c.body.prompt })), {
+    limit: 64 * 1024,
+  });
   router.get(sid("ubicacion"), async (c) => c.json(200, await locateSession(c.params[0])));
 
   router.get("/api/autoaccept", (c) => c.json(200, autoAcceptStatus({ limit: num(c.query.get("limit"), 50, 1, 200) })));
   router.post("/api/autoaccept", (c) => c.json(200, setAutoAcceptAll(!!c.body.all)));
   router.get("/api/automation/snapshot", async (c) => c.json(200, await automationSnapshot()));
 
-  router.get("/api/permisos", (c) => c.json(200, { mode: getMode(), wait_secs: WAIT_SECS, requests: listRequests(), hook: getHookSeen() }));
+  router.get("/api/permisos", (c) =>
+    c.json(200, { mode: getMode(), wait_secs: WAIT_SECS, requests: listRequests(), hook: getHookSeen() }),
+  );
   router.post("/api/permisos/modo", (c) => c.json(200, setMode(!!c.body.on, Number(c.body.hours) || 4)));
   router.post("/api/permisos/decidir", (c) => {
     const ids = Array.isArray(c.body.ids) ? c.body.ids.filter((x) => typeof x === "string").slice(0, 100) : [];

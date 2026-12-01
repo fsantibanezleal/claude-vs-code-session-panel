@@ -20,12 +20,19 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const APP_ROOT = path.resolve(here, "..");
 export const APP_NAME = "claude-session-panel";
 export const VERSION = (() => {
-  try { return JSON.parse(fs.readFileSync(path.join(APP_ROOT, "package.json"), "utf8")).version; } catch { return "0.0.0"; }
+  try {
+    return JSON.parse(fs.readFileSync(path.join(APP_ROOT, "package.json"), "utf8")).version;
+  } catch {
+    return "0.0.0";
+  }
 })();
 const IS_WIN = process.platform === "win32";
 
-const roaming = process.env.APPDATA ?? (IS_WIN ? path.join(os.homedir(), "AppData", "Roaming") : path.join(os.homedir(), ".config"));
-const local = process.env.LOCALAPPDATA ?? (IS_WIN ? path.join(os.homedir(), "AppData", "Local") : path.join(os.homedir(), ".local", "share"));
+const roaming =
+  process.env.APPDATA ?? (IS_WIN ? path.join(os.homedir(), "AppData", "Roaming") : path.join(os.homedir(), ".config"));
+const local =
+  process.env.LOCALAPPDATA ??
+  (IS_WIN ? path.join(os.homedir(), "AppData", "Local") : path.join(os.homedir(), ".local", "share"));
 
 /** Env var lookup: PANEL_<name>, then the given alternative names (first defined wins). */
 function env(name, ...alt) {
@@ -37,7 +44,13 @@ function env(name, ...alt) {
 }
 const envBool = (v) => (v === undefined ? undefined : !/^(0|false|no|off)$/i.test(v));
 const envNum = (v) => (v === undefined || !Number.isFinite(Number(v)) ? undefined : Number(v));
-const envList = (v) => (v === undefined ? undefined : v.split(path.delimiter).map((s) => s.trim()).filter(Boolean));
+const envList = (v) =>
+  v === undefined
+    ? undefined
+    : v
+        .split(path.delimiter)
+        .map((s) => s.trim())
+        .filter(Boolean);
 const pick = (...vals) => vals.find((v) => v !== undefined && v !== null);
 
 export const CONFIG_FILE = path.resolve(env("CONFIG") ?? path.join(roaming, APP_NAME, "config.json"));
@@ -54,8 +67,10 @@ function readConfigFile() {
 const file = readConfigFile();
 const sub = (k) => (file[k] && typeof file[k] === "object" ? file[k] : {});
 /** Expands %VAR% and a leading ~ in paths coming from the config file. */
-const expand = (p) => (typeof p !== "string" ? p
-  : p.replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m).replace(/^~(?=$|[\\/])/, os.homedir()));
+const expand = (p) =>
+  typeof p !== "string"
+    ? p
+    : p.replace(/%([^%]+)%/g, (m, k) => process.env[k] ?? m).replace(/^~(?=$|[\\/])/, os.homedir());
 const resolvePath = (p) => (p ? path.resolve(expand(p)) : null);
 
 // ---------- identity ----------
@@ -66,7 +81,9 @@ const portIdx = args.indexOf("--port");
 export const PORT = Number(pick(portIdx >= 0 ? args[portIdx + 1] : undefined, envNum(env("PORT")), file.port, 7820));
 
 // ---------- where Claude Code and your work live ----------
-export const CLAUDE_HOME = path.resolve(pick(process.env.CLAUDE_CONFIG_DIR, resolvePath(file.claudeHome), path.join(os.homedir(), ".claude")));
+export const CLAUDE_HOME = path.resolve(
+  pick(process.env.CLAUDE_CONFIG_DIR, resolvePath(file.claudeHome), path.join(os.homedir(), ".claude")),
+);
 
 /**
  * Folders that contain your repositories as direct children (e.g. C:\src, with C:\src\my-repo inside).
@@ -74,7 +91,8 @@ export const CLAUDE_HOME = path.resolve(pick(process.env.CLAUDE_CONFIG_DIR, reso
  * may preview. Empty = learned automatically from the working directories of your sessions (parent of each git root).
  */
 export const WORKSPACE_ROOTS = (envList(env("WORKSPACE_ROOTS")) ?? file.workspaceRoots ?? [])
-  .map(resolvePath).filter(Boolean);
+  .map(resolvePath)
+  .filter(Boolean);
 /** Repos that almost every session touches (a control-plane repo): listed last and ignored for suggestions. */
 export const DEPRIORITIZED_REPOS = new Set((file.deprioritizedRepos ?? []).map((s) => String(s).toLowerCase()));
 /** Extra words ignored when suggesting a project for a session (besides the built-in generic ones). */
@@ -88,11 +106,17 @@ export const TAGS = {
 };
 
 // ---------- panel data ----------
-export const DATA_DIR = path.resolve(pick(resolvePath(env("DATA_DIR")), resolvePath(file.dataDir), path.join(local, APP_NAME)));
-export const DB_PATH = path.resolve(pick(resolvePath(env("DB")), resolvePath(file.database), path.join(DATA_DIR, "panel.db")));
+export const DATA_DIR = path.resolve(
+  pick(resolvePath(env("DATA_DIR")), resolvePath(file.dataDir), path.join(local, APP_NAME)),
+);
+export const DB_PATH = path.resolve(
+  pick(resolvePath(env("DB")), resolvePath(file.database), path.join(DATA_DIR, "panel.db")),
+);
 
 // ---------- projects (project card + threads, with git history) ----------
-export const PROJECTS_DIR = path.resolve(pick(resolvePath(env("PROJECTS_DIR")), resolvePath(file.projectsDir), path.join(DATA_DIR, "projects")));
+export const PROJECTS_DIR = path.resolve(
+  pick(resolvePath(env("PROJECTS_DIR")), resolvePath(file.projectsDir), path.join(DATA_DIR, "projects")),
+);
 export const TOOLS_DIR = path.resolve(pick(resolvePath(env("TOOLS_DIR")), path.join(APP_ROOT, "tools")));
 export const HISTORY_ON = pick(envBool(env("PROJECTS_GIT")), file.projectsHistory, true);
 export const LIMITS = { ficha: 4500, hilo: 5500, ...(file.limits ?? {}) };
@@ -100,7 +124,9 @@ export const RESERVATION_HOURS = Number(pick(file.reservationHours, 24));
 
 /** Attachments sent from the panel to a chat: kept out of synced folders and deleted after `dias` days. */
 export const ATTACHMENTS = {
-  dir: path.resolve(pick(resolvePath(env("ATTACHMENTS_DIR")), resolvePath(file.attachmentsDir), path.join(DATA_DIR, "attachments"))),
+  dir: path.resolve(
+    pick(resolvePath(env("ATTACHMENTS_DIR")), resolvePath(file.attachmentsDir), path.join(DATA_DIR, "attachments")),
+  ),
   maxBytes: 25 * 1024 * 1024,
   dias: 30,
 };
@@ -123,7 +149,11 @@ function findClaude() {
   for (const base of [".vscode", ".vscode-insiders", ".cursor"]) {
     const extDir = path.join(os.homedir(), base, "extensions");
     let names = [];
-    try { names = fs.readdirSync(extDir).filter((n) => n.toLowerCase().startsWith("anthropic.claude-code-")); } catch { continue; }
+    try {
+      names = fs.readdirSync(extDir).filter((n) => n.toLowerCase().startsWith("anthropic.claude-code-"));
+    } catch {
+      continue;
+    }
     names.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
     for (const n of names) {
       const p = path.join(extDir, n, "resources", "native-binary", exe);
@@ -145,8 +175,11 @@ export const SCRIBE = {
 const vs = sub("vscode");
 export const VSCODE = {
   label: String(pick(vs.label, "VS Code")),
-  exe: pick(resolvePath(env("VSCODE_EXE")), resolvePath(vs.exe),
-    IS_WIN ? path.join(local, "Programs", "Microsoft VS Code", "Code.exe") : "code"),
+  exe: pick(
+    resolvePath(env("VSCODE_EXE")),
+    resolvePath(vs.exe),
+    IS_WIN ? path.join(local, "Programs", "Microsoft VS Code", "Code.exe") : "code",
+  ),
   // Only set when the panel drives a separate VS Code instance (sandbox profile); null = the normal one.
   userDataDir: pick(resolvePath(env("VSCODE_USER_DIR")), resolvePath(vs.userDataDir)),
   // Folder or .code-workspace opened when no VS Code window is running.
@@ -177,21 +210,40 @@ export const PERMISSION_WAIT_S = Number(pick(envNum(env("PERMISSION_WAIT_S")), f
 /** What the front end needs (embedded in the HTML, no secrets). */
 export function publicConfig() {
   return {
-    perfil: PROFILE, vscode_label: VSCODE.label, flujos_dir: PROJECTS_DIR, limits: LIMITS,
-    brief_migracion: path.join(TOOLS_DIR, "MIGRATION_BRIEF.md"), extractor: path.join(TOOLS_DIR, "extract-transcript.cjs"),
-    historial: HISTORY_ON, escriba: SCRIBE.on, teclado: KEYBOARD_ON,
+    perfil: PROFILE,
+    vscode_label: VSCODE.label,
+    flujos_dir: PROJECTS_DIR,
+    limits: LIMITS,
+    brief_migracion: path.join(TOOLS_DIR, "MIGRATION_BRIEF.md"),
+    extractor: path.join(TOOLS_DIR, "extract-transcript.cjs"),
+    historial: HISTORY_ON,
+    escriba: SCRIBE.on,
+    teclado: KEYBOARD_ON,
     // A separate VS Code instance cannot receive vscode:// links from the browser: route them through the server.
-    links_via_server: !!VSCODE.userDataDir, ado: !!ADO_ORG, tags: TAGS,
+    links_via_server: !!VSCODE.userDataDir,
+    ado: !!ADO_ORG,
+    tags: TAGS,
   };
 }
 
 /** Summary printed at startup and served by /api/diagnostico. */
 export function describeConfig() {
   return {
-    config_file: CONFIG_FILE, config_file_found: fs.existsSync(CONFIG_FILE), profile: PROFILE, port: PORT,
-    claude_home: CLAUDE_HOME, workspace_roots: WORKSPACE_ROOTS, data_dir: DATA_DIR, database: DB_PATH,
-    projects_dir: PROJECTS_DIR, scribe: SCRIBE.on ? SCRIBE.model : false,
-    scribe_cli: SCRIBE.claude, scribe_cli_found: SCRIBE.claude !== "claude" && fs.existsSync(SCRIBE.claude), keyboard: KEYBOARD_ON,
-    azure_devops: ADO_ORG, github: GITHUB_ON, vscode: VSCODE.exe,
+    config_file: CONFIG_FILE,
+    config_file_found: fs.existsSync(CONFIG_FILE),
+    profile: PROFILE,
+    port: PORT,
+    claude_home: CLAUDE_HOME,
+    workspace_roots: WORKSPACE_ROOTS,
+    data_dir: DATA_DIR,
+    database: DB_PATH,
+    projects_dir: PROJECTS_DIR,
+    scribe: SCRIBE.on ? SCRIBE.model : false,
+    scribe_cli: SCRIBE.claude,
+    scribe_cli_found: SCRIBE.claude !== "claude" && fs.existsSync(SCRIBE.claude),
+    keyboard: KEYBOARD_ON,
+    azure_devops: ADO_ORG,
+    github: GITHUB_ON,
+    vscode: VSCODE.exe,
   };
 }

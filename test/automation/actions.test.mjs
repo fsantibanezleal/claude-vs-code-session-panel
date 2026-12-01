@@ -1,9 +1,10 @@
 // VS Code actions (src/automation/actions.mjs): decisions from keys, and the guards that run before any UI work.
-import { after, test } from "node:test";
+
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { after, test } from "node:test";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "actions-test-"));
 process.env.PANEL_CONFIG = path.join(tmp, "missing.json");

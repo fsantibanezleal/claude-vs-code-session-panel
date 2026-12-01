@@ -5,7 +5,11 @@
 // separadores, enlaces e imagenes. Los enlaces relativos se resuelven con opts.resolve(url) -> href | null
 // (null: se muestra el texto, sin enlace).
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = (s) =>
+  String(s ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
 const ABSOLUTE = /^(https?:|vscode:|mailto:|#)/i;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```+|:::)\s*([\w-]*)/;
@@ -25,26 +29,46 @@ function inline(text, opts, links = true) {
   t = t.replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (_, __, c) => {
     // `ruta/o/archivo.pptx` entre comillas invertidas tambien es un archivo mencionado.
     const m = links && opts.mention && ARCHIVO_SOLO.test(c.trim()) ? opts.mention(c.trim()) : null;
-    return keep(m ? `<a href="#" class="docmention" data-docmention="${esc(m)}" title="Abrir · ${esc(c.trim())}"><code>${esc(c)}</code></a>` : `<code>${esc(c)}</code>`);
+    return keep(
+      m
+        ? `<a href="#" class="docmention" data-docmention="${esc(m)}" title="Abrir · ${esc(c.trim())}"><code>${esc(c)}</code></a>`
+        : `<code>${esc(c)}</code>`,
+    );
   });
   if (links) {
     t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, u) => {
       const href = ABSOLUTE.test(u) ? u : opts.resolve?.(u);
-      return keep(href ? `<img alt="${esc(alt)}" src="${esc(href)}">` : `<span class="ref" title="${esc(u)}">${esc(alt || u)}</span>`);
+      return keep(
+        href
+          ? `<img alt="${esc(alt)}" src="${esc(href)}">`
+          : `<span class="ref" title="${esc(u)}">${esc(alt || u)}</span>`,
+      );
     });
     t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, u) => {
       const href = ABSOLUTE.test(u) ? u : opts.resolve?.(u);
       const inner = inline(label, opts, false);
       const m = !href && opts.mention?.(u);
       if (m) return keep(`<a href="#" class="docmention" data-docmention="${esc(m)}">${inner}</a>`);
-      return keep(href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="ref" title="${esc(u)}">${inner}</span>`);
+      return keep(
+        href
+          ? `<a href="${esc(href)}" target="_blank" rel="noopener">${inner}</a>`
+          : `<span class="ref" title="${esc(u)}">${inner}</span>`,
+      );
     });
-    t = t.replace(/(^|[\s(])(https?:\/\/[^\s<>)\]]+)/g, (_, p, u) => p + keep(`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`));
+    t = t.replace(
+      /(^|[\s(])(https?:\/\/[^\s<>)\]]+)/g,
+      (_, p, u) => p + keep(`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`),
+    );
     // Nombres de archivo sueltos en el texto (sin sintaxis de enlace) que son documentos de la sesión.
     if (opts.mention) {
       t = t.replace(ARCHIVO_EN_TEXTO, (full, pre, fn) => {
         const m = opts.mention(fn);
-        return m ? pre + keep(`<a href="#" class="docmention" data-docmention="${esc(m)}" title="Abrir · ${esc(fn)}">${esc(fn)}</a>`) : full;
+        return m
+          ? pre +
+              keep(
+                `<a href="#" class="docmention" data-docmention="${esc(m)}" title="Abrir · ${esc(fn)}">${esc(fn)}</a>`,
+              )
+          : full;
       });
     }
   }
@@ -61,17 +85,28 @@ function inline(text, opts, links = true) {
 function cells(line) {
   const s = line.trim().replace(/^\|/, "").replace(/\|$/, "");
   const out = [];
-  let cur = "", tick = 0;
+  let cur = "",
+    tick = 0;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
-    if (c === "\\" && s[i + 1] === "|") { cur += "|"; i++; continue; }
+    if (c === "\\" && s[i + 1] === "|") {
+      cur += "|";
+      i++;
+      continue;
+    }
     if (c === "`") {
       let n = 1;
       while (s[i + n] === "`") n++;
       tick = tick === 0 ? n : tick === n ? 0 : tick;
-      cur += "`".repeat(n); i += n - 1; continue;
+      cur += "`".repeat(n);
+      i += n - 1;
+      continue;
     }
-    if (c === "|" && tick === 0) { out.push(cur.trim()); cur = ""; continue; }
+    if (c === "|" && tick === 0) {
+      out.push(cur.trim());
+      cur = "";
+      continue;
+    }
     cur += c;
   }
   out.push(cur.trim());
@@ -79,12 +114,23 @@ function cells(line) {
 }
 
 function table(head, sep, rows, opts) {
-  const align = cells(sep).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""));
+  const align = cells(sep).map((c) =>
+    c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "",
+  );
   const cell = (tag, c, j) => `<${tag}${align[j] ? ` style="text-align:${align[j]}"` : ""}>${inline(c, opts)}</${tag}>`;
   const width = head.length;
   const fit = (r) => (r.length >= width ? r.slice(0, width) : r.concat(Array(width - r.length).fill("")));
-  return `<div class="tbl"><table><thead><tr>${head.map((c, j) => cell("th", c, j)).join("")}</tr></thead>` +
-    `<tbody>${rows.map((r) => `<tr>${fit(r).map((c, j) => cell("td", c, j)).join("")}</tr>`).join("")}</tbody></table></div>`;
+  return (
+    `<div class="tbl"><table><thead><tr>${head.map((c, j) => cell("th", c, j)).join("")}</tr></thead>` +
+    `<tbody>${rows
+      .map(
+        (r) =>
+          `<tr>${fit(r)
+            .map((c, j) => cell("td", c, j))
+            .join("")}</tr>`,
+      )
+      .join("")}</tbody></table></div>`
+  );
 }
 
 /** Lista (con anidamiento por sangria) a partir de sus items { indent, ordered, start, text }. */
@@ -101,7 +147,10 @@ function list(items, opts) {
     const tag = it.ordered ? "ol" : "ul";
     while (stack.length && it.indent < top().indent) html += `</li></${stack.pop().tag}>`;
     if (stack.length && it.indent === top().indent) {
-      if (top().tag !== tag) { html += `</li></${stack.pop().tag}>`; open(it); } else html += "</li>";
+      if (top().tag !== tag) {
+        html += `</li></${stack.pop().tag}>`;
+        open(it);
+      } else html += "</li>";
     } else open(it);
     const task = it.text.match(/^\[([ xX])\]\s+(.*)$/);
     html += task
@@ -117,7 +166,9 @@ function list(items, opts) {
  * titulos (el chat usa 2: # -> h3), con tope en h6.
  */
 export function renderMarkdown(src, opts = {}) {
-  const lines = String(src ?? "").replace(/\r/g, "").split("\n");
+  const lines = String(src ?? "")
+    .replace(/\r/g, "")
+    .split("\n");
   const off = opts.headingOffset ?? 0;
   const out = [];
   let i = 0;
@@ -131,11 +182,14 @@ export function renderMarkdown(src, opts = {}) {
       i++;
       while (i < lines.length && !lines[i].trim().startsWith(close)) body.push(lines[i++]);
       i++;
-      out.push(`<pre class="code" data-lang="${esc(lang)}">${lang ? `<span class="lang">${esc(lang)}</span>` : ""}<code>${esc(body.join("\n"))}</code></pre>`);
+      out.push(
+        `<pre class="code" data-lang="${esc(lang)}">${lang ? `<span class="lang">${esc(lang)}</span>` : ""}<code>${esc(body.join("\n"))}</code></pre>`,
+      );
       continue;
     }
     if (ROW.test(l) && SEP.test(lines[i + 1] ?? "")) {
-      const head = cells(l), sep = lines[i + 1];
+      const head = cells(l),
+        sep = lines[i + 1];
       i += 2;
       const rows = [];
       while (i < lines.length && ROW.test(lines[i])) rows.push(cells(lines[i++]));
@@ -145,9 +199,15 @@ export function renderMarkdown(src, opts = {}) {
     const h = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
     if (h) {
       const n = Math.min(6, h[1].length + off);
-      out.push(`<h${n}>${inline(h[2], opts)}</h${n}>`); i++; continue;
+      out.push(`<h${n}>${inline(h[2], opts)}</h${n}>`);
+      i++;
+      continue;
     }
-    if (HR.test(l)) { out.push("<hr>"); i++; continue; }
+    if (HR.test(l)) {
+      out.push("<hr>");
+      i++;
+      continue;
+    }
     if (/^\s*>/.test(l)) {
       const q = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
@@ -159,21 +219,37 @@ export function renderMarkdown(src, opts = {}) {
       while (i < lines.length) {
         const m = lines[i].match(LIST);
         if (m) {
-          items.push({ indent: m[1].replace(/\t/g, "    ").length, ordered: /\d/.test(m[2]), start: parseInt(m[2], 10) || 1, text: m[3] });
+          items.push({
+            indent: m[1].replace(/\t/g, "    ").length,
+            ordered: /\d/.test(m[2]),
+            start: parseInt(m[2], 10) || 1,
+            text: m[3],
+          });
           i++;
         } else if (items.length && /^\s{2,}\S/.test(lines[i]) && !FENCE.test(lines[i])) {
-          items[items.length - 1].text += " " + lines[i++].trim();        // continuacion del item
-        } else if (!lines[i].trim() && LIST.test(lines[i + 1] ?? "") ) {
-          i++;                                                           // linea en blanco entre items
+          items[items.length - 1].text += " " + lines[i++].trim(); // continuacion del item
+        } else if (!lines[i].trim() && LIST.test(lines[i + 1] ?? "")) {
+          i++; // linea en blanco entre items
         } else break;
       }
       out.push(list(items, opts));
       continue;
     }
-    if (!l.trim()) { i++; continue; }
+    if (!l.trim()) {
+      i++;
+      continue;
+    }
     const para = [];
-    while (i < lines.length && lines[i].trim() && !FENCE.test(lines[i]) && !HR.test(lines[i]) && !LIST.test(lines[i])
-      && !/^\s*(#{1,6}\s|>)/.test(lines[i]) && !(ROW.test(lines[i]) && SEP.test(lines[i + 1] ?? ""))) para.push(lines[i++]);
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !FENCE.test(lines[i]) &&
+      !HR.test(lines[i]) &&
+      !LIST.test(lines[i]) &&
+      !/^\s*(#{1,6}\s|>)/.test(lines[i]) &&
+      !(ROW.test(lines[i]) && SEP.test(lines[i + 1] ?? ""))
+    )
+      para.push(lines[i++]);
     if (para.length) out.push(`<p>${para.map((p) => inline(p, opts)).join("<br>")}</p>`);
     else i++;
   }

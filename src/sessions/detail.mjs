@@ -4,13 +4,16 @@
  */
 import fs from "node:fs";
 import { readLiveRegistry } from "./registry.mjs";
-import { TAIL_BYTES, findTranscript, parseLines, readSlice } from "./transcript.mjs";
 import { actionLabel, clip, humanPrompt } from "./text.mjs";
+import { findTranscript, parseLines, readSlice, TAIL_BYTES } from "./transcript.mjs";
 
 // Tope por respuesta en la conversación. Antes era 4.000 caracteres y cortaba sin aviso las respuestas largas
 // (tablas a medio dibujar, 2026-11-25). 60.000 cubre cualquier respuesta normal; si se pasa, se avisa.
 const MAX_REPLY = 60000;
-const clipReply = (t) => (t.length > MAX_REPLY ? `${t.slice(0, MAX_REPLY)}\n\n*… (respuesta recortada en el panel: ${t.length.toLocaleString("es-CL")} caracteres; ábrela completa en VS Code)*` : t);
+const clipReply = (t) =>
+  t.length > MAX_REPLY
+    ? `${t.slice(0, MAX_REPLY)}\n\n*… (respuesta recortada en el panel: ${t.length.toLocaleString("es-CL")} caracteres; ábrela completa en VS Code)*`
+    : t;
 
 /**
  * Detalle de una sesion para la vista bandeja: los ultimos intercambios (tu pedido,
@@ -25,7 +28,8 @@ export function sessionDetail(sessionId, { maxTurns = 8 } = {}) {
   const size = fs.statSync(file).size;
   // Las salidas de herramientas pueden ocupar megas: se amplia la ventana (hasta 16 MB)
   // hasta encontrar al menos 3 pedidos tuyos.
-  let recs = [], recsStart = 0;
+  let recs = [],
+    recsStart = 0;
   for (let win = TAIL_BYTES; ; win *= 2) {
     const start = Math.max(0, size - win);
     recsStart = start;
@@ -53,7 +57,7 @@ export function sessionDetail(sessionId, { maxTurns = 8 } = {}) {
   return {
     session_id: sessionId,
     // hay_mas: quedan intercambios anteriores sin mostrar (en el archivo o fuera de la ventana leida).
-    hay_mas: turns.length > maxTurns || recs.length > 0 && recsStart > 0,
+    hay_mas: turns.length > maxTurns || (recs.length > 0 && recsStart > 0),
     turns: turns.slice(-maxTurns).map((t) => ({
       ...t,
       reply: t.replies.at(-1) ?? null,

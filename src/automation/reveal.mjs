@@ -10,9 +10,10 @@
  *       4. busqueda acotada bajo la carpeta de trabajo de la sesion
  *   revelar(ruta)  abre el Explorador de Windows con el archivo seleccionado (no lo ejecuta).
  */
+
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { SECRET_RE, sessionRow } from "../sessions/index.mjs";
 
 const SALTAR = new Set(["node_modules", ".git", ".venv", "venv", "__pycache__", ".tools", "dist", ".mirror"]);
@@ -20,15 +21,28 @@ const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const winPath = (p) => p.replace(/^\/([a-z])\//i, "$1:/").replace(/\//g, "\\");
 
 function existe(p) {
-  try { return fs.statSync(p).isFile(); } catch { return false; }
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** Rutas absolutas que terminan en `base`, leidas de la transcripcion desde el final hacia atras. */
 function rutasEnTranscripcion(file, base, sufijo) {
   let size;
-  try { size = fs.statSync(file).size; } catch { return null; }
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return null;
+  }
   // C:\..\base  C:/../base  /c/../base, tal como quedan escritas en el JSON (barras invertidas dobles).
-  const re = new RegExp(String.raw`(?:[A-Za-z]:|/[a-zA-Z])(?:(?:\\\\|\\|/)[^"'\x60\s<>|*?:\\/]+(?: [^"'\x60\s<>|*?:\\/]+)*)*?(?:\\\\|\\|/)` + reEsc(base) + String.raw`(?![\w.-])`, "gi");
+  const re = new RegExp(
+    String.raw`(?:[A-Za-z]:|/[a-zA-Z])(?:(?:\\\\|\\|/)[^"'\x60\s<>|*?:\\/]+(?: [^"'\x60\s<>|*?:\\/]+)*)*?(?:\\\\|\\|/)` +
+      reEsc(base) +
+      String.raw`(?![\w.-])`,
+    "gi",
+  );
   const CHUNK = 8 * 1048576;
   const fd = fs.openSync(file, "r");
   try {
@@ -38,12 +52,17 @@ function rutasEnTranscripcion(file, base, sufijo) {
       fs.readSync(fd, buf, 0, end - start, start);
       const hits = [...buf.toString("utf8").matchAll(re)].map((m) => winPath(m[0].replace(/\\\\/g, "\\")));
       // La mas reciente primero; si la mencion traia carpeta (exports/x.pptx), las que coinciden van antes.
-      const orden = [...new Set(hits.reverse())].sort((a, b) => Number(!!sufijo && b.toLowerCase().endsWith(sufijo)) - Number(!!sufijo && a.toLowerCase().endsWith(sufijo)));
+      const orden = [...new Set(hits.reverse())].sort(
+        (a, b) =>
+          Number(!!sufijo && b.toLowerCase().endsWith(sufijo)) - Number(!!sufijo && a.toLowerCase().endsWith(sufijo)),
+      );
       const ok = orden.find(existe);
       if (ok) return ok;
       if (start === 0) break;
     }
-  } finally { fs.closeSync(fd); }
+  } finally {
+    fs.closeSync(fd);
+  }
   return null;
 }
 
@@ -55,18 +74,25 @@ function buscarBajo(raiz, base, { prof = 6, max = 30000 } = {}) {
   while (pila.length) {
     const [dir, d] = pila.pop();
     let ents = [];
-    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    try {
+      ents = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
     for (const e of ents) {
       if (++vistos > max) return null;
       if (e.isFile() && e.name.toLowerCase() === low) return path.join(dir, e.name);
-      if (e.isDirectory() && d < prof && !SALTAR.has(e.name) && !e.name.startsWith(".")) pila.push([path.join(dir, e.name), d + 1]);
+      if (e.isDirectory() && d < prof && !SALTAR.has(e.name) && !e.name.startsWith("."))
+        pila.push([path.join(dir, e.name), d + 1]);
     }
   }
   return null;
 }
 
 export function buscarArchivo(sessionId, nombre) {
-  const n = String(nombre ?? "").trim().replace(/^[`"'«]+|[`"'»]+$/g, "");
+  const n = String(nombre ?? "")
+    .trim()
+    .replace(/^[`"'«]+|[`"'»]+$/g, "");
   if (!n || n.length > 600) return null;
   if (/^([A-Za-z]:[\\/]|\/[a-z]\/)/.test(n) && existe(winPath(n))) return winPath(n);
   const base = n.split(/[\\/]/).pop();

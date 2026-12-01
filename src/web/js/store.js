@@ -3,8 +3,12 @@ const KEY = "monitor-sesiones:v2";
 
 export const STATES = ["necesita_input", "esperando", "trabajando", "en_pausa", "vacia", "cerrada"];
 export const STATE_LABEL = {
-  necesita_input: "Te necesita", esperando: "Tu turno", trabajando: "Trabajando",
-  en_pausa: "En pausa", vacia: "Sin uso", cerrada: "Cerrada",
+  necesita_input: "Te necesita",
+  esperando: "Tu turno",
+  trabajando: "Trabajando",
+  en_pausa: "En pausa",
+  vacia: "Sin uso",
+  cerrada: "Cerrada",
 };
 
 export const FIELDS = {
@@ -31,21 +35,41 @@ export const BUILTIN_VIEWS = [
 ];
 
 const DEFAULTS = {
-  layout: "bandeja",          // bandeja | tabla | tablero | archivos
-  assetType: "todos",         // filtro de la vista Archivos
-  theme: "dark",              // system | light | dark (oscuro por defecto: recomendacion del sistema de diseño)
-  density: "comoda",          // comoda | compacta
-  fields: { proyecto: true, accion: true, pedido: true, respuesta: true, ab: true, prs: true, contexto: true, archivos: true, rama: false, nota: true, git: true },
+  layout: "bandeja", // bandeja | tabla | tablero | archivos
+  assetType: "todos", // filtro de la vista Archivos
+  theme: "dark", // system | light | dark (oscuro por defecto: recomendacion del sistema de diseño)
+  density: "comoda", // comoda | compacta
+  fields: {
+    proyecto: true,
+    accion: true,
+    pedido: true,
+    respuesta: true,
+    ab: true,
+    prs: true,
+    contexto: true,
+    archivos: true,
+    rama: false,
+    nota: true,
+    git: true,
+  },
   quickReplies: ["dale", "sí, continúa", "súbelo", "explícamelo más corto", "¿qué falta para terminar?", "no, espera"],
-  views: [],                  // vistas guardadas por el usuario: { id, name, icon, filter }
+  views: [], // vistas guardadas por el usuario: { id, name, icon, filter }
   activeView: "todo",
-  hiddenViews: [],            // vistas de fabrica ocultas
-  projectColors: {},          // repo -> #rrggbb elegido por la persona
-  autoColors: {},             // repo -> color asignado automaticamente (estable, sin repetir mientras alcance la paleta)
+  hiddenViews: [], // vistas de fabrica ocultas
+  projectColors: {}, // repo -> #rrggbb elegido por la persona
+  autoColors: {}, // repo -> color asignado automaticamente (estable, sin repetir mientras alcance la paleta)
   kanban: { groupBy: "estado", focus: false, order: {} },
   table: { sort: "prioridad", dir: 1 },
   collapsed: { cerrada: true },
-  notify: { enabled: false, sound: true, onlyHidden: false, necesita: true, termino: true, pregunta: true, sinver: false },
+  notify: {
+    enabled: false,
+    sound: true,
+    onlyHidden: false,
+    necesita: true,
+    termino: true,
+    pregunta: true,
+    sinver: false,
+  },
   thresholds: { pausaH: 3, conflictoH: 24, contextoPct: 85, cerradasH: 12 },
   showArchived: false,
 };
@@ -65,7 +89,10 @@ export function save(patchFn) {
   localStorage.setItem(KEY, JSON.stringify(settings));
   for (const fn of listeners) fn();
 }
-export const resetSettings = () => { localStorage.removeItem(KEY); location.reload(); };
+export const resetSettings = () => {
+  localStorage.removeItem(KEY);
+  location.reload();
+};
 export const exportSettings = () => JSON.stringify(settings, null, 2);
 export function importSettings(text) {
   const obj = JSON.parse(text);
@@ -73,21 +100,30 @@ export function importSettings(text) {
   location.reload();
 }
 
-export const allViews = () => [
-  ...BUILTIN_VIEWS.filter((v) => !settings.hiddenViews.includes(v.id)),
-  ...settings.views,
-];
+export const allViews = () => [...BUILTIN_VIEWS.filter((v) => !settings.hiddenViews.includes(v.id)), ...settings.views];
 
 // Paleta pensada para distinguirse en claro y oscuro.
-const PALETTE = ["#4f7cff", "#e5484d", "#30a46c", "#f5a524", "#8e4ec6", "#12a5b0", "#a3e635", "#7c8b2c", "#d9730d", "#5b6b85"];
+const PALETTE = [
+  "#4f7cff",
+  "#e5484d",
+  "#30a46c",
+  "#f5a524",
+  "#8e4ec6",
+  "#12a5b0",
+  "#a3e635",
+  "#7c8b2c",
+  "#d9730d",
+  "#5b6b85",
+];
 export function projectColor(repo) {
   if (!repo) return "transparent";
   if (settings.projectColors[repo]) return settings.projectColors[repo];
   if (!settings.autoColors[repo]) {
     // El primer color de la paleta que nadie use; si se acaban, el menos usado.
     const used = Object.values(settings.autoColors);
-    const free = PALETTE.find((c) => !used.includes(c))
-      ?? PALETTE.reduce((a, b) => (used.filter((x) => x === a).length <= used.filter((x) => x === b).length ? a : b));
+    const free =
+      PALETTE.find((c) => !used.includes(c)) ??
+      PALETTE.reduce((a, b) => (used.filter((x) => x === a).length <= used.filter((x) => x === b).length ? a : b));
     settings.autoColors[repo] = free;
     localStorage.setItem(KEY, JSON.stringify(settings));
   }
