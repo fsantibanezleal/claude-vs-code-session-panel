@@ -150,3 +150,59 @@ export function markRepos(sessions, choques) {
   }
   return rows;
 }
+
+/**
+ * Otras sesiones abiertas que editaron esa ruta o ese repo (para el chequeo previo de un chat: «¿alguien mas esta
+ * tocando esto?»). A diferencia de detectClashes, basta UNA sesion: el choque aun no existe, lo crearia quien pregunta.
+ *   ruta     ruta absoluta, "repo", "repo/carpeta" o "repo/carpeta/archivo"
+ *   excluir  id (o prefijo) de la sesion que pregunta
+ * nivel "archivo": edito esa ruta (o algo dentro de esa carpeta). nivel "repo": esta VIVA y edito otro archivo del repo.
+ * @param {SessionRow[]} sessions
+ * @param {string | null | undefined} ruta
+ * @param {{ horas?: number, excluir?: string | null }} [opts]
+ * @returns {(ClashSession & { nivel: "archivo" | "repo" })[]}
+ */
+export function whoEdits(sessions, ruta, { horas = CLASH_HOURS, excluir = null } = {}) {
+  if (!ruta) return [];
+  const norm = (/** @type {string} */ p) => String(p).toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "");
+  const abs = path.isAbsolute(String(ruta));
+  const loc = abs ? repoOf(ruta) : null;
+  const target = norm(ruta);
+  const repo = abs ? (loc ? loc.repo.toLowerCase() : null) : target.split("/")[0];
+  const rel = abs ? (loc ? norm(loc.rel) : null) : target.split("/").slice(1).join("/");
+  const ex = excluir ? String(excluir).toLowerCase() : null;
+  const limite = Date.now() - horas * 3600e3;
+  /** @type {(ClashSession & { nivel: "archivo" | "repo" })[]} */
+  const out = [];
+  for (const s of sessions) {
+    if (s.state === "cerrada" || (ex && s.session_id.toLowerCase().startsWith(ex))) continue;
+    /** @type {"archivo" | "repo" | null} */
+    let nivel = null;
+    const archivos = new Set(),
+      delRepo = new Set();
+    for (const e of s.edited_files ?? []) {
+      if (!e.file || (e.at && Date.parse(e.at) < limite) || enFlujos(e.file)) continue;
+      const f = norm(e.file);
+      const l = repoOf(e.file);
+      const lrepo = l?.repo.toLowerCase() ?? null;
+      const lrel = l ? norm(l.rel) : null;
+      // Fuera de las raices de trabajo no hay repo conocido: "repo/rel" se busca como segmentos de la ruta absoluta.
+      const mismoArchivo =
+        (abs && (f === target || f.startsWith(`${target}/`))) ||
+        (lrepo && repo && lrepo === repo && rel && lrel && (lrel === rel || lrel.startsWith(`${rel}/`))) ||
+        (!l && !abs && rel && (f.endsWith(`/${target}`) || f.includes(`/${target}/`)));
+      if (mismoArchivo) {
+        nivel = "archivo";
+        archivos.add(l ? `${l.repo}/${l.rel}` : e.file);
+        continue;
+      }
+      const mismoRepo = (lrepo && repo && lrepo === repo) || (!l && !abs && repo && f.includes(`/${repo}/`));
+      if (mismoRepo && s.pid) {
+        nivel ??= "repo";
+        delRepo.add(l ? `${l.repo}/${l.rel}` : e.file);
+      }
+    }
+    if (nivel) out.push({ nivel, ...resumen(s, [...(archivos.size ? archivos : delRepo)]) });
+  }
+  return out.sort((a, b) => (a.nivel === "archivo" ? 0 : 1) - (b.nivel === "archivo" ? 0 : 1));
+}

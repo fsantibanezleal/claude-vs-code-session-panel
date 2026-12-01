@@ -12,7 +12,7 @@
  *   POST /api/sesiones/<id>/enviar     { text }   paste and send it in the session's chat (automation/actions.mjs)
  *   POST /api/sesiones/<id>/adjunto?name=  (cuerpo binario, 25 MB) → { path } en ATTACHMENTS.dir (attachments.mjs)
  *   POST /api/sesiones/<id>/cerrar     close its editor tab (its Close button, through UI Automation)
- *   GET  /api/choques?ruta=&horas=     sesiones abiertas que tocan el mismo archivo o repo (choques.mjs)
+ *   GET  /api/choques?ruta=&horas=&excluir=  choques + otras sesiones abiertas que ya editaron esa ruta o repo (clashes.mjs)
  *   POST /api/sesiones/<id>/responder { decision | keys | options, expect? }  answer its dialog (expect = reviewed request id)
  *   POST /api/sesiones/<id>/abrir     { prompt? }  bring its chat to the front in the window that holds it (never a blind link)
  *   GET  /api/sesiones/<id>/ubicacion  read only: where its chat is (window, tab) and what an action would do
@@ -27,7 +27,7 @@
  */
 
 import { dayActivity } from "../../activity/activity.mjs";
-import { detectClashes, markRepos } from "../../activity/clashes.mjs";
+import { detectClashes, markRepos, whoEdits } from "../../activity/clashes.mjs";
 import { dailyMarkdown } from "../../activity/daily.mjs";
 import { searchTranscripts } from "../../activity/search.mjs";
 import {
@@ -74,14 +74,16 @@ export function register(router) {
     c.json(200, data);
   });
   // Chequeo previo de un chat antes de editar (regla 2): ¿hay otra sesion abierta tocando ese repo o archivo?
-  router.get("/api/choques", (c) =>
+  // otras: sesiones abiertas (menos ?excluir=<id>) que ya editaron esa ruta o repo, aunque aun no haya choque.
+  router.get("/api/choques", (c) => {
+    const sessions = collectSessions({ hours: 48 }).sessions;
+    const ruta = c.query.get("ruta"),
+      horas = num(c.query.get("horas"), undefined, 1, 72);
     c.json(200, {
-      choques: detectClashes(collectSessions({ hours: 48 }).sessions, {
-        ruta: c.query.get("ruta"),
-        horas: num(c.query.get("horas"), undefined, 1, 72),
-      }),
-    }),
-  );
+      choques: detectClashes(sessions, { ruta, horas }),
+      otras: ruta ? whoEdits(sessions, ruta, { horas, excluir: c.query.get("excluir") }) : [],
+    });
+  });
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
   router.get("/api/actividad", (c) => {
     const dia = c.query.get("dia");
