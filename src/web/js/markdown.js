@@ -16,7 +16,9 @@
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 /** @param {unknown} s */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
-const ABSOLUTE = /^(https?:|vscode:|mailto:|#)/i;
+// vscode: only the two forms the panel itself uses; any other extension's URI stays out.
+const ABSOLUTE = /^(https?:|vscode:\/\/anthropic\.claude-code\/|vscode:\/\/file\/|mailto:|#)/i;
+const MAX_QUOTE_DEPTH = 6;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```+|:::)\s*([\w-]*)/;
 const ROW = /^\s*\|.*\|\s*$/;
@@ -95,7 +97,7 @@ function inline(text, opts, links = true) {
     }
   }
   t = esc(t)
-    .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "<strong>$1</strong>")
+    .replace(/\*\*(?=\S)([\s\S]{0,300}?\S)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^\w])__(?=\S)([\s\S]*?\S)__(?!\w)/g, "$1<strong>$2</strong>")
     .replace(/(^|[^*\w])\*(?=[^\s*])([^*]*?[^\s*])\*(?!\*)/g, "$1<em>$2</em>")
     .replace(/(^|[^\w])_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, "$1<em>$2</em>")
@@ -204,6 +206,12 @@ function list(items, opts) {
  * @returns {string}
  */
 export function renderMarkdown(src, opts = {}) {
+  return render(src, opts, 0);
+}
+
+/** @param {unknown} src @param {MarkdownOptions} opts @param {number} depth blockquote levels already open */
+function render(src, opts, depth) {
+  const quoting = depth < MAX_QUOTE_DEPTH; // deeper > stay literal text
   const lines = String(src ?? "")
     .replace(/\r/g, "")
     .split("\n");
@@ -249,11 +257,11 @@ export function renderMarkdown(src, opts = {}) {
       i++;
       continue;
     }
-    if (/^\s*>/.test(l)) {
+    if (quoting && /^\s*>/.test(l)) {
       /** @type {string[]} */
       const q = [];
       while (i < lines.length && /^\s*>/.test(lines[i])) q.push(lines[i++].replace(/^\s*>\s?/, ""));
-      out.push(`<blockquote>${renderMarkdown(q.join("\n"), opts)}</blockquote>`);
+      out.push(`<blockquote>${render(q.join("\n"), opts, depth + 1)}</blockquote>`);
       continue;
     }
     if (LIST.test(l)) {
@@ -290,7 +298,7 @@ export function renderMarkdown(src, opts = {}) {
       !FENCE.test(lines[i]) &&
       !HR.test(lines[i]) &&
       !LIST.test(lines[i]) &&
-      !/^\s*(#{1,6}\s|>)/.test(lines[i]) &&
+      !(quoting ? /^\s*(#{1,6}\s|>)/ : /^\s*#{1,6}\s/).test(lines[i]) &&
       !(ROW.test(lines[i]) && SEP.test(lines[i + 1] ?? ""))
     )
       para.push(lines[i++]);

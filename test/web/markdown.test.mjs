@@ -31,3 +31,31 @@ test("HTML and dangerous links are escaped, not rendered", () => {
   assert.doesNotMatch(html, /" onmouseover=/);
   assert.match(html, /&lt;script&gt;/);
 });
+
+test("only the two vscode:// forms the panel uses become links", () => {
+  const bad = renderMarkdown("[x](vscode://other.ext/run)");
+  assert.doesNotMatch(bad, /<a /);
+  assert.match(bad, /class="ref"/);
+  assert.match(
+    renderMarkdown("[x](vscode://anthropic.claude-code/open?session=abc)"),
+    /<a href="vscode:\/\/anthropic\.claude-code\/open\?session=abc"/,
+  );
+  assert.match(renderMarkdown("[x](VSCODE://file/C:/a.md)"), /<a href="VSCODE:\/\/file\/C:\/a\.md"/);
+});
+
+test("20000 leading > render without throwing and nest at most 6 blockquotes", () => {
+  const html = renderMarkdown(`${">".repeat(20000)} deep`);
+  assert.equal((html.match(/<blockquote>/g) ?? []).length, 6);
+  assert.match(html, /deep/);
+});
+
+test("bold is linear: 20000 repetitions of '**a ' render fast", () => {
+  const src = "**a ".repeat(20000);
+  const t0 = performance.now();
+  renderMarkdown(src);
+  assert.ok(performance.now() - t0 < 200, `took ${performance.now() - t0} ms`);
+});
+
+test("normal bold still renders", () => {
+  assert.match(renderMarkdown("**bold** text"), /<strong>bold<\/strong> text/);
+});
