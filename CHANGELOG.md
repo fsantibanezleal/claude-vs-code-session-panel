@@ -4,7 +4,32 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ## [Unreleased]
 
+### Fixed
+- Approving, answering, sending, closing and opening from the panel created new, empty chats when VS Code had more than
+  one window: the scripts saw only one window (`Get-Process` MainWindowHandle) and fell back to a
+  `vscode://...open?session=` link, which VS Code hands to the last active window. Sessions are now found by their tab in
+  every window (EnumWindows + UI Automation) and selected without a link; a link is only sent after the owner window
+  (from VS Code's `storage.json` and workspace files) is verified in front, and never blind. The browser no longer
+  opens session links itself.
+- Auto-accept did not work: it now triggers on the live registry (`status: waiting`, `waitingFor: permission prompt`),
+  retries with backoff, verifies every approval, shows outcomes, restores the tab you had selected, and never asks for
+  confirmation.
+- A panel approval is bound to the request you reviewed (`expect`): refused when the session moved on to another prompt.
+- Clicks land on target on scaled displays (the automation is DPI aware).
+
+### Changed
+- Layered layout with English file names: `src/server`, `src/sessions` (the old 906-line core split by concern),
+  `src/activity`, `src/projects`, `src/automation`, `src/integrations`, `src/cli`, `src/web` (front end), tests per
+  area; exported backend identifiers in English. HTTP API, JSON payloads and on-disk formats unchanged.
+- One long-lived UI Automation worker (`src/automation/powershell/worker.ps1` + `VsCodeUi.psm1`) replaces the four
+  scripts that each spawned PowerShell and recompiled C# per click; one queue, per-request timeout and restart.
+
 ### Added
+- `ClaudeSessionPanel.cmd` (double-click launcher) and `scripts/shortcut.ps1` (Desktop and Start menu shortcuts).
+- Global auto-accept switch (`POST /api/autoaccept`), outcomes (`GET /api/autoaccept`), session reveal
+  (`POST /api/sesiones/<id>/abrir`), read-only `GET /api/sesiones/<id>/ubicacion` and `GET /api/automation/snapshot`,
+  and `scripts/vscode-ui.ps1` (read-only diagnostics).
+- Unit tests for the sessions layer and the automation (window resolution, auto-accept state machine, worker protocol).
 - `scripts/bootstrap.ps1`: checks the prerequisites without installing system software (Node >= 22.5, npm, git,
   VS Code, the Claude Code extension against the tested version, the Claude home, the focus shortcut, gh, az with
   azure-devops, the claude CLI for the scribe), writes `config.json` from `config.example.json` when missing

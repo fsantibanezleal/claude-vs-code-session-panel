@@ -1,62 +1,131 @@
-# Arquitectura
+# Architecture
 
-Un proceso Node (sin dependencias npm) que escucha solo en `127.0.0.1`, lee lo que Claude Code y VS Code ya
-escriben en el equipo y sirve un front en JavaScript plano (módulos ES, sin build).
+One Node process (no npm dependencies) listens on `127.0.0.1` only, reads what Claude Code and VS Code already
+write on the machine, and serves a plain JavaScript front end (ES modules, no build step). VS Code is driven through
+one long-lived Windows PowerShell worker that uses UI Automation.
 
 ```mermaid
 flowchart LR
-  subgraph Equipo["Equipo de la persona"]
+  subgraph Machine["The user's machine"]
     CC["Claude Code<br/>~/.claude/sessions/*.json<br/>~/.claude/projects/*/*.jsonl"]
-    VS["VS Code<br/>state.vscdb (no leídas)<br/>~/.claude/ide/*.lock"]
-    P["Panel (Node)<br/>127.0.0.1:7820"]
+    VS["VS Code<br/>state.vscdb (unread marks)<br/>storage.json (open windows)<br/>~/.claude/ide/*.lock"]
+    P["Panel server (Node)<br/>127.0.0.1:7820"]
     DB[("panel.db<br/>SQLite")]
-    FL["Proyectos<br/>ficha.md + hilos/*.md<br/>(repo git local)"]
-    PS["PowerShell + UI Automation<br/>aprobar / enviar / cerrar"]
+    FL["Projects<br/>ficha.md + hilos/*.md<br/>(local git repo)"]
+    W["UI worker<br/>PowerShell STA + UI Automation"]
   end
-  B["Navegador"] -->|HTTP + token| P
-  P -->|lee| CC
-  P -->|lee| VS
+  B["Browser"] -->|HTTP + per-start token| P
+  P -->|reads| CC
+  P -->|reads| VS
   P <--> DB
-  P <-->|lee, escribe, commit| FL
-  P -->|claude -p (escribano)| CC
-  P --> PS --> VS
-  P -.->|opcional| AZ["az / gh<br/>estado de PR y work items"]
+  P <-->|reads, writes, commits| FL
+  P -->|claude -p (scribe)| CC
+  P -->|JSON lines| W
+  W -->|select tab, click Yes/No, paste| VS
+  P -.->|optional| AZ["az / gh<br/>PR and work item status"]
 ```
 
-## Fuentes de datos (solo lectura)
+## Source layout
 
-| Fuente | Qué aporta |
+```
+src/
+  config.mjs                  single source of paths, ports and switches (config.json + PANEL_* variables)
+  server/
+    main.mjs                  entry point: HTTP server, Host check, background loops
+    http.mjs                  responses, size-limited body, write token, minimal router
+    routes/page.mjs           HTML, web assets (/static/js, /static/css), /ver, /health, /api/config, /api/diagnostico
+    routes/sessions.mjs       sessions, activity, search, git, permissions, VS Code actions, auto-accept
+    routes/projects.mjs       projects (card + threads), scribe, history, opening chats
+  sessions/                   index.mjs is the public API; the rest are internal
+    registry.mjs              live registry (~/.claude/sessions/<pid>.json); never reads *.key
+    transcript.mjs            locating and reading transcripts (head and tail, cached), written-file scans
+    state.mjs                 derived state of a session and its sort order
+    collect.mjs               one row per session (collectSessions, sessionRow), daily summary
+    detail.mjs, pending.mjs   last exchanges; the pending permission or question
+    assets.mjs                generated files a session may preview (SECRET_RE, resolveServable)
+    db.mjs                    panel.db: session cache and user metadata (pin, archive, note, title, seen, auto-accept)
+    vscode-state.mjs          unread marks from VS Code's state.vscdb
+    workspace.mjs             workspace roots: which repo a path belongs to, learned roots
+    attachments.mjs           files sent to a chat from the panel (kept 30 days)
+  activity/                   activity.mjs (day timeline, tokens, cost), search.mjs, daily.mjs, clashes.mjs
+  projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish
+  automation/                 everything that touches VS Code's UI
+    windows.mjs               which VS Code window owns a session, from storage.json and workspace files (pure)
+    ui-worker.mjs             client of the PowerShell worker: one queue, timeouts, restart
+    actions.mjs               reveal, respond, send, close, locate, snapshot
+    auto-accept.mjs           automatic approval of permission prompts (state machine + wiring)
+    open-chat.mjs             vscode:// links: session links through actions, new chats through Code.exe
+    permissions.mjs           remote approval mode (PermissionRequest hook), risk rules
+    reveal.mjs                open the folder of a file a session mentions
+    powershell/VsCodeUi.psm1  UI Automation over every VS Code window (the only UI code)
+    powershell/worker.ps1     the worker: JSON requests on stdin, replies on stdout
+  integrations/               exec.mjs (az / gh without a shell), git.mjs (status and PR), ado.mjs (work items)
+  cli/sessions.mjs            terminal summary (npm run sessions)
+  web/                        the front end: index.html, css/app.css, js/*.js
+scripts/                      bootstrap, run_local, panel, shortcut, smoke, check, vscode-ui, restart-vscode, dev/test-vm
+test/                         per area: sessions/, projects/, automation/
+ClaudeSessionPanel.cmd        double-click launcher
+```
+
+Dependencies point one way: `server` uses every area; `automation`, `activity` and `projects` use `sessions`;
+`sessions` uses only `config`. The front end talks to the server over HTTP only.
+
+## Data sources (read only)
+
+| Source | What it gives |
 |---|---|
-| `~/.claude/sessions/<pid>.json` | Sesiones vivas: pid, cwd, ocupada/libre, esperando permiso. Nunca se abren los `*.key`. |
-| `~/.claude/projects/<slug>/<id>.jsonl` | Transcripción: título, pedidos, respuestas, herramientas, archivos editados, PR y work items citados, uso de contexto. Se lee solo la cabeza y la cola, con caché por tamaño y fecha. |
-| `state.vscdb` de VS Code | Qué sesiones terminaron sin que las vieras (marca de la extensión). |
-| `~/.claude/ide/*.lock` | Ventanas de VS Code vivas con la extensión. |
+| `~/.claude/sessions/<pid>.json` | Live sessions: pid, cwd, `status` (`busy`, `idle`, `waiting`), `waitingFor` (for example `permission prompt`). |
+| `~/.claude/projects/<slug>/<id>.jsonl` | Transcript: title, prompts, replies, tools, edited files, PRs and work items, context use. Head and tail only, cached by size and date. |
+| VS Code `state.vscdb` | Which sessions finished without being seen. |
+| VS Code `globalStorage/storage.json` | The open windows and the workspace file or folder of each one. |
+| `~/.claude/ide/*.lock` | Live VS Code windows that run the extension. |
 
-## Lo que escribe el panel
+## What the panel writes
 
-| Dónde | Qué |
+| Where | What |
 |---|---|
-| `panel.db` (SQLite, `node:sqlite`) | Lo que decides en el panel: fijar, archivar, notas, título propio, «visto», auto-aceptar. |
-| Carpeta de proyectos | Fichas e hilos. Cada cambio es un commit con su autor (`panel`, `escriba`, `chat`); las ediciones externas se barren cada minuto. |
-| Adjuntos | Archivos que mandas a un chat desde el panel; se borran a los 30 días. |
+| `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch. |
+| Projects folder | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute. |
+| Attachments | Files you send to a chat from the panel; deleted after 30 days. |
+| Temp folder | `claude-session-panel-automation.log` (worker lifecycle and every action's result). |
 
-## Módulos (`src/`)
+## Driving VS Code
 
-| Módulo | Responsabilidad |
-|---|---|
-| `config.mjs` | Única fuente de rutas, puertos e interruptores (`config.json` + `PANEL_*`). |
-| `workspace.mjs` | Raíces de trabajo: qué repo toca una ruta, qué se puede previsualizar, raíces aprendidas. |
-| `core.mjs` | Junta las fuentes en una fila por sesión, estado derivado, detalle de conversación, permiso pendiente. |
-| `choques.mjs` | Sesiones que editan el mismo archivo o repo. |
-| `git.mjs` | `git status` por repo y estado de PR (ADO con `az`, GitHub con `gh`), todo en caché y en segundo plano. |
-| `integrations/cli.mjs` | Lanza `az` y `gh` sin shell. |
-| `actividad.mjs`, `buscar.mjs`, `hoy.mjs` | Actividad reciente, búsqueda de texto completo, resumen del día. |
-| `permisos.mjs`, `teclado.mjs`, `*.ps1` | Aprobar, enviar y cerrar pestañas con UI Automation; una sola cola para no pelear por el foco. |
-| `flujos/` | Proyectos: `modelo` (lectura), `cambios` (escrituras), `historial` (git), `escriba` (resúmenes con `claude -p`), `sugerir`, `abrir`, `terminar`, `ado`. |
-| `http/base.mjs`, `rutas/*.mjs` | Enrutador mínimo, cuerpo con límite, token en los POST; rutas agrupadas por área. |
-| `static/`, `dashboard.html` | Front sin build. |
+All VS Code windows belong to one `Code.exe` process, and a `vscode://anthropic.claude-code/open?session=<id>`
+link is handed to the window that was active last. The extension then opens that session in that window; a window
+that does not hold it shows a new, empty chat. So the panel never sends such a link blind. Every action resolves the
+session the same way (`Resolve-SessionView` in `VsCodeUi.psm1`):
 
-## Estados de una sesión
+1. the session's editor tab in any VS Code window (EnumWindows, then the UI Automation `TabItem` whose name is the
+   session title), selected through UI Automation, with no focus change and no link;
+2. otherwise a window whose title shows the session as the active editor (a chat in the side bar);
+3. otherwise its owner window (`windows.mjs`: the window whose workspace folders contain the session's cwd), brought
+   to the front and verified, and only then the link, once;
+4. otherwise nothing is sent and the reason comes back (`window_unknown`, `ambiguous`, `focus_refused`...).
 
-`necesita_input` (pidió permiso o te preguntó) → `trabajando` → `esperando` (tu turno) → `en_pausa` (sin
-actividad hace `staleHours`) → `cerrada` (el proceso terminó). `vacia`: abierta sin ningún pedido.
+An approval clicks only the plain Yes (or No) of a dialog that shows both, inside the session's editor group, and is
+verified by those buttons disappearing (by element identity, so a new prompt that appears right after is not
+approved by the same request). A panel approval also carries the id of the request the user reviewed and is refused
+when the session has moved on to another prompt. Sending text pastes into the chat input after
+`Ctrl+Alt+Shift+F9` (`claude-vscode.focus`) and confirms delivery in the transcript; the clipboard is restored.
+
+The worker is one Windows PowerShell started with `-STA` on first use. It loads UI Automation and its Win32 helpers
+once, answers one JSON request per line, and runs one request at a time. A request that times out kills the worker;
+the next request starts a new one.
+
+## Auto-accept
+
+Per session (the zap button) or for every VS Code chat (the top-bar switch). The loop reads the live registry every
+1.5 seconds. A session with auto-accept on whose registry entry says `waiting` with `waitingFor` containing
+`permission` has an open prompt; each waiting period (`statusUpdatedAt`) is one prompt instance. Each instance gets up
+to three approvals through the worker, with a backoff, and ends `approved`, `failed` (with the reason), `skipped`
+(a question with options: never answered automatically) or `resolved` (answered elsewhere). After an approval in a
+tab that was in the background, the tab the user had selected in that group is selected again. There is no
+confirmation dialog in the panel; failures raise a notice and every outcome shows on the session's pill and in
+`GET /api/autoaccept`.
+
+## Session states
+
+`necesita_input` (asked for a permission or asked you something), `trabajando` (working), `esperando` (your turn),
+`en_pausa` (no activity for `staleHours`), `cerrada` (the process ended), `vacia` (opened with no prompt yet).
+The values are Spanish on purpose: they are part of the HTTP contract with the front end.

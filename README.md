@@ -59,6 +59,11 @@ powershell -ExecutionPolicy Bypass -File scripts\panel.ps1 -Action Open
 powershell -ExecutionPolicy Bypass -File scripts\panel.ps1 -Action Install
 ```
 
+**Launcher (no terminal needed).** Double-click `ClaudeSessionPanel.cmd`, or run `ClaudeSessionPanel.cmd shortcut` once
+to get a "Claude Session Panel" shortcut on the Desktop and in the Start menu. It starts the panel in its own process
+when it is not running and opens it in the browser; closing a terminal, VS Code or a Claude session does not stop it
+(`ClaudeSessionPanel.cmd stop` does). Every script: [docs/scripts.md](docs/scripts.md).
+
 El panel queda en <http://127.0.0.1:7820/>. Otras acciones: `Status`, `Stop`, `Restart`, `Uninstall`.
 Los logs quedan en `%LOCALAPPDATA%\claude-session-panel\logs`. `Install` también agrega a VS Code el atajo
 `Ctrl+Alt+Shift+F9 → claude-vscode.focus`, que el panel usa para escribir en un chat (respalda antes `keybindings.json`).
@@ -109,7 +114,10 @@ Para ver la configuración efectiva: <http://127.0.0.1:7820/api/diagnostico>.
 - Nunca abre los `*.key` de `~/.claude/sessions` ni sirve archivos con pinta de secreto (`.env`, `*token*`, `*.pem`…).
   Solo previsualiza archivos que una sesión creó o editó y que viven dentro de tus `workspaceRoots`.
 - Aprobar desde el panel es el mismo clic que harías en VS Code: no salta ninguna política de permisos.
-  El auto-aceptar es por sesión, se activa a mano y nunca responde preguntas de opciones.
+  Auto-accept is switched on by hand, per session (zap button) or for every VS Code chat (top bar); once on it approves
+  every permission prompt of those chats with no confirmation, and never answers questions with options. The panel
+  finds each chat in the VS Code window that holds it and never sends a session link to another window (that used to
+  open new, empty chats). How it works: [docs/architecture.md](docs/architecture.md).
 - Las llamadas a `az` y `gh` van sin shell (argumentos por argv).
 
 ## Desarrollo

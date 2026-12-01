@@ -1,17 +1,20 @@
 # Scripts: set up, run, validate
 
-Every script lives in `scripts/` and runs from the repository root. The PowerShell scripts work in Windows
-PowerShell 5.1 and PowerShell 7; call them with `powershell -ExecutionPolicy Bypass -File scripts\<name>.ps1`.
+The PowerShell scripts work in Windows PowerShell 5.1 and PowerShell 7; run them from the repository root with
+`powershell -ExecutionPolicy Bypass -File scripts\<name>.ps1`.
 
 | Script | What it does | Changes outside the checkout |
 |---|---|---|
-| `bootstrap.ps1` | Checks the prerequisites (never installs system software), writes `config.json` when there is none, validates the checkout (`npm test`, `npm run check`, `npm run smoke`). | Creates `config.json` only if missing; with `-FocusKeybinding`, adds one VS Code shortcut (backup first). |
-| `run_local.ps1` | Runs the server in the current terminal; Ctrl+C stops it. `smoke` mode runs the smoke gate. | The panel's own data folder (as configured). |
-| `smoke.mjs` (`npm run smoke`) | End-to-end gate against a generated, isolated Claude home and data folder (details below). | None: one temporary folder, deleted at the end. |
-| `panel.ps1` | Background lifecycle: `Init`, `Start`, `Open`, `Stop`, `Restart`, `Status`, `Install`, `Uninstall`, `Keybinding`. | `Install` registers a logon scheduled task; `Init`, `Install` and `Keybinding` add the VS Code shortcut. |
-| `check.mjs` (`npm run check`) | Syntax of every module, and no e-mails, personal paths, tokens or locally forbidden words in tracked files. | None. |
-| `reiniciar-vscode.ps1` | Rescues a VS Code with live processes and no window (see `problemas-conocidos.md`). | Stops and restarts VS Code. |
-| `dev/test-vm.ps1` | Builds a clean Windows 11 VirtualBox VM for from-scratch tests (see `prueba-desde-cero.md`). | A VirtualBox VM. |
+| `ClaudeSessionPanel.cmd` (repo root) | Double-click launcher: `open` (default: start if needed, then open the browser), `status`, `stop`, `restart`, `foreground`, `shortcut`, `unshortcut`. | Starts the panel in its own process. |
+| `scripts/shortcut.ps1` | Creates or removes "Claude Session Panel" shortcuts (Desktop and Start menu) to the launcher, minimized. | Two `.lnk` files. Nothing in Startup. |
+| `scripts/bootstrap.ps1` | Checks the prerequisites (never installs system software), writes `config.json` when there is none, validates the checkout (`npm test`, `npm run check`, `npm run smoke`). | Creates `config.json` only if missing; with `-FocusKeybinding`, one VS Code shortcut (backup first). |
+| `scripts/panel.ps1` | Background lifecycle: `Init`, `Start`, `Open`, `Stop`, `Restart`, `Status`, `Install`, `Uninstall`, `Keybinding`. | `Install` registers a logon scheduled task; `Init`, `Install` and `Keybinding` add the VS Code shortcut. |
+| `scripts/run_local.ps1` | Runs the server in the current terminal; Ctrl+C stops it. `smoke` mode runs the smoke gate. | The panel's data folder (as configured). |
+| `scripts/smoke.mjs` (`npm run smoke`) | End-to-end gate on a generated, isolated Claude home and data folder (below). | None: one temporary folder, deleted at the end. |
+| `scripts/check.mjs` (`npm run check`) | Syntax of every module; no e-mails, personal paths, tokens or locally forbidden words in tracked files. | None. |
+| `scripts/vscode-ui.ps1` | Read-only diagnostics of the UI automation: `snapshot` (every VS Code window, its tabs, visible permission dialogs) and `locate` (where a session is and what an action would do). Run with `powershell -STA`. | None (nothing is clicked or opened). |
+| `scripts/restart-vscode.ps1` | Rescues a VS Code with live processes and no window (see `known-issues.md`). | Stops and restarts VS Code. |
+| `scripts/dev/test-vm.ps1` | Builds a clean Windows 11 VirtualBox VM for from-scratch tests (see `clean-install-test.md`). | A VirtualBox VM. |
 
 ## First time
 
@@ -19,11 +22,16 @@ PowerShell 5.1 and PowerShell 7; call them with `powershell -ExecutionPolicy Byp
 git clone https://github.com/JosephFloresA/claude-vs-code-session-panel.git
 cd claude-vs-code-session-panel
 powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -FocusKeybinding
-powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 -Open
+ClaudeSessionPanel.cmd shortcut
 ```
 
+Then open the panel from the "Claude Session Panel" shortcut (Desktop or Start menu), or double-click
+`ClaudeSessionPanel.cmd`. The panel runs in its own process: closing the browser, a terminal, VS Code or a Claude
+session does not stop it. `ClaudeSessionPanel.cmd stop` stops it; `scripts\panel.ps1 -Action Install` also starts it at
+every logon.
+
 `bootstrap.ps1` reports each check as OK, WARN (works, with a limitation), MISS (blocks) or INFO (optional integration
-absent). It exits 1 when a required tool is missing or a validation step fails. `npm test` takes several minutes
+absent), and exits 1 when a required tool is missing or a validation step fails. `npm test` takes a few minutes
 because the projects-history tests run git for every write; `-SkipTests` skips the validation.
 
 Options that shape a NEW `config.json` (an existing one is never modified):
@@ -37,7 +45,7 @@ Options that shape a NEW `config.json` (an existing one is never modified):
 | `-Port <n>` | `port` | Another local port. |
 | `-NoScribe` | `scribe.enabled = false` | No automatic `claude -p` thread summaries. |
 
-## Day to day
+## Working on the code
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 [-Port N] [-Config <path>] [-NoScribe] [-NoKeyboard] [-TempDir <path>] [-Open]
@@ -48,12 +56,11 @@ powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 [-Port N] [-Confi
 | `-Port N` | Overrides `PANEL_PORT` and the config port. |
 | `-Config <path>` | Sets `PANEL_CONFIG`. |
 | `-NoScribe` | `PANEL_SCRIBE=0`: the scribe does not call `claude -p`. |
-| `-NoKeyboard` | `PANEL_KEYBOARD=0`: read-only panel; no send, approve, close or auto-accept through UI Automation. |
-| `-TempDir <path>` | `TEMP`/`TMP` for the server and its PowerShell helpers (UI Automation payload files and `monitor-aprobar.log`). |
+| `-NoKeyboard` | `PANEL_KEYBOARD=0`: read-only panel; no send, approve, close, open or auto-accept through UI Automation. |
+| `-TempDir <path>` | `TEMP`/`TMP` for the server and its UI worker (automation log). |
 | `-Open` | Opens the browser once `/health` answers (bounded 15 s wait). |
 
-If the panel already answers on that port, `run_local.ps1` says so and exits. To keep it running without a terminal,
-use `panel.ps1 -Action Open` (hidden background process) or `panel.ps1 -Action Install` (also at every logon).
+If the panel already answers on that port, `run_local.ps1` says so and exits.
 
 ## Before a push
 
@@ -63,11 +70,11 @@ npm run check
 npm run smoke
 ```
 
-CI runs the same three steps on Windows with Node 22 and 24, plus a parse of every `.ps1`.
+CI runs the same three steps on Windows with Node 22 and 24, plus a parse of every `.ps1` and `.psm1`.
 
 ## What the smoke gate covers
 
-`scripts/smoke.mjs` starts `src/dashboard.mjs` on a free port with:
+`scripts/smoke.mjs` starts `src/server/main.mjs` on a free port with:
 
 - `CLAUDE_CONFIG_DIR` pointing at a generated Claude home holding one live VS Code session (pid = the smoke process)
   and a two-turn transcript;
@@ -77,17 +84,20 @@ CI runs the same three steps on Windows with Node 22 and 24, plus a parse of eve
 
 It then checks:
 
-1. `/health`, the page with its per-boot token, and every file in `src/static/` with the right content type, plus
-   every relative front-end import resolving to a file;
+1. `/health`, the page with its per-boot token, and every file in `src/web/js` and `src/web/css` with the right content
+   type, plus every relative front-end import and every asset of `index.html` resolving to a served file;
 2. the read API on the fixture: config, diagnostics (pointing at the isolated folders), sessions, session detail,
    row, pending request, projects, activity, search, git, permissions, clashes and the day summary;
 3. one real write (`POST /api/sesiones/<id>/meta`) into the isolated database;
-4. adversarial input: a foreign `Host` header (421), POST without or with a wrong token (403), malformed JSON (400), an
-   oversized body (413 or a closed connection), static and `/ver` path traversal (404), a traversal project slug (400
-   on read, refused on create, nothing written outside the data folder), a non-UUID session id (404), a wrong method
-   (405), an unknown path (404), a 5000-character search, a non-`vscode://` URL to `/api/abrir` (refused), send with
-   the keyboard off (refused), reveal of a missing file (refused);
-5. no 500 and no request over the 10 s timeout across all probes;
-6. `node src/cli.mjs --json` lists the fixture session.
+4. automation with the keyboard off: `GET /api/autoaccept` reports it unavailable, the global switch is stored, and
+   open, locate, snapshot and an approval with a reviewed request id are refused with `keyboard_disabled`;
+5. adversarial input: a foreign `Host` header (421), POST without or with a wrong token (403, also on the auto-accept
+   switch), malformed JSON (400), an oversized body (413 or a closed connection), static and `/ver` path traversal
+   (404), a traversal project slug (400 on read, refused on create, nothing written outside the data folder), a
+   non-UUID session id (404), a wrong method (405), an unknown path (404), a 5000-character search, a non-`vscode://`
+   URL to `/api/abrir` (refused), send with the keyboard off (refused), reveal of a missing file (refused);
+6. no 500 and no request over the 10 s timeout across all probes;
+7. `node src/cli/sessions.mjs --json` lists the fixture session.
 
-`node scripts/smoke.mjs --keep` keeps the temporary folder for inspection.
+`node scripts/smoke.mjs --keep` keeps the temporary folder for inspection. The UI worker protocol (start, ping,
+non-ASCII round trip, ordering, timeout and restart) is covered by `test/automation/ui-worker.test.mjs`.
