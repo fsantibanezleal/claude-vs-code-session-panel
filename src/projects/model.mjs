@@ -10,6 +10,8 @@ import { openUrl, summarizeTranscript } from "../sessions/index.mjs";
 
 export { LIMITS, PROJECTS_DIR };
 export const SLUG = /^[\w.-]+$/;
+/** A thread file is a plain name inside hilos/: no folder part, no leading dot (so no "..", nothing outside). */
+export const THREAD_FILE = /^[\w-][\w.-]*\.md$/;
 
 export const read = (p) => {
   try {
@@ -223,7 +225,11 @@ export function listProjects(sessions = []) {
       files = fs.readdirSync(path.join(base, "hilos")).filter((f) => f.endsWith(".md"));
     } catch {}
     const byFile = new Map(files.map((f) => [f, true]));
-    const hilos = table.map((h) => ({ ...h, file: h.file ? path.basename(h.file) : `${h.name}.md` }));
+    // A row whose name cannot be a plain file name (for example "../x") is left out: it can never be backed by a
+    // thread file, and turning it into a path let the scribe write outside the project (review D1.1, 2026-11-30).
+    const hilos = table
+      .map((h) => ({ ...h, file: h.file ? path.basename(h.file) : `${h.name}.md` }))
+      .filter((h) => THREAD_FILE.test(h.file));
     for (const f of files)
       if (!hilos.some((h) => h.file === f))
         hilos.push({ name: f.replace(/\.md$/, ""), session: "", estado: "(fuera de la tabla)", file: f });

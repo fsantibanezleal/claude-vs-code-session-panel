@@ -19,7 +19,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { contentAt, recordChange } from "./history.mjs";
-import { assignmentMap, cells, LIMITS, META_FILE, norm, PROJECTS_DIR, read, readMeta, SLUG } from "./model.mjs";
+import {
+  assignmentMap,
+  cells,
+  LIMITS,
+  META_FILE,
+  norm,
+  PROJECTS_DIR,
+  read,
+  readMeta,
+  SLUG,
+  THREAD_FILE,
+} from "./model.mjs";
 
 const HFILE = /^[\w.-]+\.md$/;
 const HNAME = /^[a-z0-9][a-z0-9-]{1,60}$/;
@@ -495,7 +506,12 @@ export function unassignSession(sessionId, { actor = "panel" } = {}) {
 
 /** Escritura del escribano (ya valido el texto y que nadie lo cambio mientras resumia). */
 export function writeThreadByScribe(project, file, markdown, detalle = "") {
-  const p = path.join(PROJECTS_DIR, project, "hilos", file);
+  // Never outside <projects>/<project>/hilos/: the project and the file come from ficha.md, which a chat can edit.
+  if (!SLUG.test(String(project)) || String(project).startsWith(".") || !THREAD_FILE.test(String(file)))
+    throw new Error(`invalid thread path: ${project}/hilos/${file}`);
+  const hilosDir = path.resolve(PROJECTS_DIR, project, "hilos");
+  const p = path.resolve(hilosDir, file);
+  if (path.dirname(p) !== hilosDir) throw new Error(`invalid thread path: ${project}/hilos/${file}`);
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, markdown, "utf8");
   recordChange({
