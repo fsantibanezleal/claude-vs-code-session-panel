@@ -143,9 +143,20 @@ export const resetSettings = () => {
 export const exportSettings = () => JSON.stringify(settings, null, 2);
 /** @param {string} text */
 export function importSettings(text) {
-  const obj = JSON.parse(text);
-  localStorage.setItem(KEY, JSON.stringify(merge(DEFAULTS, obj)));
+  localStorage.setItem(KEY, JSON.stringify(cleanImported(JSON.parse(text))));
   location.reload();
+}
+
+const COLOR = /^#[0-9a-f]{6}$/i;
+/** @param {unknown} c */
+const validColor = (c) => typeof c === "string" && COLOR.test(c);
+
+/** Imported settings merged over the defaults, with only #rrggbb project colors kept (they reach style attributes). @param {unknown} obj @returns {Settings} */
+export function cleanImported(obj) {
+  const out = /** @type {Settings} */ (merge(DEFAULTS, obj));
+  const colors = out.projectColors && typeof out.projectColors === "object" ? out.projectColors : {};
+  out.projectColors = Object.fromEntries(Object.entries(colors).filter(([, c]) => validColor(c)));
+  return out;
 }
 
 export const allViews = () => [...BUILTIN_VIEWS.filter((v) => !settings.hiddenViews.includes(v.id)), ...settings.views];
@@ -166,7 +177,8 @@ const PALETTE = [
 /** @param {string | null | undefined} repo */
 export function projectColor(repo) {
   if (!repo) return "transparent";
-  if (settings.projectColors[repo]) return settings.projectColors[repo];
+  const own = settings.projectColors[repo];
+  if (validColor(own)) return own;
   if (!settings.autoColors[repo]) {
     // El primer color de la paleta que nadie use; si se acaban, el menos usado.
     const used = Object.values(settings.autoColors);
