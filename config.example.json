@@ -23,6 +23,8 @@
   "azureDevOps": { "org": null },
   "github": { "enabled": true },
 
+  "locale": "es-CL",
+
   "staleHours": 3,
   "conflictHours": 24,
   "permissionWaitSeconds": 120

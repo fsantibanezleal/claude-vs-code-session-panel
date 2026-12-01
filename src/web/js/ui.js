@@ -2,6 +2,7 @@
 
 import { attsHtml, hasAtts } from "./attachments.js";
 import { outcomeText } from "./auto-accept.js";
+import { LOCALE } from "./config.js";
 import { getDraft } from "./drafts.js";
 import { icon, STATE_ICON } from "./icons.js";
 import { renderMarkdown } from "./markdown.js";
@@ -36,7 +37,7 @@ export function ago(iso) {
 }
 export const fmtTime = (iso) =>
   iso
-    ? new Date(iso).toLocaleString("es-CL", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })
+    ? new Date(iso).toLocaleString(LOCALE, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })
     : "—";
 
 /** Markdown a texto plano de una linea (para listas y tarjetas). */

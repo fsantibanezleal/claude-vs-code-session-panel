@@ -2,6 +2,7 @@
 import "./token.js"; // primero: envoltorio de fetch que renueva el token si el panel se reinicio
 import { clearAtts, hasAtts, uploadAtts, withAtts } from "./attachments.js";
 import { initAutoAccept, lastBySession, loadAutoAccept } from "./auto-accept.js";
+import { LOCALE } from "./config.js";
 import { openDay } from "./day.js";
 import { clearDraft, setDraft } from "./drafts.js";
 import { errorMessage } from "./errors.js";
@@ -71,7 +72,7 @@ async function load() {
       } catch {}
     }
     setStatus(
-      `en vivo · ${new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
+      `en vivo · ${new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
       false,
     );
     notify();

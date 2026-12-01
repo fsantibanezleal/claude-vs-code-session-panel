@@ -1,5 +1,6 @@
 // Panel del dia: linea de tiempo por sesion, costo/tokens y resumen en Markdown.
 
+import { LOCALE } from "./config.js";
 import { icon } from "./icons.js";
 import { projectColor } from "./store.js";
 import { esc, toast } from "./ui.js";
@@ -80,7 +81,7 @@ function paint(loading) {
   const isToday = !day;
   const label = isToday
     ? "Hoy"
-    : new Date(`${day}T12:00:00`).toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" });
+    : new Date(`${day}T12:00:00`).toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
   const t = data?.total;
   dlg.innerHTML = `
     <div class="dh"><h2>${icon("sun")}${esc(label)}</h2>
@@ -136,7 +137,7 @@ function timeline(data) {
           .map((x) => {
             const a = Date.parse(x.a),
               b = Date.parse(x.b);
-            const tip = `${x.k === "trabajando" ? "Trabajando" : "Esperándote"} ${new Date(a).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}–${new Date(b).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })} (${hm(b - a)})`;
+            const tip = `${x.k === "trabajando" ? "Trabajando" : "Esperándote"} ${new Date(a).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}–${new Date(b).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })} (${hm(b - a)})`;
             return `<span class="seg ${x.k}" style="left:${pct(a)}%;width:${Math.max(0.35, pct(b) - pct(a))}%" title="${tip}"></span>`;
           })
           .join("")}</div>

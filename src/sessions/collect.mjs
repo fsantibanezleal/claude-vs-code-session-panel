@@ -8,7 +8,7 @@ import { assetsOf, mergeWrites } from "./assets.mjs";
 import { readHookRows, readMetaRows } from "./db.mjs";
 import { readLiveRegistry } from "./registry.mjs";
 import { deriveState, rank, waitingText } from "./state.mjs";
-import { clip, ms, nowIso } from "./text.mjs";
+import { clip, localDay, ms, nowIso } from "./text.mjs";
 import { findTranscript, recentTranscripts, scanWrites, summarizeTranscript } from "./transcript.mjs";
 import { readVscodeUnread } from "./vscode-state.mjs";
 import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
@@ -187,7 +187,8 @@ export function dailySummary() {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(s);
   }
-  return { date: start.toISOString().slice(0, 10), total: today.length, groups: [...groups.entries()] };
+  // The local day (the UTC day of local midnight is the previous day east of UTC).
+  return { date: localDay(start), total: today.length, groups: [...groups.entries()] };
 }
 
 export function ago(iso) {

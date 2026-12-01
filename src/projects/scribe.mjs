@@ -17,6 +17,7 @@ import path from "node:path";
 import { SCRIBE } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
 import { collectSessions } from "../sessions/index.mjs";
+import { localMinute } from "../sessions/text.mjs";
 import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
 import { LIMITS, listProjects, PROJECTS_DIR } from "./model.mjs";
 
@@ -605,7 +606,7 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
     } catch {
       return { ok: false, reason: "sin_hilo" };
     }
-    const fecha = new Date().toLocaleString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 16);
+    const fecha = localMinute(); // the machine's time zone, like every other date the panel writes
     const limpiar = (t) => {
       const s = t
         .trim()

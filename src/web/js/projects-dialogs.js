@@ -1,7 +1,7 @@
 // Vista Proyectos — acciones: prompts de chat, diálogos de hilos y de proyecto nuevo. Sin estado propio:
 // reciben los datos (/api/flujos) y una función onDone para refrescar.
 
-import { CFG } from "./config.js";
+import { CFG, LOCALE } from "./config.js";
 import { icon } from "./icons.js";
 import { openVs } from "./open.js";
 import { TOKEN } from "./permissions.js";
@@ -47,9 +47,9 @@ export const prompts = {
   nuevo: (p, n, obj) =>
     `Proyecto ${p.slug}, hilo ${n} (nuevo). Lee la ficha (${p.ficha_path}).${obj ? ` Objetivo: ${obj}` : ""}`,
   consolidar: (p) =>
-    `Eres la sesión principal del proyecto ${p.slug}. Consolida la ficha (${p.ficha_path}) a partir de sus hilos según la regla 4: máximo ${CFG.limits.ficha.toLocaleString("es-CL")} caracteres, contradicciones a Inconsistencias, borra reservas vencidas y actualiza la tabla Hilos.`,
+    `Eres la sesión principal del proyecto ${p.slug}. Consolida la ficha (${p.ficha_path}) a partir de sus hilos según la regla 4: máximo ${CFG.limits.ficha.toLocaleString(LOCALE)} caracteres, contradicciones a Inconsistencias, borra reservas vencidas y actualiza la tabla Hilos.`,
   condensar: (p, h) =>
-    `Proyecto ${p.slug}: el hilo ${h.name} pasa del límite (${h.chars}/${CFG.limits.hilo.toLocaleString("es-CL")} caracteres). Condénsalo sin perder datos literales; el detalle va en "Dónde buscar detalle exacto". (Edición pedida por el usuario: excepción a la regla del escribano.)`,
+    `Proyecto ${p.slug}: el hilo ${h.name} pasa del límite (${h.chars}/${CFG.limits.hilo.toLocaleString(LOCALE)} caracteres). Condénsalo sin perder datos literales; el detalle va en "Dónde buscar detalle exacto". (Edición pedida por el usuario: excepción a la regla del escribano.)`,
 };
 
 /** @returns {HTMLDialogElement} */
@@ -96,7 +96,7 @@ export function editarHilo(data, p, h, onDone) {
   ta.value = h.markdown;
   const count = () => {
     const n = ta.value.length;
-    cnt.innerHTML = `${n.toLocaleString("es-CL")} / ${data.limits.hilo.toLocaleString("es-CL")} caracteres${n > data.limits.hilo ? " · <b>sobre el límite</b>" : ""}`;
+    cnt.innerHTML = `${n.toLocaleString(LOCALE)} / ${data.limits.hilo.toLocaleString(LOCALE)} caracteres${n > data.limits.hilo ? " · <b>sobre el límite</b>" : ""}`;
   };
   ta.addEventListener("input", count);
   count();

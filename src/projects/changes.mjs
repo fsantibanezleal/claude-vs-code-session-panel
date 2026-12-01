@@ -18,6 +18,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { localDay } from "../sessions/text.mjs";
 import { contentAt, recordChange } from "./history.mjs";
 import {
   assignmentMap,
@@ -35,7 +36,9 @@ import {
 const HFILE = /^[\w.-]+\.md$/;
 const HNAME = /^[a-z0-9][a-z0-9-]{1,60}$/;
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-const hoy = () => new Date().toISOString().slice(0, 10);
+// The local day, like the reservation dates the cards are read with (model.mjs); the UTC day was the next day in
+// the evening west of UTC.
+const hoy = () => localDay();
 const oneLine = (s, n) =>
   String(s ?? "")
     .replace(/\s+/g, " ")

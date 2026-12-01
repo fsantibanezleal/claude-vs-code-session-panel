@@ -3,6 +3,7 @@
  * from the transcript tail. Read only.
  */
 import fs from "node:fs";
+import { LOCALE } from "../config.mjs";
 import { readLiveRegistry } from "./registry.mjs";
 import { actionLabel, clip, humanPrompt } from "./text.mjs";
 import { findTranscript, parseLines, readSlice, TAIL_BYTES } from "./transcript.mjs";
@@ -12,7 +13,7 @@ import { findTranscript, parseLines, readSlice, TAIL_BYTES } from "./transcript.
 const MAX_REPLY = 60000;
 const clipReply = (t) =>
   t.length > MAX_REPLY
-    ? `${t.slice(0, MAX_REPLY)}\n\n*… (respuesta recortada en el panel: ${t.length.toLocaleString("es-CL")} caracteres; ábrela completa en VS Code)*`
+    ? `${t.slice(0, MAX_REPLY)}\n\n*… (respuesta recortada en el panel: ${t.length.toLocaleString(LOCALE)} caracteres; ábrela completa en VS Code)*`
     : t;
 
 /**

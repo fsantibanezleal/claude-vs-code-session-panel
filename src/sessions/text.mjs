@@ -7,6 +7,12 @@ import path from "node:path";
 
 export const nowIso = () => new Date().toISOString();
 
+const pad2 = (/** @type {number} */ n) => String(n).padStart(2, "0");
+/** The machine's local calendar day of `d` as YYYY-MM-DD (not the UTC day of `toISOString`). */
+export const localDay = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** The machine's local date and time of `d` as YYYY-MM-DD HH:MM. */
+export const localMinute = (d = new Date()) => `${localDay(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
 export function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";

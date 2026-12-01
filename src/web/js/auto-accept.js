@@ -3,6 +3,7 @@
 // The server approves on its own (src/automation/auto-accept.mjs): nothing here asks for confirmation, and only
 // failures raise a notice (an approval is silent; its outcome shows on the session's "auto" pill).
 
+import { LOCALE } from "./config.js";
 import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
 import { $, esc, toast } from "./ui.js";
@@ -40,7 +41,7 @@ export const lastBySession = new Map();
 /** Text of one outcome, for tooltips and notices. */
 export function outcomeText(e) {
   if (!e) return "";
-  const when = new Date(e.at).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const when = new Date(e.at).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const why =
     e.status === "approved"
       ? ""

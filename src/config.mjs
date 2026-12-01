@@ -203,6 +203,25 @@ export const ADO_ORG = /^https:\/\/dev\.azure\.com\/[\w-]+$/.test(adoOrg) ? adoO
 /** GitHub PR status through the `gh` CLI (only if it is installed and logged in). */
 export const GITHUB_ON = pick(envBool(env("GITHUB")), sub("github").enabled, true);
 
+// ---------- display ----------
+/**
+ * Locale for numbers and dates (a BCP 47 tag such as "es-CL" or "en-US"). The interface text is Spanish, so the
+ * default keeps the formatting it was written with. Dates are always shown in the machine's (and the browser's) own
+ * time zone; there is no time zone setting.
+ */
+function pickLocale(v) {
+  if (v === undefined || v === null || v === "") return "es-CL";
+  try {
+    const ok = Intl.DateTimeFormat.supportedLocalesOf([String(v)]);
+    if (ok.length) return ok[0];
+  } catch {
+    /* not a valid tag: reported below */
+  }
+  console.error(`[config] locale "${v}" is not a supported BCP 47 tag; using es-CL`);
+  return "es-CL";
+}
+export const LOCALE = pickLocale(pick(env("LOCALE"), file.locale));
+
 // ---------- timings ----------
 export const STALE_HOURS = Number(pick(envNum(env("STALE_HOURS")), file.staleHours, 3));
 export const CONFLICT_HOURS = Number(pick(envNum(env("CONFLICT_HOURS")), file.conflictHours, 24));
@@ -224,6 +243,7 @@ export function publicConfig() {
     links_via_server: !!VSCODE.userDataDir,
     ado: !!ADO_ORG,
     tags: TAGS,
+    locale: LOCALE,
   };
 }
 
@@ -246,5 +266,6 @@ export function describeConfig() {
     azure_devops: ADO_ORG,
     github: GITHUB_ON,
     vscode: VSCODE.exe,
+    locale: LOCALE,
   };
 }

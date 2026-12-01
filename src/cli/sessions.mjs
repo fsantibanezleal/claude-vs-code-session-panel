@@ -11,6 +11,7 @@
  *   node src/cli.mjs --excluir <id>  marca esa sesion como "(esta sesion)"
  *   node src/cli.mjs --hoy           resumen del dia por proyecto (PRs, AB#, archivos)
  */
+import { LOCALE } from "../config.mjs";
 import { ago, clip, collectSessions } from "../sessions/index.mjs";
 
 const args = process.argv.slice(2);
@@ -67,7 +68,7 @@ if (flag("--md")) {
     `**${rows.length} sesiones** — ${resumen || "ninguna"}${unseenCount ? ` · **${unseenCount} terminaron y no las has visto**` : ""}  `,
   );
   out.push(
-    `_Generado ${new Date(data.generated_at).toLocaleString("es-CL")}. ❓ = terminó con una pregunta para ti. El título abre la conversación en VS Code._`,
+    `_Generado ${new Date(data.generated_at).toLocaleString(LOCALE)}. ❓ = terminó con una pregunta para ti. El título abre la conversación en VS Code._`,
   );
   out.push("");
   out.push("| Estado | Tema | Proyecto | Último pedido | Actividad |");

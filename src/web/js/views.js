@@ -1,5 +1,6 @@
 // Las tres vistas: bandeja + detalle, tabla densa y tablero.
 
+import { LOCALE } from "./config.js";
 import { icon, STATE_ICON } from "./icons.js";
 import { projectColor, save, settings } from "./store.js";
 import {
@@ -435,7 +436,7 @@ export function archivos(host, rows, ctx) {
       ? "Hoy"
       : diff === 1
         ? "Ayer"
-        : d.toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "short" });
+        : d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "short" });
   };
   let lastDay = "";
   el.innerHTML =
@@ -515,7 +516,7 @@ export function archivos(host, rows, ctx) {
   };
   ctx.assetOpen = openFull;
 }
-const whenOf = (iso) => (iso ? new Date(iso).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" }) : "—");
+const whenOf = (iso) => (iso ? new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : "—");
 
 import { proyectos } from "./projects.js";
 export const VIEWS = { bandeja, tabla, tablero, archivos, proyectos };

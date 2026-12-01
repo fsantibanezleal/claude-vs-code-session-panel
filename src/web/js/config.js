@@ -19,6 +19,7 @@ try {
  * @property {boolean} links_via_server
  * @property {boolean} ado
  * @property {{ types: string[], groups: string[], groupsLabel?: string }} tags
+ * @property {string} locale
  */
 export const CFG = /** @type {PanelConfig} */ ({
   perfil: "default",
@@ -32,9 +33,15 @@ export const CFG = /** @type {PanelConfig} */ ({
   teclado: true,
   links_via_server: false,
   ado: false,
+  locale: "es-CL",
   ...cfg,
 });
 CFG.tags = { types: ["proyectos-de-mejora", "entregas", "soporte", "gestion"], groups: [], ...(cfg.tags ?? {}) };
+/**
+ * Locale for every number and date the page formats (config `locale`, validated by the server). Times are shown in
+ * the browser's own time zone.
+ */
+export const LOCALE = CFG.locale;
 /** Perfil distinto del normal (p. ej. un sandbox con su propio CLAUDE_CONFIG_DIR). */
 export const IS_ALT_PROFILE = CFG.perfil !== "default";
 

@@ -98,6 +98,7 @@ Todo es opcional. El archivo vive en `%APPDATA%\claude-session-panel\config.json
 | `github.enabled`                  | `true`                                | Estado de PR de GitHub con `gh` (si está instalado).                                                                                                                                                                                   |
 | `tags`                            | tipos genéricos                       | Familias de etiquetas de Proyectos: `types` (uno por proyecto), `groups` (área, equipo, cliente) y `groupsLabel`.                                                                                                                      |
 | `staleHours` / `conflictHours`    | `3` / `24`                            | Cuándo una sesión pasa a «en pausa» y la ventana para detectar choques.                                                                                                                                                                |
+| `locale`                          | `es-CL`                               | Formato de números y fechas (etiqueta BCP 47, p. ej. `es-ES` o `en-US`; también `PANEL_LOCALE`). Las horas se muestran siempre en la zona horaria del equipo.                                                                          |
 
 Para ver la configuración efectiva: <http://127.0.0.1:7820/api/diagnostico>.
 
