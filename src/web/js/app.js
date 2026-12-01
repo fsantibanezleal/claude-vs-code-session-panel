@@ -4,6 +4,7 @@ import { clearAtts, hasAtts, uploadAtts, withAtts } from "./attachments.js";
 import { initAutoAccept, lastBySession, loadAutoAccept } from "./auto-accept.js";
 import { openDay } from "./day.js";
 import { clearDraft, setDraft } from "./drafts.js";
+import { errorMessage } from "./errors.js";
 import { icon, VIEW_ICON } from "./icons.js";
 import { actionWhy, openVs } from "./open.js";
 import { initPerms, loadPerms, TOKEN } from "./permissions.js";
@@ -286,7 +287,7 @@ const ctx = {
         state.extra.set(id, await res.json());
         if (state.extra.size > 20) state.extra.delete(state.extra.keys().next().value);
       } catch (e) {
-        toast(`No se pudo abrir la sesión: ${e.message}`, "alert");
+        toast(`No se pudo abrir la sesión: ${errorMessage(e)}`, "alert");
         return false;
       }
     }
@@ -325,7 +326,7 @@ async function revealFile(r, nombre) {
         "alert",
       );
   } catch (err) {
-    toast(`No se pudo abrir la carpeta: ${err.message}`, "alert");
+    toast(`No se pudo abrir la carpeta: ${errorMessage(err)}`, "alert");
   }
 }
 
@@ -689,7 +690,7 @@ async function sendReply(r, text) {
     try {
       t = withAtts(t, await uploadAtts(r.session_id));
     } catch (err) {
-      toast(`No se pudo adjuntar ${err.message}; no se envió nada`, "alert");
+      toast(`No se pudo adjuntar ${errorMessage(err)}; no se envió nada`, "alert");
       return false;
     }
     clearAtts(r.session_id);
@@ -723,6 +724,7 @@ async function sendReply(r, text) {
     openVs(replyUrl(r, t));
     toast("Abriendo la sesión en VS Code con tu respuesta escrita", "external");
   }
+  return true;
 }
 document.addEventListener("submit", (e) => {
   const f = /** @type {Tgt} */ (e.target).closest("[data-replyform]");

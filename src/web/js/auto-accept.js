@@ -3,6 +3,7 @@
 // The server approves on its own (src/automation/auto-accept.mjs): nothing here asks for confirmation, and only
 // failures raise a notice (an approval is silent; its outcome shows on the session's "auto" pill).
 
+import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
 import { $, esc, toast } from "./ui.js";
 
@@ -109,7 +110,7 @@ export function initAutoAccept({ title } = /** @type {{ title?: (id: string) => 
         "zap",
       );
     } catch (err) {
-      toast(`No se pudo cambiar: ${esc(err.message)}`, "alert");
+      toast(`No se pudo cambiar: ${esc(errorMessage(err))}`, "alert");
     }
   });
   paint();

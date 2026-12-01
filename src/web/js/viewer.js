@@ -1,5 +1,6 @@
 // Visor de archivos generados por las sesiones (.md, .html, imagenes, pdf, datos).
 
+import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
 import { renderMarkdown as renderMd } from "./markdown.js";
 import { token } from "./token.js";
@@ -160,7 +161,7 @@ export async function previewInto(a, el) {
         else
           el.innerHTML = `<pre class="vraw">${esc(text.length > 400000 ? `${text.slice(0, 400000)}\n…(recortado)` : text)}</pre>`;
       } catch (e) {
-        el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}${esc(String(e.message ?? e))}</div>`;
+        el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}${esc(errorMessage(e))}</div>`;
       }
     }
   }
@@ -198,7 +199,7 @@ export async function abrirCarpeta(p) {
       j.ok ? "external" : "alert",
     );
   } catch (e) {
-    toast(`No se pudo abrir la carpeta: ${e.message}`, "alert");
+    toast(`No se pudo abrir la carpeta: ${errorMessage(e)}`, "alert");
   }
 }
 

@@ -8,6 +8,7 @@
 //   (links_via_server) every link goes through the server.
 
 import { CFG } from "./config.js";
+import { errorMessage } from "./errors.js";
 import { toast } from "./ui.js";
 
 const VIA_SERVER = !!CFG.links_via_server;
@@ -60,7 +61,7 @@ async function revealSession(id, url, okMsg) {
       prompt: new URLSearchParams(url.split("?")[1] ?? "").get("prompt") ?? "",
     });
   } catch (e) {
-    toast(`No se pudo abrir en ${L}: ${e.message}`, "alert");
+    toast(`No se pudo abrir en ${L}: ${errorMessage(e)}`, "alert");
     return;
   }
   if (j.reason === "keyboard_disabled") {
@@ -93,7 +94,7 @@ export async function openVs(url, okMsg = `Abierto en ${L}`, { send = false } = 
     else if (j.ok) toast(`${okMsg}${j.started ? ` (se abrió ${L})` : ""}`, "external");
     else toast(`No se pudo abrir en ${L}: ${actionWhy(j.reason ?? j.error)}`, "alert");
   } catch (e) {
-    toast(`No se pudo abrir en ${L}: ${e.message}`, "alert");
+    toast(`No se pudo abrir en ${L}: ${errorMessage(e)}`, "alert");
   }
 }
 

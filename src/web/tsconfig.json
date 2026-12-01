@@ -1,4 +1,4 @@
-﻿{
+{
   // Type check of the front end (browser ES modules served as they are): DOM types, no Node types.
   "compilerOptions": {
     "allowJs": true,
@@ -10,7 +10,14 @@
     "moduleResolution": "bundler",
     "types": [],
     "skipLibCheck": true,
-    "strict": false
+    "strict": false,
+    // Strict checks already enforced (raised step by step; strictNullChecks and noImplicitAny come next).
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "noImplicitThis": true,
+    "useUnknownInCatchVariables": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true
   },
   "include": ["js/**/*.js"]
 }

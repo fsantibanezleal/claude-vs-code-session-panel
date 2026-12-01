@@ -6,6 +6,7 @@
 // lands in the last active window, which answers with a new, empty chat). Chats with auto-accept on are approved by
 // the server on its own (src/automation/auto-accept.mjs) and are marked as such here.
 
+import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
 import { actionWhy } from "./open.js";
 import { $, esc, toast } from "./ui.js";
@@ -179,7 +180,7 @@ export function initPerms() {
         return;
       }
     } catch (err) {
-      toast(`Error: ${err.message ?? err}`, "alert");
+      toast(`Error: ${errorMessage(err)}`, "alert");
     }
   });
 }
