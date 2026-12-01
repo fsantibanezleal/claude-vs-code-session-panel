@@ -121,7 +121,7 @@ export function editarHilo(data, p, h, onDone) {
       err.innerHTML = `El escribano reescribió este hilo mientras lo editabas. «Sobrescribir igual» guarda tu texto (su versión queda en el historial y se puede restaurar); o cierra y vuelve a abrir el editor para partir de la suya.`;
     } else err.textContent = `No se pudo guardar (${r.reason ?? r.error ?? "error"}).`;
   };
-  d.querySelector("[data-save]").addEventListener("click", () => save(mtime));
+  /** @type {HTMLElement} */ (d.querySelector("[data-save]")).addEventListener("click", () => save(mtime)); // in the template above
   force.addEventListener("click", () => save(mtime));
 }
 
@@ -139,7 +139,8 @@ export function moverHilo(data, p, h, onDone) {
       <button type="button" class="btn primary" data-ok>${icon("layers")}Mover</button></div>`,
   );
   wireClose(d);
-  d.querySelector("[data-ok]").addEventListener("click", async () => {
+  // The [data-ok] button is in the template above.
+  /** @type {HTMLElement} */ (d.querySelector("[data-ok]")).addEventListener("click", async () => {
     const destino = /** @type {HTMLSelectElement} */ (d.querySelector("[data-dest]")).value;
     const r = await api("/api/flujos/hilo/mover", { project: p.slug, file: h.file, destino });
     if (!r.ok) {
@@ -196,7 +197,8 @@ export function nuevoHilo(p, onDone) {
       .replace(/[^a-z0-9-]+/g, "-");
     if (v !== nEl.value) nEl.value = v;
   });
-  d.querySelector("[data-ok]").addEventListener("click", async (ev) => {
+  // The [data-ok] button is in the template above.
+  /** @type {HTMLElement} */ (d.querySelector("[data-ok]")).addEventListener("click", async (ev) => {
     const n = nEl.value.replace(/^-+|-+$/g, ""),
       obj = /** @type {HTMLTextAreaElement} */ (d.querySelector("[data-o]")).value.trim();
     const err = /** @type {HTMLElement} */ (d.querySelector("[data-err]"));

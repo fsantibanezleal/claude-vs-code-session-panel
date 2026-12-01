@@ -22,13 +22,18 @@ import { ago, esc, NOTE_KIND_META, plain, toast } from "./ui.js";
 
 const L = CFG.vscode_label;
 
-let DATA = null,
-  lastFetch = 0,
-  fetching = false,
-  error = null;
-let selProj = null,
-  selTab = "ficha",
-  histFile = null; // selTab: "ficha" | <archivo de hilo> | "historial"
+/** @typedef {import("./errors.js").Json} Json */
+/** @type {Json | null} */
+let DATA = null;
+let lastFetch = 0,
+  fetching = false;
+/** @type {string | null} */
+let error = null;
+/** @type {string | null} */
+let selProj = null;
+let selTab = "ficha";
+/** @type {string | null} */
+let histFile = null; // selTab: "ficha" | <archivo de hilo> | "historial"
 const tagOn = new Set(); // filtro de etiquetas de la lista (todas deben estar)
 
 async function load(force = false) {
@@ -108,15 +113,16 @@ function notasHtml(p, max) {
   );
 }
 
-function listHtml(projects) {
+/** @param {Json[]} projects @param {Json} data */
+function listHtml(projects, data) {
   if (!projects.length)
-    return `<div class="empty">${icon("layers", { size: 32 })}No hay proyectos en ${esc(DATA?.dir ?? "flujos")}.
+    return `<div class="empty">${icon("layers", { size: 32 })}No hay proyectos en ${esc(data?.dir ?? "flujos")}.
     <button class="btn primary" data-newproj>${icon("plus")}Nuevo proyecto</button></div>`;
   return (
-    `<div class="pj-listhead">${icon("layers", { size: 13 })}Pseudoproyectos · ${projects.length}<span class="muted mono">${esc(DATA.dir)}</span>${DATA.historial?.error ? `<span class="pill necesita_input" title="${esc(DATA.historial.error)}">${icon("alert", { size: 12 })}historial</span>` : ""}
-      ${(DATA.choques ?? []).length ? `<span class="pill conflict" title="${esc(DATA.choques.map((c) => `${c.nivel === "archivo" ? c.file : c.repo}: ${c.sesiones.map((s) => s.title).join(" / ")}`).join("\n"))}">${icon("alert", { size: 12 })}${DATA.choques.length} choque${DATA.choques.length > 1 ? "s" : ""}</span>` : ""}
+    `<div class="pj-listhead">${icon("layers", { size: 13 })}Pseudoproyectos · ${projects.length}<span class="muted mono">${esc(data.dir)}</span>${data.historial?.error ? `<span class="pill necesita_input" title="${esc(data.historial.error)}">${icon("alert", { size: 12 })}historial</span>` : ""}
+      ${(data.choques ?? []).length ? `<span class="pill conflict" title="${esc(data.choques.map((c) => `${c.nivel === "archivo" ? c.file : c.repo}: ${c.sesiones.map((s) => s.title).join(" / ")}`).join("\n"))}">${icon("alert", { size: 12 })}${data.choques.length} choque${data.choques.length > 1 ? "s" : ""}</span>` : ""}
       <button class="btn pj-newbtn" data-newproj title="Crear un pseudoproyecto (opcional: armarlo desde sesiones existentes)">${icon("plus", { size: 13 })}Nuevo proyecto</button></div>` +
-    tagFilterHtml(DATA.etiquetas, tagOn) +
+    tagFilterHtml(data.etiquetas, tagOn) +
     projects
       .filter((p) => [...tagOn].every((t) => (p.etiquetas ?? []).includes(t)))
       .map((p) => {
@@ -185,7 +191,8 @@ function choquesHtml(p) {
       .join("")}</div>`;
 }
 
-function detailHtml(p) {
+/** @param {Json} p @param {Json} data */
+function detailHtml(p, data) {
   if (!p) return `<div class="empty">${icon("layers", { size: 32 })}Elige un proyecto.</div>`;
   const act = activeRes(p),
     st = staleRes(p);
@@ -199,7 +206,7 @@ function detailHtml(p) {
       <button class="btn" data-copy="nuevo" title="Crea el hilo y, si quieres, abre su chat en ${esc(L)}">${icon("plus")}Nuevo hilo</button>
       <button class="btn" data-copy="consolidar" title="Abre la consolidación en ${esc(L)} (Shift+clic: solo copiar)">${icon("rotate")}Consolidar ficha</button>
     </div>
-    ${tagsEditHtml(p, DATA.etiquetas)}
+    ${tagsEditHtml(p, data.etiquetas)}
     <div class="pj-grid">
       <section class="pj-card ${act.length ? "hot" : ""}">
         <h4>${icon("hand", { size: 14 })}En curso / reservas</h4>
@@ -225,7 +232,7 @@ function detailHtml(p) {
           .map(
             (h) => `<div class="pj-hrow ${selTab === h.file ? "on" : ""}" data-tab="${esc(h.file)}">
             ${hiloDot(h)}<b>${esc(h.name)}</b><span class="muted small">${esc(h.estado)}</span><span class="spacer"></span>
-            ${escribaHtml(h)}${sizeBar(h.chars, DATA.limits.hilo)}
+            ${escribaHtml(h)}${sizeBar(h.chars, data.limits.hilo)}
             <button class="btn ghost icon" data-guardar="${esc(h.name)}" title="Guardar ahora: el escribano resume lo nuevo de sus chats sin esperar">${icon("rotate")}</button>            <button class="btn ghost icon" data-copyh="${esc(h.file)}" title="Seguir este hilo en un chat nuevo de ${esc(L)} (Shift+clic: solo copiar)">${icon("external")}</button>
             ${h.over ? `<button class="btn ghost icon" data-condense="${esc(h.file)}" title="Condensarlo en un chat nuevo de ${esc(L)} (Shift+clic: solo copiar)">${icon("minimize")}</button>` : ""}
             ${h.session_info?.open_url ? `<a class="btn ghost icon" href="${esc(h.session_info.open_url)}" data-chatpanel="${esc(h.session_info.session_id)}" title="Ver aquí el chat origen: ${esc(h.session_info.title ?? "")} (Ctrl+clic: abrir en ${esc(L)})">${icon("message")}</a>` : ""}
@@ -263,7 +270,7 @@ function detailHtml(p) {
       </section>
     </div>
     <div class="pj-tabs">
-      <button class="chipfilter ${selTab === "ficha" ? "on" : ""}" data-tab="ficha">${icon("note", { size: 13 })}Ficha ${sizeBar(p.ficha_chars, DATA.limits.ficha)}</button>
+      <button class="chipfilter ${selTab === "ficha" ? "on" : ""}" data-tab="ficha">${icon("note", { size: 13 })}Ficha ${sizeBar(p.ficha_chars, data.limits.ficha)}</button>
       ${p.hilos.map((h) => `<button class="chipfilter ${selTab === h.file ? "on" : ""}" data-tab="${esc(h.file)}">${hiloDot(h)}${esc(h.name)}</button>`).join("")}
       ${CFG.historial ? `<button class="chipfilter pj-histchip ${selTab === "historial" ? "on" : ""}" data-tab="historial" title="Quién cambió qué y cuándo (git de flujos/)">${icon("clock", { size: 13 })}Historial</button>` : ""}
     </div>
@@ -349,7 +356,7 @@ export function proyectos(host, rows, ctx) {
   if (listEl.dataset.sig !== lsig) {
     const sc = listEl.scrollTop;
     listEl.dataset.sig = lsig;
-    listEl.innerHTML = listHtml(projects);
+    listEl.innerHTML = listHtml(projects, DATA);
     listEl.scrollTop = sc;
   }
   const dsig = JSON.stringify([
@@ -366,7 +373,7 @@ export function proyectos(host, rows, ctx) {
   if (detEl.dataset.sig !== dsig) {
     const sc = detEl.scrollTop;
     detEl.dataset.sig = dsig;
-    detEl.innerHTML = detailHtml(p);
+    detEl.innerHTML = detailHtml(p, DATA);
     detEl.scrollTop = sc;
     const hist = detEl.querySelector("#pjhist");
     if (hist && p)

@@ -5,7 +5,10 @@ import { projectColor } from "./store.js";
 import { esc, toast } from "./ui.js";
 
 let tab = "linea";
+/** @typedef {import("./errors.js").Json} Json */
+/** @type {string | null} */
 let day = null; // YYYY-MM-DD; null = hoy
+/** @type {Json | null} */
 let data = null;
 let mdText = "";
 
@@ -95,19 +98,21 @@ function paint(loading) {
         .map(([k, l]) => `<button data-dtab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`)
         .join("")}
     </div>
-    <div class="dbody">${loading || !data ? `<div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div></div>` : body()}</div>`;
+    <div class="dbody">${loading || !data ? `<div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div></div>` : body(data)}</div>`;
 }
 
-function body() {
+/** @param {Json} data */
+function body(data) {
   if (!data.sessions.length)
     return `<div class="empty">${icon("clock", { size: 32 })}Sin actividad registrada este día.</div>`;
-  if (tab === "costo") return costView();
+  if (tab === "costo") return costView(data);
   if (tab === "resumen")
     return `<div class="mdhead"><span class="muted">Markdown listo para pegar (sesiones de hoy, por proyecto).</span><span class="spacer"></span><button class="btn" data-dcopy>${icon("copy")}Copiar</button></div><pre class="mdpre">${esc(mdText)}</pre>`;
-  return timeline();
+  return timeline(data);
 }
 
-function timeline() {
+/** @param {Json} data */
+function timeline(data) {
   const start = Date.parse(data.day_start);
   const end = Math.min(start + 864e5, Date.parse(data.now));
   // Escala: desde la primera actividad (redondeada a la hora) hasta ahora o el fin del dia.
@@ -144,7 +149,8 @@ function timeline() {
   </div>`;
 }
 
-function costView() {
+/** @param {Json} data */
+function costView(data) {
   const rows = [...data.sessions].sort((a, b) => b.cost_usd - a.cost_usd);
   const max = Math.max(...rows.map((r) => r.cost_usd), 0.01);
   const t = data.total;

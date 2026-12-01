@@ -11,7 +11,8 @@ try {
   for (const [sid, d] of Object.entries(raw)) if (d?.text && d.at > limite) mem.set(sid, d);
 } catch {}
 
-let timer = null;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let timer;
 function persist() {
   clearTimeout(timer);
   timer = setTimeout(() => {

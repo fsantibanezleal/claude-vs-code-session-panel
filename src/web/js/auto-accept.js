@@ -26,7 +26,10 @@ const REASON = {
   not_verified: "el diálogo no se cerró",
 };
 
+/** @typedef {import("./errors.js").Json} Json */
+/** @type {{ available: boolean, all: boolean, sessions: string[], events: Json[], open: string[] }} */
 let state = { available: false, all: false, sessions: [], events: [], open: [] };
+/** @type {(id: string) => string} */
 let titleOf = (id) => id.slice(0, 8);
 let primed = false;
 const announced = new Set();

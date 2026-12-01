@@ -42,6 +42,8 @@ export function renderMarkdown(src, baseDir) {
 }
 
 // ---------- Modal ----------
+/** @typedef {import("./errors.js").Json} Json */
+/** @type {{ list: Json[], idx: number }} */
 let state = { list: [], idx: 0 };
 
 export function openViewer(asset, list = [asset]) {

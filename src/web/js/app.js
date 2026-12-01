@@ -30,14 +30,23 @@ import {
 import { openViewer } from "./viewer.js";
 import { VIEWS } from "./views.js";
 
+/** @typedef {import("./errors.js").Json} Json */
 const state = {
+  /** @type {{ sessions: Json[] } | null} */
   data: null,
+  /** @type {string | null} */
   selectedId: null,
+  /** @type {string[]} */
   order: [],
+  /** @type {string | null} */
   drawerId: null,
+  /** @type {Set<string>} */
   picked: new Set(), // seleccion multiple para acciones en lote
+  /** @type {{ states: string[], repos: string[], noteKinds: string[], text: string }} */
   adhoc: { states: [], repos: [], noteKinds: [], text: "" }, // filtros de la barra, encima de la vista activa
+  /** @type {Map<string, { state: string, unseen: boolean }> | null} */
   prev: null, // estados anteriores, para detectar transiciones
+  /** @type {Map<string, Json>} */
   extra: new Map(), // sesiones abiertas en el panel que no estan en la lista (viejas o cerradas)
 };
 // Fila de una sesion: de la lista, o la traida aparte para abrir su chat en el panel.
@@ -50,11 +59,12 @@ async function load() {
   if (settings.showArchived) q.set("archivadas", "1");
   try {
     const res = await fetch(`/api/sesiones?${q}`, { cache: "no-store" });
-    state.data = await res.json();
-    for (const r of state.data.sessions) r.auto_last = lastBySession.get(r.session_id) ?? null; // outcome of the previous poll
+    const data = await res.json();
+    state.data = data;
+    for (const r of data.sessions) r.auto_last = lastBySession.get(r.session_id) ?? null; // outcome of the previous poll
     // La sesion abierta aparte (fuera de la lista) tambien se refresca: puede seguir viva en otro lado.
     const xid = state.drawerId;
-    if (xid && state.extra.has(xid) && !state.data.sessions.some((r) => r.session_id === xid)) {
+    if (xid && state.extra.has(xid) && !data.sessions.some((r) => r.session_id === xid)) {
       try {
         const fr = await fetch(`/api/sesiones/${xid}/fila`, { cache: "no-store" });
         if (fr.ok) state.extra.set(xid, await fr.json());
@@ -66,7 +76,7 @@ async function load() {
     );
     notify();
     render();
-    loadPerms(state.data.sessions);
+    loadPerms(data.sessions);
     loadAutoAccept();
   } catch {
     setStatus("sin conexión con el servidor", true);
@@ -223,7 +233,7 @@ function render() {
 
 function renderBulk() {
   const n = state.picked.size;
-  let bar = $("#bulkbar");
+  let bar = /** @type {HTMLElement | null} */ (document.querySelector("#bulkbar")); // created on demand below
   if (!n) {
     bar?.remove();
     return;
@@ -444,7 +454,7 @@ document.addEventListener("click", (e) => {
     const r = current();
     if (r) {
       try {
-        respond(r, JSON.parse(rp.dataset.respond));
+        respond(r, JSON.parse(rp.dataset.respond ?? ""));
       } catch {}
     }
     return;
@@ -461,7 +471,7 @@ document.addEventListener("click", (e) => {
     if (r)
       respond(
         r,
-        dc.dataset.dbgcombo
+        (dc.dataset.dbgcombo ?? "")
           .split(",")
           .map((x) => x.trim())
           .filter(Boolean),
@@ -494,8 +504,8 @@ document.addEventListener("click", (e) => {
   if (dm) {
     e.preventDefault();
     const r = current();
-    const raw = dm.dataset.docmention;
-    const base = raw.split(/[\\/]/).pop().toLowerCase();
+    const raw = dm.dataset.docmention ?? "";
+    const base = (raw.split(/[\\/]/).pop() ?? "").toLowerCase();
     const a = r?.assets?.find((x) => x.path.split(/[\\/]/).pop().toLowerCase() === base);
     // Previsualizable en el panel: visor. Office o desconocido: abrir su carpeta (Alt+clic: carpeta siempre).
     if (a && a.type !== "office" && a.servable && !e.altKey) {
@@ -814,7 +824,7 @@ $("#btn-bell").addEventListener("click", () => {
   );
 });
 document.querySelectorAll("dialog [data-dclose]").forEach((b) => {
-  b.addEventListener("click", () => b.closest("dialog").close());
+  b.addEventListener("click", () => b.closest("dialog")?.close());
 });
 $("#dlg-copy").addEventListener("click", async () => {
   await navigator.clipboard?.writeText($("#dlg-body").textContent);
@@ -919,7 +929,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (k === "j" || k === "ArrowDown" || k === "k" || k === "ArrowUp") {
     e.preventDefault();
-    const i = state.order.indexOf(state.drawerId ?? state.selectedId);
+    const cur = state.drawerId ?? state.selectedId;
+    const i = cur === null ? -1 : state.order.indexOf(cur);
     const next =
       state.order[Math.max(0, Math.min(state.order.length - 1, i + (k === "j" || k === "ArrowDown" ? 1 : -1)))];
     if (!next) return;
@@ -929,8 +940,9 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (k === "Enter" || k === "o") {
-    if (/** @type {Tgt} */ (e.target).closest?.(".card") && !state.drawerId) {
-      ctx.openDrawer(/** @type {Tgt} */ (e.target).closest(".card").dataset.id);
+    const card = /** @type {Tgt} */ (e.target).closest?.(".card");
+    if (card && !state.drawerId) {
+      ctx.openDrawer(card.dataset.id);
       return;
     }
     if (settings.layout !== "bandeja" && !state.drawerId && state.selectedId) ctx.openDrawer(state.selectedId);
@@ -993,6 +1005,7 @@ function testNotify() {
 }
 
 function notify() {
+  if (!state.data) return;
   const cur = new Map(state.data.sessions.map((r) => [r.session_id, r]));
   if (state.prev) {
     for (const [id, r] of cur) {
@@ -1014,6 +1027,7 @@ function favicon(color, n) {
   const c = document.createElement("canvas");
   c.width = c.height = 32;
   const g = c.getContext("2d");
+  if (!g) return;
   g.fillStyle = color;
   g.beginPath();
   g.roundRect(1, 1, 30, 30, 8);
@@ -1036,12 +1050,12 @@ document.querySelectorAll("i[data-icon]").forEach((el) => {
 // ?vista=bandeja|tabla|tablero&tema=claro|oscuro&ajustes=1: utiles para marcadores (no cambian lo guardado).
 {
   const u = new URLSearchParams(location.search);
-  if (["bandeja", "tabla", "tablero", "archivos", "proyectos"].includes(u.get("vista")))
-    settings.layout = u.get("vista");
-  if (u.get("tema"))
+  const vista = u.get("vista");
+  if (vista && ["bandeja", "tabla", "tablero", "archivos", "proyectos"].includes(vista)) settings.layout = vista;
+  const tema = u.get("tema");
+  if (tema)
     settings.theme =
-      { claro: "light", oscuro: "dark", contraste: "alto-contraste", hc: "alto-contraste" }[u.get("tema")] ??
-      settings.theme;
+      { claro: "light", oscuro: "dark", contraste: "alto-contraste", hc: "alto-contraste" }[tema] ?? settings.theme;
   if (u.get("ajustes")) setTimeout(() => openSettings(knownRepos, testNotify), 600);
   if (u.get("dia")) setTimeout(() => openDay(), 600);
   if (u.get("lectura")) setTimeout(() => setReading(true), 600);

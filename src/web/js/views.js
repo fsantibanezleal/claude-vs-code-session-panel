@@ -223,12 +223,13 @@ const COLUMNS = [
 ];
 
 export function tabla(host, rows, ctx) {
-  const cols = COLUMNS.filter((c) => c.always || settings.fields[c.field]);
+  const cols = COLUMNS.filter((c) => c.always || (c.field && settings.fields[c.field]));
   const { sort, dir } = settings.table;
   const col = COLUMNS.find((c) => c.key === sort && c.sort) ?? COLUMNS[1];
+  const sortBy = col.sort ?? ((r) => priority(r)); // the fallback column (prioridad) sorts by priority
   const sorted = [...rows].sort((a, b) => {
-    const x = col.sort(a),
-      y = col.sort(b);
+    const x = sortBy(a),
+      y = sortBy(b);
     return (x < y ? -1 : x > y ? 1 : 0) * dir || byPriority(a, b);
   });
   ctx.setOrder(sorted.map((r) => r.session_id));

@@ -11,7 +11,8 @@
     "types": [],
     "skipLibCheck": true,
     "strict": false,
-    // Strict checks already enforced (raised step by step; strictNullChecks and noImplicitAny come next).
+    "strictNullChecks": true,
+    // Strict checks already enforced (raised step by step; strictNullChecks enforced, noImplicitAny next).
     "strictFunctionTypes": true,
     "strictBindCallApply": true,
     "noImplicitThis": true,

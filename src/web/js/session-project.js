@@ -7,8 +7,10 @@ import { icon } from "./icons.js";
 import { TOKEN } from "./permissions.js";
 import { esc, toast } from "./ui.js";
 
-let DATA = null,
-  loading = false,
+/** @typedef {import("./errors.js").Json} Json */
+/** @type {Json | null} */
+let DATA = null;
+let loading = false,
   lastAt = 0;
 const post = (url, body) =>
   fetch(url, {
@@ -75,6 +77,7 @@ function inner(r) {
 /** Barra bajo la cabecera del detalle (se repinta sola al llegar los datos). */
 export const spBarHtml = (r) => `<div class="sp-bar" data-spbar="${esc(r.session_id)}">${inner(r)}</div>`;
 
+/** @type {() => Json[]} */
 let rowsRef = () => [];
 export function setRowsSource(fn) {
   rowsRef = fn;
@@ -278,7 +281,8 @@ document.addEventListener("click", async (e) => {
   }
   const sg = /** @type {Tgt} */ (e.target).closest("[data-spsug]");
   if (sg) {
-    const s = DATA.asignaciones[r.session_id].sugerencias[Number(sg.dataset.spsug)];
+    const s = DATA?.asignaciones?.[r.session_id]?.sugerencias?.[Number(sg.dataset.spsug)];
+    if (!s) return;
     dialogo(r, { project: s.project, hilo: s.hilo });
     return;
   }

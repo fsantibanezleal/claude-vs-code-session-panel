@@ -5,6 +5,7 @@ import { projectColor } from "./store.js";
 import { esc, fmtTime } from "./ui.js";
 
 let last = { q: "", days: 14 };
+/** @type {((id: string | undefined) => boolean) | null} */
 let onPick = null; // (session_id) => boolean: true si la sesion esta en el panel y se mostro ahi
 
 export function initSearch(pick) {
@@ -14,23 +15,24 @@ export function initSearch(pick) {
 export async function openSearch(q) {
   let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("dlg-buscar"));
   if (!dlg) {
-    dlg = document.createElement("dialog");
-    dlg.id = "dlg-buscar";
-    dlg.className = "buscar";
-    document.body.append(dlg);
-    dlg.addEventListener("submit", (e) => {
+    const created = document.createElement("dialog");
+    dlg = created; // the handlers below keep this non-null binding
+    created.id = "dlg-buscar";
+    created.className = "buscar";
+    document.body.append(created);
+    created.addEventListener("submit", (e) => {
       e.preventDefault();
       run(
-        /** @type {HTMLInputElement} */ (dlg.querySelector("[data-sq]")).value,
-        Number(/** @type {HTMLSelectElement} */ (dlg.querySelector("[data-sd]")).value),
+        /** @type {HTMLInputElement} */ (created.querySelector("[data-sq]")).value,
+        Number(/** @type {HTMLSelectElement} */ (created.querySelector("[data-sd]")).value),
       );
     });
-    dlg.addEventListener("click", (e) => {
-      if (/** @type {Tgt} */ (e.target).closest("[data-sclose]")) dlg.close();
+    created.addEventListener("click", (e) => {
+      if (/** @type {Tgt} */ (e.target).closest("[data-sclose]")) created.close();
       const pick = /** @type {Tgt} */ (e.target).closest("[data-spick]");
       if (pick && onPick?.(pick.dataset.spick)) {
         e.preventDefault();
-        dlg.close();
+        created.close();
       }
     });
   }
@@ -65,6 +67,7 @@ function highlight(text, terms) {
 async function run(q, days) {
   last = { q, days };
   const box = document.querySelector("#dlg-buscar [data-sres]");
+  if (!box) return; // the dialog is not built yet
   if (!q.trim() || q.trim().length < 2) {
     box.innerHTML = `<div class="empty">Escribe al menos 2 letras.</div>`;
     return;

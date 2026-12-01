@@ -105,7 +105,7 @@ document.addEventListener(
   (e) => {
     const a = /** @type {Tgt} */ (e.target).closest?.('a[href^="vscode:"]');
     if (!a || e.defaultPrevented) return;
-    const href = a.getAttribute("href");
+    const href = a.getAttribute("href") ?? ""; // the selector above guarantees the attribute
     if (!VIA_SERVER && !SESSION_LINK.test(href)) return;
     if (a.closest("[data-chatpanel]") && !a.closest("[data-vsonly]") && !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
     if (a.closest("[data-act]")) return; // handled by the action router (app.js)

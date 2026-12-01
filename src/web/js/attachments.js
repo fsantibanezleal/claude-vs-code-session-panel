@@ -120,7 +120,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (!(/** @type {Tgt} */ (e.target).matches?.("[data-attinput]"))) return;
-  addFiles(sidOf(e.target), [.../** @type {HTMLInputElement} */ (e.target).files]);
+  const files = /** @type {HTMLInputElement} */ (e.target).files;
+  addFiles(sidOf(e.target), files ? [...files] : []);
   /** @type {HTMLInputElement} */ (e.target).value = "";
 });
 document.addEventListener("paste", (e) => {

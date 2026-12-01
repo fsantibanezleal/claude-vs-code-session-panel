@@ -183,20 +183,22 @@ function setPath(path, value) {
 }
 
 export function openSettings(knownRepos, onTestNotify) {
-  const el = document.getElementById("settings");
+  const el = /** @type {HTMLElement} */ (document.getElementById("settings")); // static in index.html
+  const stabs = /** @type {HTMLElement} */ (el.querySelector(".stabs")); // static in index.html
+  const spane = /** @type {HTMLElement} */ (el.querySelector(".spane")); // static in index.html
   const render = () => {
-    el.querySelector(".stabs").innerHTML = TABS.map(
+    stabs.innerHTML = TABS.map(
       ([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`,
     ).join("");
-    el.querySelector(".spane").innerHTML = pane(knownRepos());
+    spane.innerHTML = pane(knownRepos());
   };
   el.classList.add("open");
-  document.getElementById("scrim").classList.remove("hidden");
+  /** @type {HTMLElement} */ (document.getElementById("scrim")).classList.remove("hidden"); // static in index.html
   render();
   el.onclick = async (e) => {
     const t = /** @type {Tgt} */ (e.target).closest("[data-tab]");
     if (t) {
-      tab = t.dataset.tab;
+      tab = t.dataset.tab ?? tab;
       render();
       return;
     }
@@ -207,7 +209,7 @@ export function openSettings(knownRepos, onTestNotify) {
     const un = /** @type {Tgt} */ (e.target).closest("[data-uncolor]");
     if (un) {
       save((s) => {
-        delete s.projectColors[un.dataset.uncolor];
+        delete s.projectColors[un.dataset.uncolor ?? ""];
       });
       render();
       return;
@@ -247,9 +249,10 @@ export function openSettings(knownRepos, onTestNotify) {
   };
   el.onchange = (e) => {
     const x = /** @type {HTMLInputElement} */ (e.target);
-    if (x.dataset.color) {
+    const color = x.dataset.color;
+    if (color) {
       save((s) => {
-        s.projectColors[x.dataset.color] = x.value;
+        s.projectColors[color] = x.value;
       });
       render();
       return;
@@ -293,8 +296,8 @@ export function openSettings(knownRepos, onTestNotify) {
 }
 
 export function closeSettings() {
-  document.getElementById("settings").classList.remove("open");
-  if (!document.querySelector(".drawer.open")) document.getElementById("scrim").classList.add("hidden");
+  document.getElementById("settings")?.classList.remove("open");
+  if (!document.querySelector(".drawer.open")) document.getElementById("scrim")?.classList.add("hidden");
 }
 
 /** @typedef {import("./ui.js").Tgt} Tgt */

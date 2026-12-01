@@ -171,9 +171,11 @@ function dialogoLote(p, refresh) {
     </div>
     <div class="pjn-foot"><span class="muted small" data-n></span><span class="spacer"></span>
       <button class="btn" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">${icon("check")}Vincular</button></div></form>`;
-  const f = d.querySelector("form");
+  const f = /** @type {HTMLFormElement} */ (d.querySelector("form")); // the innerHTML above is a form
   const cuenta = () => {
-    f.querySelector("[data-n]").textContent = `${f.querySelectorAll("input:checked").length} de ${det.length}`;
+    // The [data-n] counter span is in the template above.
+    /** @type {HTMLElement} */ (f.querySelector("[data-n]")).textContent =
+      `${f.querySelectorAll("input:checked").length} de ${det.length}`;
   };
   f.addEventListener("change", cuenta);
   cuenta();

@@ -12,12 +12,14 @@ import { assetList } from "./viewer.js";
 /** @typedef {Omit<HTMLElement, "closest"> & { closest(selector: string): HTMLElement | null }} Tgt A click or input target as the handlers use it (closest returns an HTMLElement). */
 
 /**
+ * Lookup of an element that index.html always contains (every caller passes a static id or a selector inside one);
+ * elements a view creates are looked up with querySelector and null-checked at the call site.
  * @template {Element} [T=HTMLElement]
  * @param {string} s
  * @param {ParentNode} [root]
  * @returns {T}
  */
-export const $ = (s, root = document) => root.querySelector(s);
+export const $ = (s, root = document) => /** @type {T} */ (root.querySelector(s));
 export const esc = (s) =>
   String(s ?? "").replace(
     /[&<>"']/g,
