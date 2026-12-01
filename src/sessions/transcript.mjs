@@ -254,6 +254,36 @@ export function recentTranscripts(hours) {
   return out;
 }
 
+const FIRST_EVENT_BYTES = 256 * 1024;
+/** @type {Map<string, { size: number, at: number | null }>} */
+const firstEvent = new Map();
+/**
+ * Time (ms) of the earliest timestamped record in the head of a transcript, or null when the head has none. A
+ * transcript only grows, so the value is kept until the file shrinks (rewritten). A resumed session copies the old
+ * records with their own timestamps, so this is never later than the first event the file holds.
+ * @param {string} file
+ * @returns {number | null}
+ */
+export function firstEventAt(file) {
+  let size;
+  try {
+    size = fs.statSync(file).size;
+  } catch {
+    return null;
+  }
+  const hit = firstEvent.get(file);
+  if (hit && size >= hit.size && hit.at !== null) return hit.at;
+  /** @type {number | null} */
+  let at = null;
+  const head = readSlice(file, 0, Math.min(size, FIRST_EVENT_BYTES));
+  for (const r of parseLines(head, { dropLast: size > FIRST_EVENT_BYTES })) {
+    const t = Date.parse(r?.timestamp ?? "");
+    if (Number.isFinite(t) && (at === null || t < at)) at = t;
+  }
+  firstEvent.set(file, { size, at });
+  return at;
+}
+
 // ---------- Archivos generados ----------
 /**
  * Escrituras de archivos en TODO el transcript (no solo en la cola), por regex sobre el texto crudo.

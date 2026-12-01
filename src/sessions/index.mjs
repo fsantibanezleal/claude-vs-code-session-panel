@@ -10,5 +10,5 @@ export { sessionDetail } from "./detail.mjs";
 export { pendingRequest } from "./pending.mjs";
 export { readLiveRegistry } from "./registry.mjs";
 export { clip } from "./text.mjs";
-export { summarizeTranscript } from "./transcript.mjs";
+export { firstEventAt, recentTranscripts, summarizeTranscript } from "./transcript.mjs";
 export { readVscodeUnread } from "./vscode-state.mjs";

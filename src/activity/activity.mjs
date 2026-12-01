@@ -8,8 +8,8 @@
  * El costo es el EQUIVALENTE a precios de la API (USD); con una suscripcion no es lo que se paga.
  */
 import fs from "node:fs";
-import path from "node:path";
-import { CLAUDE_HOME, collectSessions } from "../sessions/index.mjs";
+import { collectSessions, firstEventAt, recentTranscripts } from "../sessions/index.mjs";
+import { localDay } from "../sessions/text.mjs";
 
 // USD por millon de tokens. Fuente: skill claude-api (tabla cacheada 2026-11-03). Escritura de cache:
 // 1,25x entrada (TTL 5 min) y 2x (TTL 1 h); lectura: indicada por modelo.
@@ -182,12 +182,22 @@ export function dayActivity(day) {
   const dayStart = start.getTime();
   const dayEnd = dayStart + 864e5;
   const now = Date.now();
-  const hours = Math.max(24, Math.ceil((now - dayStart) / 3600e3) + 1);
-  const { sessions } = collectSessions({ hours: Math.min(168, hours), includeArchived: true });
+  // Every transcript that can hold a segment of that day, however old the day is: written to after the day began
+  // (less MAX_WAIT, the longest wait that can reach into the day) and started before the day ended. The view used to
+  // collect only the last 168 hours, so a day further back came out empty or short without a word (review finding
+  // D3.6, 2026-11-30); the start filter keeps an old day as cheap as a recent one.
+  const since = dayStart - MAX_WAIT;
+  const hours = Math.max(24, Math.ceil((now - since) / 3600e3) + 1);
+  const files = new Map(
+    recentTranscripts(hours)
+      .filter((t) => (firstEventAt(t.path) ?? -Infinity) < dayEnd)
+      .map((t) => [t.sessionId, t.path]),
+  );
+  const sessions = files.size ? collectSessions({ only: [...files.keys()], includeArchived: true }).sessions : [];
 
   const rows = [];
   for (const s of sessions) {
-    const file = transcriptOf(s.session_id);
+    const file = files.get(s.session_id) ?? s.transcript_path;
     if (!file) continue;
     const st = scanEvents(file);
     if (!st) continue;
@@ -308,18 +318,4 @@ export function dayActivity(day) {
     sessions: rows,
     total,
   };
-}
-
-const localDay = (d) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-function transcriptOf(id) {
-  const base = path.join(CLAUDE_HOME, "projects");
-  try {
-    for (const d of fs.readdirSync(base)) {
-      const p = path.join(base, d, `${id}.jsonl`);
-      if (fs.existsSync(p)) return p;
-    }
-  } catch {}
-  return null;
 }
