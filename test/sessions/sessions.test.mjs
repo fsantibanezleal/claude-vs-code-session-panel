@@ -65,7 +65,7 @@ function writeTranscript(sessionId, records) {
   fs.mkdirSync(dir, { recursive: true });
   const base = { sessionId, cwd: WORK, isSidechain: false };
   const lines = records.map((r, i) => ({ ...base, uuid: `u-${sessionId.slice(-3)}-${i}`, ...r }));
-  fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  fs.writeFileSync(path.join(dir, `${sessionId}.jsonl`), `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
 }
 
 const userMsg = (text, agoMs) => ({ type: "user", timestamp: at(agoMs), message: { role: "user", content: text } });
@@ -322,7 +322,7 @@ test("assets and resolveServable: only a file a session produced, inside a works
 
 test("small helpers: clip, ago, openUrl, NOTE_KINDS, setSessionMeta", () => {
   assert.equal(S.clip("a  b\n c", 100), "a b c");
-  assert.equal(S.clip("x".repeat(20), 10), "x".repeat(9) + "…");
+  assert.equal(S.clip("x".repeat(20), 10), `${"x".repeat(9)}…`);
   assert.equal(S.clip(""), "");
   assert.equal(S.clip(null), null);
   assert.equal(S.ago(null), "—");

@@ -41,7 +41,7 @@ export function humanPrompt(rec) {
 export function clip(s, n = 280) {
   if (!s) return s ?? null;
   const one = String(s).replace(/\s+/g, " ").trim();
-  return one.length > n ? one.slice(0, n - 1) + "…" : one;
+  return one.length > n ? `${one.slice(0, n - 1)}…` : one;
 }
 
 /** Descripcion corta de una llamada a herramienta: "Edit core.mjs", "Bash: Run tests"... */

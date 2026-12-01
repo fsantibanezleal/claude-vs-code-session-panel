@@ -63,7 +63,7 @@ function addHiloRow(md, row) {
   const lines = md.split("\n");
   const start = lines.findIndex((l) => /^##\s+/.test(l) && norm(l.replace(/^##\s+/, "")).startsWith("hilos"));
   if (start < 0)
-    return md.replace(/\n*$/, "\n\n## Hilos\n| Hilo | Sesión | Estado | Bitácora |\n|---|---|---|---|\n" + row + "\n");
+    return md.replace(/\n*$/, `\n\n## Hilos\n| Hilo | Sesión | Estado | Bitácora |\n|---|---|---|---|\n${row}\n`);
   let last = start;
   for (let i = start + 1; i < lines.length && !/^##\s+/.test(lines[i]); i++) if (/^\s*\|/.test(lines[i])) last = i;
   if (last === start) lines.splice(start + 1, 0, "| Hilo | Sesión | Estado | Bitácora |", "|---|---|---|---|", row);

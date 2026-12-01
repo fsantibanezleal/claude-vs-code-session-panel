@@ -45,7 +45,7 @@ const RE_SIDE = /"isSidechain":true/;
 
 /** Objeto JSON que sigue a "clave": en la linea, contando llaves (el uso trae varios niveles anidados). */
 function objectAfter(line, key) {
-  const marker = '"' + key + '":{';
+  const marker = `"${key}":{`;
   const i = line.indexOf(marker);
   if (i < 0) return null;
   const from = i + marker.length - 1;

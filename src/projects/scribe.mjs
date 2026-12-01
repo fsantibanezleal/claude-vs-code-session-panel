@@ -32,7 +32,7 @@ const TICK_MS = 20_000,
   KEEP = 10;
 const BUSY_STATES = new Set(["trabajando", "necesita_input"]);
 
-let state = loadState();
+const state = loadState();
 let running = null; // { sid, project, hilo, since }
 const forced = new Set(); // sesiones con "Guardar ahora" pendiente
 
@@ -63,7 +63,7 @@ const stripTags = (s) =>
     .trim();
 const hhmm = (ts) => {
   const d = new Date(ts);
-  return isNaN(d)
+  return Number.isNaN(d.getTime())
     ? ""
     : `${String(d.getDate()).padStart(2, "0")}-${d.toLocaleString("es", { month: "short" }).replace(".", "")} ${d.toTimeString().slice(0, 5)}`;
 };
@@ -322,7 +322,7 @@ async function processOne(job) {
     writeThreadByScribe(
       project,
       hiloFile,
-      md + "\n",
+      `${md}\n`,
       `chat ${sid.slice(0, 8)} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`,
     );
     Object.assign(it, {
@@ -603,7 +603,7 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
     }
     const fecha = new Date().toLocaleString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 16);
     const limpiar = (t) => {
-      let s = t
+      const s = t
         .trim()
         .replace(/^```(?:markdown|md)?\s*\n/, "")
         .replace(/\n```\s*$/, "")
@@ -652,7 +652,7 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
     backup(project, "_ficha.md", ficha);
     writeCardByScribe(
       project,
-      md + "\n",
+      `${md}\n`,
       `desde hilo ${hilo}${sid ? ` · chat ${sid.slice(0, 8)}` : ""} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`,
     );
     return { ok: true, result: "escrita", chars: md.length, over: md.length > LIMITS.ficha, cost: r.cost };

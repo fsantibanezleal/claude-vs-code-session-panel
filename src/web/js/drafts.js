@@ -25,7 +25,7 @@ export const getDraft = (sid) => (sid && mem.get(sid)?.text) || "";
 
 export function setDraft(sid, text) {
   if (!sid) return;
-  if (text && text.trim()) mem.set(sid, { text, at: Date.now() });
+  if (text?.trim()) mem.set(sid, { text, at: Date.now() });
   else mem.delete(sid);
   persist();
 }

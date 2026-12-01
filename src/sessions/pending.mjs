@@ -114,7 +114,7 @@ export function pendingRequest(sessionId) {
       manual: false,
       summary: `Editar ${
         String(d.file_path ?? "")
-          .split(/[\/]/)
+          .split(/[/]/)
           .pop() || "un archivo"
       }`,
       detail: d,
@@ -124,7 +124,7 @@ export function pendingRequest(sessionId) {
     ...base,
     kind: "tool",
     manual: false,
-    summary: `Permitir ${c.name}${base.label ? " · " + base.label : ""}`,
+    summary: `Permitir ${c.name}${base.label ? ` · ${base.label}` : ""}`,
     detail: { input: clip(JSON.stringify(c.input ?? {}), 800) },
   };
 }

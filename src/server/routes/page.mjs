@@ -58,7 +58,9 @@ export function register(router, { token }) {
         "<title>Sesiones de Claude</title>",
         `<title>${attr(cfg.perfil.toUpperCase())} · Sesiones de Claude</title>`,
       );
-    c.send(200, "text/html; charset=utf-8", html);
+    // Images only from the panel itself (and data:/blob: for generated previews): no remote image can be loaded, so
+    // transcript text cannot turn into a request to another host. Scripts and styles are not restricted here.
+    c.send(200, "text/html; charset=utf-8", html, { "content-security-policy": "img-src 'self' data: blob:" });
   };
   router.get("/", page);
   router.get("/index.html", page);

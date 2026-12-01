@@ -41,7 +41,7 @@ function addFiles(sid, files) {
   if (!sid) return;
   const l = listFor(sid);
   for (const f of files) {
-    if (!f || !f.size) continue;
+    if (!f?.size) continue;
     if (f.size > MAX) {
       toast(`${f.name || "archivo"} pesa más de 25 MB`, "alert");
       continue;
@@ -90,7 +90,7 @@ export async function uploadAtts(sid) {
 }
 
 export function clearAtts(sid) {
-  listFor(sid).forEach((a) => a.url && URL.revokeObjectURL(a.url));
+  for (const a of listFor(sid)) if (a.url) URL.revokeObjectURL(a.url);
   pend.delete(sid);
   repaint(sid);
 }

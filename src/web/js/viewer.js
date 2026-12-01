@@ -25,7 +25,7 @@ export const TYPE_LABEL = {
 };
 
 /** URL del servidor para un archivo: /ver/C:/ruta/archivo.ext (cada segmento codificado). */
-export const viewUrl = (p) => "/ver/" + p.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/");
+export const viewUrl = (p) => `/ver/${p.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/")}`;
 export const fmtSize = (n) =>
   n == null
     ? "—"
@@ -37,7 +37,7 @@ export const fmtSize = (n) =>
 
 // ---------- Markdown completo (tablas, citas, imagenes relativas): static/markdown.js ----------
 export function renderMarkdown(src, baseDir) {
-  return renderMd(src, { resolve: (u) => (u.startsWith("/") ? u : viewUrl(baseDir + "/" + u)) });
+  return renderMd(src, { resolve: (u) => (u.startsWith("/") ? u : viewUrl(`${baseDir}/${u}`)) });
 }
 
 // ---------- Modal ----------
@@ -158,7 +158,7 @@ export async function previewInto(a, el) {
         if (!el.isConnected) return;
         if (a.type === "markdown") el.innerHTML = `<article class="prose">${renderMarkdown(text, dir)}</article>`;
         else
-          el.innerHTML = `<pre class="vraw">${esc(text.length > 400000 ? text.slice(0, 400000) + "\n…(recortado)" : text)}</pre>`;
+          el.innerHTML = `<pre class="vraw">${esc(text.length > 400000 ? `${text.slice(0, 400000)}\n…(recortado)` : text)}</pre>`;
       } catch (e) {
         el.innerHTML = `<div class="empty">${icon("alert", { size: 28 })}${esc(String(e.message ?? e))}</div>`;
       }

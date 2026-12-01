@@ -93,7 +93,7 @@ function writeFixture() {
       },
     },
   ];
-  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
 }
 
 // ---------- isolated environment ----------
@@ -156,6 +156,7 @@ function request(port, { method = "GET", url = "/", headers = {}, body = null, h
           }
           resolve({
             status: res.statusCode,
+            headers: res.headers,
             type: String(res.headers["content-type"] ?? ""),
             text,
             json,
@@ -233,6 +234,12 @@ async function probe(port) {
       `token=${!!token}`,
   );
   if (!token) return;
+  record(
+    "GET / forbids remote images (content-security-policy img-src)",
+    page,
+    /img-src 'self'/.test(String(page.headers?.["content-security-policy"] ?? "")) ||
+      `csp=${page.headers?.["content-security-policy"]}`,
+  );
   const auth = { "x-monitor-token": token };
 
   // Static assets.

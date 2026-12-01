@@ -138,7 +138,7 @@ export function chips(r) {
     h += r.prs
       .map((p) => {
         const st = prOf(p)?.state;
-        return `<a class="chip pr pr-${st?.key ?? "cargando"}" href="${esc(p.url)}" target="_blank" title="PR ${p.id} en ${esc(p.repo)}${st ? " · " + esc(st.label) : ""}">${icon("pr", { size: 12 })}${p.id}${st && st.key !== "cargando" && st.key !== "error" ? ` <small>${esc(st.label.split(" ·")[0])}</small>` : ""}</a>`;
+        return `<a class="chip pr pr-${st?.key ?? "cargando"}" href="${esc(p.url)}" target="_blank" title="PR ${p.id} en ${esc(p.repo)}${st ? ` · ${esc(st.label)}` : ""}">${icon("pr", { size: 12 })}${p.id}${st && st.key !== "cargando" && st.key !== "error" ? ` <small>${esc(st.label.split(" ·")[0])}</small>` : ""}</a>`;
       })
       .join("");
   const docs = (r.assets ?? []).filter((a) => a.type === "markdown" || a.type === "html");
@@ -157,7 +157,7 @@ export function summary(r) {
     return {
       kind: "act",
       icon: "terminal",
-      text: `${r.last_action.tool}${r.last_action.label ? " · " + r.last_action.label : ""}`,
+      text: `${r.last_action.tool}${r.last_action.label ? ` · ${r.last_action.label}` : ""}`,
     };
   if (settings.fields.respuesta && r.last_response) return { kind: "", icon: "message", text: plain(r.last_response) };
   if (settings.fields.pedido && r.last_prompt)
@@ -322,7 +322,7 @@ function gitBox(r) {
       const st = d?.state ?? { key: "cargando", label: "consultando…" };
       return `<div class="gitrow"><span class="pill prpill pr-${st.key}">${icon("pr", { size: 12 })}${esc(st.label)}</span>
       <a href="${esc(p.url)}" target="_blank" class="prtitle">!${p.id} ${esc(d?.title ?? p.repo)}</a>
-      <span class="muted mono">${esc(p.repo)}${d?.target ? " → " + esc(d.target.replace("refs/heads/", "")) : ""}</span></div>`;
+      <span class="muted mono">${esc(p.repo)}${d?.target ? ` → ${esc(d.target.replace("refs/heads/", ""))}` : ""}</span></div>`;
     })
     .join("");
   return `<div class="box"><h3>${icon("branch")}Git y pull requests</h3>${rows}${prRows}</div>`;
@@ -451,7 +451,7 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
   else if (dTab === "files") body = filesPane(r, f, files);
   else
     body = `<div class="timeline" id="tl">${prevTl ?? `<div class="skeleton" style="width:70%"></div><div class="skeleton" style="width:90%;align-self:flex-end"></div><div class="skeleton" style="width:55%"></div>`}</div>
-    ${working ? `<div class="typing"><span class="dots"><i></i><i></i><i></i></span>Claude está trabajando${r.last_action ? ` · <span class="mono">${esc(r.last_action.tool)}${r.last_action.label ? " " + esc(r.last_action.label) : ""}</span>` : ""}</div>` : ""}`;
+    ${working ? `<div class="typing"><span class="dots"><i></i><i></i><i></i></span>Claude está trabajando${r.last_action ? ` · <span class="mono">${esc(r.last_action.tool)}${r.last_action.label ? ` ${esc(r.last_action.label)}` : ""}</span>` : ""}</div>` : ""}`;
 
   host.innerHTML = `<div class="d-wrap">
     <header class="d-head">
@@ -524,7 +524,7 @@ function noteBox(r) {
     )
     .join("");
   const text = r.note
-    ? `<div class="notetext ${r.note_kind ? "k-" + r.note_kind : ""}">${esc(r.note)}</div>`
+    ? `<div class="notetext ${r.note_kind ? `k-${r.note_kind}` : ""}">${esc(r.note)}</div>`
     : `<div class="muted" style="font-size:12.5px">Sin nota. Elige un estado o escribe una.</div>`;
   return `<div class="box note">
     <h3>${icon("note")}Estado / Nota<span class="spacer"></span>
@@ -627,7 +627,7 @@ async function loadTimeline(r, el, stick = true) {
       .map(
         (t) => `<div class="turn">
     <div class="bubble me"><div class="who">Tú <span>${fmtTime(t.at)}</span></div>${esc(t.prompt)}</div>
-    ${t.tool_count ? `<details class="tools"><summary>${icon("terminal", { size: 14 })}${t.tool_count} acciones con herramientas</summary><ul>${t.tools.map((x) => `<li>${esc(x.tool)}${x.label ? " · " + esc(x.label) : ""}</li>`).join("")}</ul></details>` : ""}
+    ${t.tool_count ? `<details class="tools"><summary>${icon("terminal", { size: 14 })}${t.tool_count} acciones con herramientas</summary><ul>${t.tools.map((x) => `<li>${esc(x.tool)}${x.label ? ` · ${esc(x.label)}` : ""}</li>`).join("")}</ul></details>` : ""}
     ${t.reply ? `<div class="bubble ai"><div class="who">Claude <span>${fmtTime(t.end_at)}</span></div><div class="md">${md(t.reply, bases)}</div></div>` : ""}
   </div>`,
       )
@@ -638,7 +638,7 @@ async function loadTimeline(r, el, stick = true) {
 }
 
 export function toast(text, ico = "check") {
-  document.querySelectorAll(".toast").forEach((t) => t.remove());
+  for (const t of document.querySelectorAll(".toast")) t.remove();
   const t = document.createElement("div");
   t.className = "toast";
   t.setAttribute("role", "status");

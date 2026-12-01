@@ -38,14 +38,14 @@ export function dailyMarkdown() {
         `- **[${esc(s.title)}](${s.open_url})** — ${STATE[s.state] ?? s.state}${s.note ? ` · _${esc(s.note)}_` : ""}`,
       );
       const extras = [];
-      if (s.prs.length) extras.push("PR " + s.prs.map((p) => `[${p.repo} !${p.id}](${p.url})`).join(", "));
+      if (s.prs.length) extras.push(`PR ${s.prs.map((p) => `[${p.repo} !${p.id}](${p.url})`).join(", ")}`);
       if (s.work_items.length) extras.push(s.work_items.map((w) => `[AB#${w.id}](${w.url})`).join(", "));
       if (s.edited_files.length) extras.push(`${s.edited_files.length} archivos editados`);
       if (extras.length) out.push(`  - ${extras.join(" · ")}`);
       if (s.last_prompt) out.push(`  - Último pedido: ${esc(s.last_prompt).slice(0, 160)}`);
     }
   }
-  return out.join("\n") + "\n";
+  return `${out.join("\n")}\n`;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

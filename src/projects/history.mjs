@@ -77,7 +77,7 @@ function journal(entry) {
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(
       path.join(dir, `${new Date().toISOString().slice(0, 7)}.jsonl`),
-      JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n",
+      `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
     );
   } catch {}
 }

@@ -51,7 +51,7 @@ export function assetsOf(written) {
     } catch {
       /* borrado o movido */
     }
-    if (w.mention && (!st || !st.isFile())) continue; // una mencion solo cuenta si el archivo existe
+    if (w.mention && !st?.isFile()) continue; // una mencion solo cuenta si el archivo existe
     out.push({
       path: w.path,
       name: path.basename(w.path),
@@ -65,7 +65,7 @@ export function assetsOf(written) {
       rel: shortPath(normPath(w.path)),
       // Solo lo que vive bajo una raiz de trabajo se previsualiza en el panel; lo demas, solo en VS Code.
       servable: !!st && !!rootOf(w.path),
-      vscode_url: "vscode://file/" + path.resolve(w.path).replace(/\\/g, "/"),
+      vscode_url: `vscode://file/${path.resolve(w.path).replace(/\\/g, "/")}`,
     });
   }
   addSiblings(out);
@@ -123,7 +123,7 @@ function addSiblings(out) {
           mtime: st.mtime.toISOString(),
           rel: shortPath(normPath(p)),
           servable: true,
-          vscode_url: "vscode://file/" + p.replace(/\\/g, "/"),
+          vscode_url: `vscode://file/${p.replace(/\\/g, "/")}`,
         });
       }
     }

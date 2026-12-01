@@ -112,7 +112,7 @@ function item(r, ctx) {
       <div class="l1"><span class="dot ${r.state}" title="${esc(r.state)}"></span><span class="ttl">${esc(r.title)}</span>${r.pinned ? icon("pin", { size: 13 }) : ""}${r.auto_accept ? `<span class="autoacc-dot" title="Aceptación automática activa">${icon("zap", { size: 13 })}</span>` : ""}<span class="when">${whenText(r)}</span></div>
       ${s ? `<div class="l2 ${s.kind}">${r.asks_question ? `<span class="flag" title="Te preguntó">${icon("question", { size: 13 })}</span>` : icon(s.icon, { size: 13 })}${r.conflicts?.length ? `<span class="flag" title="Conflicto">${icon("alert", { size: 13 })}</span>` : ""}<span class="txt">${esc(s.text)}</span></div>` : ""}
       <div class="l3">${f.proyecto ? projects(r) : ""}${ctxBar(r.context_pct)}${chips(r)}</div>
-      ${r.note ? `<div class="l4 note ${r.note_kind ? "k-" + r.note_kind : ""}" title="${esc(r.note)}">${icon("note", { size: 12 })}<span>${esc(plain(r.note))}</span></div>` : ""}
+      ${r.note ? `<div class="l4 note ${r.note_kind ? `k-${r.note_kind}` : ""}" title="${esc(r.note)}">${icon("note", { size: 12 })}<span>${esc(plain(r.note))}</span></div>` : ""}
     </div>
   </div>`;
 }
@@ -184,7 +184,7 @@ const COLUMNS = [
         ? ` <span class="muted" title="${esc(
             r.prs
               .slice(2)
-              .map((p) => p.repo + " " + p.id)
+              .map((p) => `${p.repo} ${p.id}`)
               .join(", "),
           )}">+${r.prs.length - 2}</span>`
         : ""),
@@ -313,7 +313,7 @@ export function tablero(host, rows, ctx) {
       groups.get(key).push(r);
     }
     cols = [...groups.entries()]
-      .map(([key, rs]) => ({ key: "p:" + key, title: key, rows: rs, project: true }))
+      .map(([key, rs]) => ({ key: `p:${key}`, title: key, rows: rs, project: true }))
       .filter((c) => !k.focus || c.rows.some((r) => priority(r) <= 3))
       .sort(
         (a, b) =>
@@ -363,7 +363,7 @@ function card(r, selectedId, showState) {
     <div class="ttl"><span style="flex:1">${esc(r.title)}</span>${r.pinned ? icon("pin", { size: 13 }) : ""}</div>
     <div class="meta">${showState ? statePill(r) : ""}${badges(r, { pin: false })}<span class="when">${whenText(r)}</span>${ctxBar(r.context_pct)}</div>
     ${s ? `<div class="txt ${s.kind}">${esc(s.text)}</div>` : ""}
-    ${r.note ? `<div class="cardnote ${r.note_kind ? "k-" + r.note_kind : ""}" title="${esc(r.note)}">${icon("note", { size: 12 })}<span>${esc(plain(r.note))}</span></div>` : ""}
+    ${r.note ? `<div class="cardnote ${r.note_kind ? `k-${r.note_kind}` : ""}" title="${esc(r.note)}">${icon("note", { size: 12 })}<span>${esc(plain(r.note))}</span></div>` : ""}
     <div class="chips">${settings.fields.proyecto && !showState ? projects(r) : ""}${chips(r)}</div>
   </div>`;
 }
@@ -379,7 +379,7 @@ function wireDrag(host) {
     });
     c.addEventListener("dragend", () => {
       c.classList.remove("dragging");
-      host.querySelectorAll(".col").forEach((x) => x.classList.remove("drop"));
+      for (const x of host.querySelectorAll(".col")) x.classList.remove("drop");
     });
   });
   host.querySelectorAll(".col").forEach((col) => {

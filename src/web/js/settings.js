@@ -183,7 +183,7 @@ function setPath(path, value) {
 }
 
 export function openSettings(knownRepos, onTestNotify) {
-  let el = document.getElementById("settings");
+  const el = document.getElementById("settings");
   const render = () => {
     el.querySelector(".stabs").innerHTML = TABS.map(
       ([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`,

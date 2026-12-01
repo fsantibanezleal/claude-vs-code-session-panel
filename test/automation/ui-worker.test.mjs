@@ -20,7 +20,7 @@ after(() => {
 
 test("asciiJson escapes every non-ASCII character and stays valid JSON", () => {
   const s = asciiJson({ t: "Sí, ñandú … 漢" });
-  assert.ok(/^[\x00-\x7e]*$/.test(s));
+  assert.ok(/^[\u0020-\u007e]*$/.test(s));
   assert.deepEqual(JSON.parse(s), { t: "Sí, ñandú … 漢" });
 });
 

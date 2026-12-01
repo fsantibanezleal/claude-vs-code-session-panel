@@ -91,9 +91,8 @@ const conNota = (p) =>
   (p.chats ?? [])
     .filter((c) => c.note || c.note_kind)
     .sort((a, b) => (ORDEN_NOTA[a.note_kind] ?? 2.5) - (ORDEN_NOTA[b.note_kind] ?? 2.5));
-const notaTxt = (c) => (c.note ? plain(c.note) : (NOTE_KIND_META[c.note_kind]?.label ?? ""));
 const notaLinea = (c, cls) =>
-  `<div class="${cls} ${c.note_kind ? "k-" + c.note_kind : ""}" data-chatpanel="${esc(c.session_id)}" title="${esc(`${c.title ?? ""}
+  `<div class="${cls} ${c.note_kind ? `k-${c.note_kind}` : ""}" data-chatpanel="${esc(c.session_id)}" title="${esc(`${c.title ?? ""}
 ${c.note ?? ""}`)}">${icon("note", { size: 12 })}<span>${c.note_kind ? `<b>${esc(NOTE_KIND_META[c.note_kind]?.label ?? c.note_kind)}</b>${c.note ? " · " : ""}` : ""}${c.note ? esc(plain(c.note)) : ""}</span></div>`;
 function notasHtml(p, max) {
   const ns = conNota(p);

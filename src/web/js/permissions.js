@@ -15,7 +15,7 @@ const KIND = { command: "Comando", edit: "Edición", plan: "Plan", choice: "Preg
 
 let pend = []; // pendientes actuales (del endpoint)
 let sessionsById = new Map();
-let openDet = new Set(); // sesiones con el detalle desplegado
+const openDet = new Set(); // sesiones con el detalle desplegado
 let collapsed = false; // barra plegada a mano
 
 async function post(url, body) {

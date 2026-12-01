@@ -99,8 +99,8 @@ function matches(r, f) {
       r.last_response,
       r.note,
       r.short_id,
-      r.work_items.map((w) => "ab#" + w.id + " " + w.id).join(" "),
-      r.prs.map((p) => p.repo + " " + p.id).join(" "),
+      r.work_items.map((w) => `ab#${w.id} ${w.id}`).join(" "),
+      r.prs.map((p) => `${p.repo} ${p.id}`).join(" "),
     ]
       .join(" ")
       .toLowerCase();
@@ -189,9 +189,9 @@ function render() {
         .join(", ")}. Revisa antes de commitear.</span></div>`
     : "";
 
-  document
-    .querySelectorAll("#layout button")
-    .forEach((b) => b.classList.toggle("on", b.dataset.layout === settings.layout));
+  document.querySelectorAll("#layout button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.layout === settings.layout);
+  });
   $("#btn-bell").innerHTML = icon(settings.notify.enabled ? "bell" : "bellOff");
   $("#btn-bell").classList.toggle("on", settings.notify.enabled);
 
@@ -776,7 +776,7 @@ $("#save-view").addEventListener("click", () => {
     ...(state.adhoc.noteKinds.length && { noteKinds: [...state.adhoc.noteKinds] }),
     ...(state.adhoc.text && { text: state.adhoc.text }),
   };
-  const id = "u" + Date.now().toString(36);
+  const id = `u${Date.now().toString(36)}`;
   save((s) => {
     s.views.push({ id, name, icon: "★", filter });
     s.activeView = id;
@@ -804,9 +804,9 @@ $("#btn-bell").addEventListener("click", () => {
     settings.notify.enabled ? "bell" : "bellOff",
   );
 });
-document
-  .querySelectorAll("dialog [data-dclose]")
-  .forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
+document.querySelectorAll("dialog [data-dclose]").forEach((b) => {
+  b.addEventListener("click", () => b.closest("dialog").close());
+});
 $("#dlg-copy").addEventListener("click", async () => {
   await navigator.clipboard?.writeText($("#dlg-body").textContent);
   toast("Resumen copiado", "copy");
@@ -816,12 +816,6 @@ const knownRepos = () =>
   [
     ...new Set((state.data?.sessions ?? []).flatMap((r) => (r.repos.length ? r.repos : [r.workspace])).filter(Boolean)),
   ].sort();
-
-async function showToday() {
-  $("#dlg-body").textContent = "Cargando…";
-  $("#dlg-hoy").showModal();
-  $("#dlg-body").textContent = await (await fetch("/api/hoy", { cache: "no-store" })).text();
-}
 
 // ---------------- Atajos ----------------
 document.addEventListener("keydown", (e) => {
@@ -956,7 +950,9 @@ function beep(kind = "fin") {
     g.connect(audio.destination);
     const t = audio.currentTime;
     const notes = kind === "urgente" ? [880, 660, 880] : [660, 990];
-    notes.forEach((f, i) => o.frequency.setValueAtTime(f, t + i * 0.11));
+    notes.forEach((f, i) => {
+      o.frequency.setValueAtTime(f, t + i * 0.11);
+    });
     g.gain.setValueAtTime(0.05, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + notes.length * 0.11 + 0.1);
     o.start(t);

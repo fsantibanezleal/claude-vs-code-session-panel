@@ -105,14 +105,12 @@ export function markRepos(sessions, choques) {
   for (const c of choques) {
     if (c.nivel !== "repo") continue;
     for (const x of c.sesiones) {
-      byId
-        .get(x.session_id)
-        ?.repo_choques.push({
-          repo: c.repo,
-          with: c.sesiones
-            .filter((o) => o.session_id !== x.session_id)
-            .map((o) => ({ session_id: o.session_id, title: o.title, open_url: o.open_url, archivos: o.archivos })),
-        });
+      byId.get(x.session_id)?.repo_choques.push({
+        repo: c.repo,
+        with: c.sesiones
+          .filter((o) => o.session_id !== x.session_id)
+          .map((o) => ({ session_id: o.session_id, title: o.title, open_url: o.open_url, archivos: o.archivos })),
+      });
     }
   }
   return sessions;

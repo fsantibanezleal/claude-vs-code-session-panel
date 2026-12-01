@@ -30,7 +30,8 @@ export function sections(md) {
       out[cur] = [];
       continue;
     }
-    (out[cur] ??= []).push(l);
+    out[cur] ??= [];
+    out[cur].push(l);
   }
   return out;
 }
@@ -66,10 +67,10 @@ function parseReservas(lines) {
         .split("·")
         .map((s) => s.trim())
         .filter(Boolean);
-      const age_h = at && !isNaN(at) ? (now - at.getTime()) / 36e5 : null;
+      const age_h = at && !Number.isNaN(at.getTime()) ? (now - at.getTime()) / 36e5 : null;
       return {
         raw,
-        at: at && !isNaN(at) ? at.toISOString() : null,
+        at: at && !Number.isNaN(at.getTime()) ? at.toISOString() : null,
         age_h,
         stale: age_h === null || age_h > STALE_H,
         hilo: parts[0] ?? "",

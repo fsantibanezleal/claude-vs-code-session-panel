@@ -32,7 +32,7 @@ export function readLiveRegistry() {
       if (!o.sessionId) continue;
       const alive = pidAlive(o.pid);
       const prev = out.get(o.sessionId);
-      if (prev && prev.alive && !alive) continue;
+      if (prev?.alive && !alive) continue;
       out.set(o.sessionId, {
         pid: o.pid,
         alive,

@@ -24,6 +24,6 @@ test("adjuntos: rechaza sesion invalida y cuerpo vacio; limpia nombres", () => {
   assert.equal(saveAttachment(SID, "a.txt", Buffer.alloc(0), { dir }).reason, "vacio");
   assert.equal(safeFileName(""), "archivo");
   assert.equal(safeFileName("a<b>:c?.txt"), "a_b_c_.txt");
-  assert.ok(safeFileName("x".repeat(200) + ".pdf").endsWith(".pdf"));
-  assert.ok(safeFileName("x".repeat(200) + ".pdf").length <= 80);
+  assert.ok(safeFileName(`${"x".repeat(200)}.pdf`).endsWith(".pdf"));
+  assert.ok(safeFileName(`${"x".repeat(200)}.pdf`).length <= 80);
 });

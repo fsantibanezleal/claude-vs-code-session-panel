@@ -67,7 +67,9 @@ function dialog(id, cls, html) {
 export const dhead = (ico, title) => `<div class="dh"><h2>${icon(ico)}${title}</h2><span class="spacer"></span>
   <button type="button" class="btn ghost icon" data-close title="Cerrar">${icon("x")}</button></div>`;
 const wireClose = (d) =>
-  d.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => d.close()));
+  d.querySelectorAll("[data-close]").forEach((b) => {
+    b.addEventListener("click", () => d.close());
+  });
 
 export { dialog, wireClose };
 

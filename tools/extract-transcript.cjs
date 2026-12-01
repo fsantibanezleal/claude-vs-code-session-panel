@@ -2,9 +2,9 @@
 // Uso: node extract-transcript.cjs <id-sesion-8-o-completo> [salida.txt]   (crea la carpeta de salida si falta)
 // Busca la sesion en CLAUDE_CONFIG_DIR (o ~/.claude) y en las carpetas extra de PANEL_EXTRA_CLAUDE_HOMES (separadas por ; o :).
 // Incluye: mensajes del usuario, texto de Claude, herramientas en una linea y errores. Omite subagentes y meta.
-const fs = require("fs"),
-  path = require("path"),
-  os = require("os");
+const fs = require("node:fs"),
+  path = require("node:path"),
+  os = require("node:os");
 const [id, outArg] = process.argv.slice(2);
 if (!id) {
   console.error("uso: node extract-transcript.cjs <id> [salida.txt]");
@@ -40,7 +40,7 @@ for (const r of roots) {
   if (file) break;
 }
 if (!file) {
-  console.error("no encontrada: " + id);
+  console.error(`no encontrada: ${id}`);
   process.exit(2);
 }
 const strip = (s) =>

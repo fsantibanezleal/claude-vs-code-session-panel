@@ -60,8 +60,7 @@ function start() {
   proc.stdout.setEncoding("utf8");
   proc.stdout.on("data", (d) => {
     buffer += d;
-    let i;
-    while ((i = buffer.indexOf("\n")) >= 0) {
+    for (let i = buffer.indexOf("\n"); i >= 0; i = buffer.indexOf("\n")) {
       const line = buffer.slice(0, i).trim();
       buffer = buffer.slice(i + 1);
       if (!line.startsWith("@panel ")) continue;

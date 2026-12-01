@@ -76,7 +76,7 @@ for (const f of files) {
 }
 
 if (problems.length) {
-  console.error(`check: ${problems.length} problem(s)\n` + problems.map((p) => `  - ${p}`).join("\n"));
+  console.error(`check: ${problems.length} problem(s)\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   process.exit(1);
 }
 console.log(`check: ok (${files.length} files, ${extra.length} local forbidden patterns)`);

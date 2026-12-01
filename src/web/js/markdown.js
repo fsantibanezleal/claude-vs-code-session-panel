@@ -36,8 +36,13 @@ function inline(text, opts, links = true) {
     );
   });
   if (links) {
+    // Images: only local ones (resolved by opts.resolve, served by the panel) render inline. A remote image becomes a
+    // plain link: an <img> would fetch it as soon as the message is shown, which lets text from a transcript (web
+    // content included) send data to any host. The page also forbids remote images (img-src in its CSP).
     t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, u) => {
-      const href = ABSOLUTE.test(u) ? u : opts.resolve?.(u);
+      if (/^https?:/i.test(u))
+        return keep(`<a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(u)}">${esc(alt || u)}</a>`);
+      const href = ABSOLUTE.test(u) ? null : opts.resolve?.(u);
       return keep(
         href
           ? `<img alt="${esc(alt)}" src="${esc(href)}">`
@@ -46,7 +51,10 @@ function inline(text, opts, links = true) {
     });
     t = t.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, u) => {
       const href = ABSOLUTE.test(u) ? u : opts.resolve?.(u);
-      const inner = inline(label, opts, false);
+      // The label still carries this call's placeholders (its code spans were set aside first): resolve them here, where
+      // they are known, so the link holds real HTML.
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL delimits the placeholder slots of this renderer.
+      const inner = inline(label, opts, false).replace(/\u0000(\d+)\u0000/g, (m, i) => slots[Number(i)] ?? m);
       const m = !href && opts.mention?.(u);
       if (m) return keep(`<a href="#" class="docmention" data-docmention="${esc(m)}">${inner}</a>`);
       return keep(
@@ -78,7 +86,9 @@ function inline(text, opts, links = true) {
     .replace(/(^|[^*\w])\*(?=[^\s*])([^*]*?[^\s*])\*(?!\*)/g, "$1<em>$2</em>")
     .replace(/(^|[^\w])_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/g, "$1<em>$2</em>")
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "<del>$1</del>");
-  return t.replace(/\u0000(\d+)\u0000/g, (_, i) => slots[Number(i)]);
+  // Only this call's own slots resolve here; anything else stays as it is (it printed "undefined" before).
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL delimits the placeholder slots of this renderer.
+  return t.replace(/\u0000(\d+)\u0000/g, (m, i) => slots[Number(i)] ?? m);
 }
 
 /** Celdas de una fila de tabla: respeta \| y los | dentro de `codigo`. */
@@ -227,7 +237,7 @@ export function renderMarkdown(src, opts = {}) {
           });
           i++;
         } else if (items.length && /^\s{2,}\S/.test(lines[i]) && !FENCE.test(lines[i])) {
-          items[items.length - 1].text += " " + lines[i++].trim(); // continuacion del item
+          items[items.length - 1].text += ` ${lines[i++].trim()}`; // continuacion del item
         } else if (!lines[i].trim() && LIST.test(lines[i + 1] ?? "")) {
           i++; // linea en blanco entre items
         } else break;

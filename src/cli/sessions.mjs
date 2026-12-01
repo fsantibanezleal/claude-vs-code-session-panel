@@ -44,11 +44,12 @@ const ICON = {
 };
 
 if (flag("--json")) {
-  process.stdout.write(JSON.stringify({ ...data, sessions: rows }, null, 2) + "\n");
+  process.stdout.write(`${JSON.stringify({ ...data, sessions: rows }, null, 2)}\n`);
   process.exit(0);
 }
 
-const counts = rows.reduce((a, r) => ((a[r.state] = (a[r.state] ?? 0) + 1), a), {});
+const counts = {};
+for (const r of rows) counts[r.state] = (counts[r.state] ?? 0) + 1;
 const resumen = Object.entries(ICON)
   .filter(([k]) => counts[k])
   .map(([k, v]) => `${counts[k]} ${v.split(" ").slice(1).join(" ")}`)
@@ -113,7 +114,7 @@ if (flag("--md")) {
     );
   }
   if (data.archived_count) out.push(`\n_${data.archived_count} archivadas ocultas._`);
-  process.stdout.write(out.join("\n") + "\n");
+  process.stdout.write(`${out.join("\n")}\n`);
   process.exit(0);
 }
 
