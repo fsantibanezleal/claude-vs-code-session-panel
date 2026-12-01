@@ -19,10 +19,21 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
+          cache: npm
       - name: git identity for the projects-history tests
         run: |
           git config --global user.name "ci"
           git config --global user.email "ci@users.noreply.github.com"
+      - name: dev tools (Biome, TypeScript, Node types) from the lockfile
+        run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: PSScriptAnalyzer
+        shell: powershell
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+      - run: npm run lint:ps
       - run: npm test
       - run: npm run check
       - run: npm run smoke
@@ -30,7 +41,7 @@ jobs:
         shell: powershell
         run: |
           $bad = 0
-          Get-ChildItem -Recurse -Include *.ps1, *.psm1 | ForEach-Object {
+          Get-ChildItem -Recurse -Include *.ps1, *.psm1 | Where-Object { $_.FullName -notmatch '\\node_modules\\' } | ForEach-Object {
             $e = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e)
             if ($e.Count) { Write-Host "$($_.FullName): $($e[0].Message)"; $bad++ }

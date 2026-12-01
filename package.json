@@ -5,16 +5,45 @@
   "type": "module",
   "license": "MIT",
   "author": "Joseph Flores",
-  "repository": { "type": "git", "url": "https://github.com/JosephFloresA/claude-vs-code-session-panel.git" },
-  "engines": { "node": ">=22.5.0" },
-  "os": ["win32"],
-  "bin": { "claude-session-panel": "src/server/main.mjs", "claude-sessions": "src/cli/sessions.mjs" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JosephFloresA/claude-vs-code-session-panel.git"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "os": [
+    "win32"
+  ],
+  "bin": {
+    "claude-session-panel": "src/server/main.mjs",
+    "claude-sessions": "src/cli/sessions.mjs"
+  },
   "scripts": {
     "start": "node src/server/main.mjs",
     "sessions": "node src/cli/sessions.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
     "check": "node scripts/check.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json",
+    "lint:ps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint-ps.ps1",
+    "verify": "npm run lint && npm run typecheck && npm run lint:ps && npm test && npm run check && npm run smoke"
   },
-  "files": ["src/", "tools/", "scripts/", "ClaudeSessionPanel.cmd", "config.example.json", "README.md", "LICENSE", "CHANGELOG.md"]
+  "files": [
+    "src/",
+    "tools/",
+    "scripts/",
+    "ClaudeSessionPanel.cmd",
+    "config.example.json",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/node": "22.20.7",
+    "typescript": "7.0.2"
+  }
 }

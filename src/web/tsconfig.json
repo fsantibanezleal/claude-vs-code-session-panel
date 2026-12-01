@@ -1,0 +1,16 @@
+﻿{
+  // Type check of the front end (browser ES modules served as they are): DOM types, no Node types.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "es2023",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "types": [],
+    "skipLibCheck": true,
+    "strict": false
+  },
+  "include": ["js/**/*.js"]
+}

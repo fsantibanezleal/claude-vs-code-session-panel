@@ -1,6 +1,7 @@
 # bootstrap.ps1 - Prepare a local install on Windows (Windows PowerShell 5.1+ or PowerShell 7+). It NEVER installs
 # system software: it checks what the panel needs and says what is missing, writes config.json from
-# config.example.json when there is none yet, and validates the checkout (npm test, npm run check, npm run smoke).
+# config.example.json when there is none yet, installs the locked dev tools (npm ci) and validates the checkout
+# (npm run lint, typecheck, lint:ps, test, check, smoke).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 [options]
 #
@@ -14,7 +15,7 @@
 #   -NoScribe                    "scribe.enabled": false in a NEW config.json (no automatic claude -p summaries)
 #   -FocusKeybinding             add Ctrl+Alt+Shift+F9 -> claude-vscode.focus to VS Code keybindings.json (backup
 #                                first); sending text to a chat needs it
-#   -SkipTests                   skip npm test, npm run check and npm run smoke
+#   -SkipTests                   skip the validation (lint, typecheck, lint:ps, test, check, smoke)
 #
 # An existing config.json is never modified: edit it by hand, or delete it and re-run with the options you want.
 # Required: Node.js >= 22.5 (node:sqlite) and git. Expected: VS Code with the Claude Code extension. Optional: gh,
@@ -150,6 +151,10 @@ elseif ($ext.Count -gt 0) {
 if ($claudeCli) { Write-Check OK "claude CLI (scribe)" $claudeCli }
 else { Write-Check INFO "claude CLI (scribe)" "not found: the scribe cannot summarize threads" }
 
+$pssa = Get-Module -ListAvailable -Name PSScriptAnalyzer | Sort-Object Version -Descending | Select-Object -First 1
+if ($pssa) { Write-Check OK "PSScriptAnalyzer" "$($pssa.Version) (npm run lint:ps)" }
+else { Write-Check INFO "PSScriptAnalyzer" "not installed: Install-Module PSScriptAnalyzer -Scope CurrentUser (for npm run lint:ps)" }
+
 # ---------- dependencies ----------
 Write-Host "Dependencies" -ForegroundColor Cyan
 $pkg = Get-Content -LiteralPath (Join-Path $root "package.json") -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -213,7 +218,10 @@ if (-not $SkipTests) {
     Write-Host "Validation" -ForegroundColor Cyan
     Push-Location $root
     try {
-        foreach ($step in "test", "check", "smoke") {
+        $steps = @("lint", "typecheck")
+        if ($pssa) { $steps += "lint:ps" } else { Write-Check WARN "npm run lint:ps" "skipped: PSScriptAnalyzer is not installed" }
+        $steps += @("test", "check", "smoke")
+        foreach ($step in $steps) {
             Write-Host "  npm run $step" -ForegroundColor DarkGray
             & $npm.Source run --silent $step
             if ($LASTEXITCODE -ne 0) { Write-Check MISS "npm run $step" "failed (exit $LASTEXITCODE)"; exit 1 }

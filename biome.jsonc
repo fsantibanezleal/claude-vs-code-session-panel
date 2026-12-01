@@ -1,0 +1,37 @@
+﻿{
+  // Biome: lint and format for JavaScript, JSON and CSS (dev-only tool; versions pinned in package.json + lock).
+  // npm run lint (check, no writes) / npm run format (write). Style follows the code base: 2 spaces, double quotes,
+  // semicolons, LF, 120 columns.
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!**/node_modules", "!**/package-lock.json"] },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120,
+    "lineEnding": "lf"
+  },
+  "javascript": {
+    "formatter": { "quoteStyle": "double", "semicolons": "always", "trailingCommas": "all", "arrowParentheses": "always" }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": { "preset": "recommended" }
+  },
+  "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },
+  "overrides": [
+    {
+      "includes": ["**/*.css"],
+      "linter": {
+        "rules": {
+          // The stylesheet is ordered by component on purpose; reordering 86 selectors only to satisfy specificity
+          // order would change the cascade (and the look) without fixing anything.
+          "style": { "noDescendingSpecificity": "off" },
+          // Every !important is an intended override: the hidden utility, reduced motion, PR-state colors over pills.
+          "complexity": { "noImportantStyles": "off" }
+        }
+      }
+    }
+  ]
+}
