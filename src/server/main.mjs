@@ -45,7 +45,9 @@ setMode(false);
 
 const token = createToken();
 const router = createRouter({ token });
-for (const m of [pageRoutes, sessionRoutes, projectRoutes]) m.register(router, { token });
+pageRoutes.register(router, { token });
+sessionRoutes.register(router);
+projectRoutes.register(router);
 
 const server = http.createServer(async (req, res) => {
   const host = String(req.headers.host ?? "").toLowerCase();

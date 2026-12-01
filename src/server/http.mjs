@@ -11,17 +11,71 @@
 import crypto from "node:crypto";
 import { errorField } from "../errors.mjs";
 
+/** @typedef {import("node:http").IncomingMessage} Req */
+/** @typedef {import("node:http").ServerResponse} Res */
+/** @typedef {Record<string, unknown>} JsonBody A parsed JSON request body: an object whose fields are unchecked until the handler narrows them. */
+/**
+ * What a route handler receives. `body` is the parsed JSON object, or a Buffer on a route registered with raw: true.
+ * @template [B=JsonBody]
+ * @typedef {{ req: Req, res: Res, url: URL, params: string[], body: B, query: URLSearchParams,
+ *   json: (code: number, obj: unknown) => void,
+ *   send: (code: number, type: string, body: string | Buffer, headers?: Record<string, string>) => void }} Ctx
+ */
+/** @typedef {{ auth?: boolean, limit?: number }} RouteOpts */
+/** @typedef {RouteOpts & { raw?: false }} JsonRouteOpts */
+/** @typedef {RouteOpts & { raw: true }} RawRouteOpts */
+/** @typedef {string | RegExp} RoutePattern */
+/**
+ * @typedef {{ method: string, pattern: RoutePattern, auth: boolean, limit: number } & (
+ *   { raw: false, handler: (c: Ctx) => unknown } | { raw: true, handler: (c: Ctx<Buffer>) => unknown })} Route
+ */
+/** @typedef {ReturnType<typeof createRouter>} Router */
+
+/**
+ * @param {Res} res
+ * @param {number} code
+ * @param {string} type
+ * @param {string | Buffer} body
+ * @param {Record<string, string>} [headers]
+ */
 export const send = (res, code, type, body, headers = {}) => {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store", ...headers });
   res.end(body);
 };
+/**
+ * @param {Res} res
+ * @param {number} code
+ * @param {unknown} obj
+ */
 export const json = (res, code, obj) => send(res, code, "application/json; charset=utf-8", JSON.stringify(obj));
 
+/**
+ * The request body, read up to `limit` bytes (rejects with status 413 past it): text, or a Buffer with raw = true.
+ * @overload
+ * @param {Req} req
+ * @param {number} limit
+ * @param {true} raw
+ * @returns {Promise<Buffer>}
+ */
+/**
+ * @overload
+ * @param {Req} req
+ * @param {number} [limit]
+ * @param {false} [raw]
+ * @returns {Promise<string>}
+ */
+/**
+ * @param {Req} req
+ * @param {number} [limit]
+ * @param {boolean} [raw]
+ * @returns {Promise<Buffer | string>}
+ */
 export function readBody(req, limit = 8192, raw = false) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    /** @type {Buffer[]} */
     const chunks = [];
-    req.on("data", (c) => {
+    req.on("data", (/** @type {Buffer} */ c) => {
       size += c.length;
       if (size > limit) {
         // Stop reading and let the router answer 413; it closes the connection once that answer is written. Destroying
@@ -44,36 +98,64 @@ export function readBody(req, limit = 8192, raw = false) {
 /** Token por arranque: solo la pagina del panel lo conoce (va dentro de su HTML). */
 export function createToken() {
   const value = crypto.randomBytes(24).toString("hex");
-  const check = (req) => {
+  const check = (/** @type {Req} */ req) => {
     const t = String(req.headers["x-monitor-token"] ?? "");
     return t.length === value.length && crypto.timingSafeEqual(Buffer.from(t), Buffer.from(value));
   };
   return { value, check };
 }
 
+/**
+ * A number clamped to [min, max]; `def` when the value is not a finite number.
+ * @template [D=number]
+ * @param {unknown} v
+ * @param {D} def
+ * @param {number} min
+ * @param {number} max
+ * @returns {number | D}
+ */
 export const num = (v, def, min, max) => {
   const n = Number(v);
   return Number.isFinite(n) && v !== null ? Math.min(max, Math.max(min, n)) : def;
 };
 
+/** @param {{ token: { check: (req: Req) => boolean } }} deps */
 export function createRouter({ token }) {
+  /** @type {Route[]} */
   const routes = [];
-  const add = (method, pattern, handler, opts = {}) =>
-    routes.push({
-      method,
-      pattern,
-      handler,
-      auth: opts.auth ?? method === "POST",
-      limit: opts.limit ?? 8192,
-      raw: !!opts.raw,
-    });
+  /**
+   * @param {RoutePattern} pattern
+   * @param {string} pathname
+   * @returns {string[] | null}
+   */
   const test = (pattern, pathname) => {
     if (typeof pattern === "string") return pattern === pathname ? [] : null;
     const m = pathname.match(pattern);
     return m ? m.slice(1) : null;
   };
 
-  /** Devuelve true si alguna ruta atendio el pedido. */
+  /**
+   * Answers a body that could not be read or parsed (413 closes the connection once the answer is written).
+   * @param {Req} req
+   * @param {Res} res
+   * @param {unknown} e
+   */
+  function rejectBody(req, res, e) {
+    const status = Number(errorField(e, "status") ?? 400);
+    if (status === 413) {
+      res.setHeader("connection", "close");
+      res.once("finish", () => req.destroy()); // the rest of the body is never read
+    }
+    json(res, status, { ok: false, reason: status === 413 ? "demasiado_grande" : "json_invalido" });
+  }
+
+  /**
+   * Devuelve true si alguna ruta atendio el pedido.
+   * @param {Req} req
+   * @param {Res} res
+   * @param {URL} url
+   * @returns {Promise<boolean>}
+   */
   async function handle(req, res, url) {
     let pathMatched = false;
     for (const r of routes) {
@@ -85,30 +167,47 @@ export function createRouter({ token }) {
         json(res, 403, { error: "token inválido" });
         return true;
       }
-      let body = {};
-      if (req.method === "POST") {
-        try {
-          body = r.raw ? await readBody(req, r.limit, true) : JSON.parse((await readBody(req, r.limit)) || "{}");
-        } catch (e) {
-          const status = Number(errorField(e, "status") ?? 400);
-          if (status === 413) {
-            res.setHeader("connection", "close");
-            res.once("finish", () => req.destroy()); // the rest of the body is never read
-          }
-          json(res, status, { ok: false, reason: status === 413 ? "demasiado_grande" : "json_invalido" });
-          return true;
-        }
-      }
-      await r.handler({
+      const common = {
         req,
         res,
         url,
         params,
-        body,
         query: url.searchParams,
-        json: (code, obj) => json(res, code, obj),
-        send: (code, type, b, h) => send(res, code, type, b, h),
-      });
+        json: (/** @type {number} */ code, /** @type {unknown} */ obj) => json(res, code, obj),
+        send: (
+          /** @type {number} */ code,
+          /** @type {string} */ type,
+          /** @type {string | Buffer} */ b,
+          /** @type {Record<string, string> | undefined} */ h,
+        ) => send(res, code, type, b, h),
+      };
+      if (r.raw) {
+        /** @type {Buffer} */
+        let body = Buffer.alloc(0);
+        if (req.method === "POST") {
+          try {
+            body = await readBody(req, r.limit, true);
+          } catch (e) {
+            rejectBody(req, res, e);
+            return true;
+          }
+        }
+        await r.handler({ ...common, body });
+        return true;
+      }
+      /** @type {JsonBody} */
+      let body = {};
+      if (req.method === "POST") {
+        try {
+          const parsed = JSON.parse((await readBody(req, r.limit)) || "{}");
+          // A JSON null, number or string is no body: handlers read fields off it, and null would throw (a 500).
+          if (typeof parsed === "object" && parsed !== null) body = parsed;
+        } catch (e) {
+          rejectBody(req, res, e);
+          return true;
+        }
+      }
+      await r.handler({ ...common, body });
       return true;
     }
     if (pathMatched) {
@@ -118,5 +217,49 @@ export function createRouter({ token }) {
     return false;
   }
 
-  return { get: (p, h, o) => add("GET", p, h, o), post: (p, h, o) => add("POST", p, h, o), handle, routes };
+  /**
+   * @param {string} method
+   * @param {RoutePattern} pattern
+   * @param {((c: Ctx) => unknown) | ((c: Ctx<Buffer>) => unknown)} handler
+   * @param {RouteOpts & { raw?: boolean }} opts
+   */
+  function add(method, pattern, handler, opts) {
+    const common = { method, pattern, auth: opts.auth ?? method === "POST", limit: opts.limit ?? 8192 };
+    return opts.raw
+      ? routes.push({ ...common, raw: true, handler: /** @type {(c: Ctx<Buffer>) => unknown} */ (handler) })
+      : routes.push({ ...common, raw: false, handler: /** @type {(c: Ctx) => unknown} */ (handler) });
+  }
+
+  /**
+   * @overload
+   * @param {RoutePattern} pattern
+   * @param {(c: Ctx<Buffer>) => unknown} handler
+   * @param {RawRouteOpts} opts
+   * @returns {number}
+   */
+  /**
+   * @overload
+   * @param {RoutePattern} pattern
+   * @param {(c: Ctx) => unknown} handler
+   * @param {JsonRouteOpts} [opts]
+   * @returns {number}
+   */
+  /**
+   * @param {RoutePattern} pattern
+   * @param {((c: Ctx) => unknown) | ((c: Ctx<Buffer>) => unknown)} handler
+   * @param {RouteOpts & { raw?: boolean }} [opts]
+   */
+  function post(pattern, handler, opts = {}) {
+    return add("POST", pattern, handler, opts);
+  }
+  /**
+   * @param {RoutePattern} pattern
+   * @param {(c: Ctx) => unknown} handler
+   * @param {JsonRouteOpts} [opts]
+   */
+  function get(pattern, handler, opts = {}) {
+    return add("GET", pattern, handler, opts);
+  }
+
+  return { get, post, handle, routes };
 }
