@@ -22,8 +22,16 @@ import { ago, esc, NOTE_KIND_META, plain, toast } from "./ui.js";
 
 const L = CFG.vscode_label;
 
-/** @typedef {import("./errors.js").Json} Json */
-/** @type {Json | null} */
+/** @typedef {import("./project-types.js").ProjectsPayload} ProjectsPayload */
+/** @typedef {import("./project-types.js").Project} Project */
+/** @typedef {import("./project-types.js").Hilo} Hilo */
+/** @typedef {import("./project-types.js").Chat} Chat */
+/** @typedef {import("./project-types.js").TextoReply} TextoReply */
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */
+/** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {{ setOrder?: (ids: string[]) => void, openChat?: (id: string) => void }} ProyectosCtx what the shell gives the view */
+
+/** @type {ProjectsPayload | null} */
 let DATA = null;
 let lastFetch = 0,
   fetching = false;
@@ -52,38 +60,48 @@ async function load(force = false) {
 }
 
 // Texto de fichas e hilos: /api/flujos ya no lo trae (se pide al abrirlo y se guarda por fecha de modificación).
+/** @type {Map<string, { mtime: string | null, text: string }>} */
 const textos = new Map(); // "slug|archivo" -> { mtime, text }
+/** @param {string} slug @param {string | null} file */
 const tkey = (slug, file) => `${slug}|${file ?? ""}`;
+/** @param {string} slug @param {string | null} file @param {string | null} mtime @returns {string | null} */
 function textoCache(slug, file, mtime) {
   const t = textos.get(tkey(slug, file));
   return t && t.mtime === mtime ? t.text : null;
 }
+/** @param {string} slug @param {string | null} file @param {string | null} mtime @returns {Promise<string | null>} */
 async function cargarTexto(slug, file, mtime) {
+  /** @type {TextoReply} */
   const r = await fetch(
     `/api/flujos/texto?project=${encodeURIComponent(slug)}&file=${encodeURIComponent(file ?? "")}`,
     { cache: "no-store" },
   )
     .then((x) => x.json())
-    .catch(() => ({ ok: false }));
+    .catch(() => ({ ok: false, reason: "error" }));
   const text = r.ok ? r.text : null;
   if (text !== null) textos.set(tkey(slug, file), { mtime, text });
   return text;
 }
-/** Choques (automáticos) que involucran chats del proyecto. */
+/** Choques (automáticos) que involucran chats del proyecto. @param {Project} p */
 const choquesDe = (p) =>
   (DATA?.choques ?? []).filter((c) =>
     c.sesiones.some((s) => (p.chats ?? []).some((x) => x.session_id === s.session_id)),
   );
 
+/** @param {Project} p */
 const liveCount = (p) =>
   new Set([
     ...(p.chats ?? []).filter((c) => c.alive).map((c) => c.session_id),
-    ...p.hilos.filter((h) => h.session_info?.alive).map((h) => h.session_info.session_id),
+    ...p.hilos.flatMap((h) => (h.session_info?.alive ? [h.session_info.session_id] : [])),
   ]).size;
+/** @param {Project} p */
 const activeRes = (p) => p.reservas.filter((r) => !r.stale);
+/** @param {Project} p */
 const staleRes = (p) => p.reservas.filter((r) => r.stale);
+/** @param {unknown} s */
 const oneLine = (s) => plain(String(s ?? "").replace(/\*\*|`/g, ""));
 
+/** @param {Hilo} h */
 function hiloDot(h) {
   const s = h.session_info;
   if (!s) return `<span class="dot cerrada" title="Sesión no encontrada"></span>`;
@@ -91,14 +109,19 @@ function hiloDot(h) {
 }
 
 // Notas (Estado/Nota de la Bandeja) de los chats del proyecto; los bloqueos primero.
+/** @type {Record<string, number>} */
 const ORDEN_NOTA = { bloqueo: 0, validacion: 1, info: 2, listo: 3 };
+const NOTA_META = /** @type {Record<string, { label: string }>} */ (NOTE_KIND_META);
+/** @param {Project} p */
 const conNota = (p) =>
   (p.chats ?? [])
     .filter((c) => c.note || c.note_kind)
-    .sort((a, b) => (ORDEN_NOTA[a.note_kind] ?? 2.5) - (ORDEN_NOTA[b.note_kind] ?? 2.5));
+    .sort((a, b) => (ORDEN_NOTA[a.note_kind ?? ""] ?? 2.5) - (ORDEN_NOTA[b.note_kind ?? ""] ?? 2.5));
+/** @param {Chat} c @param {string} cls */
 const notaLinea = (c, cls) =>
   `<div class="${cls} ${c.note_kind ? `k-${c.note_kind}` : ""}" data-chatpanel="${esc(c.session_id)}" title="${esc(`${c.title ?? ""}
-${c.note ?? ""}`)}">${icon("note", { size: 12 })}<span>${c.note_kind ? `<b>${esc(NOTE_KIND_META[c.note_kind]?.label ?? c.note_kind)}</b>${c.note ? " · " : ""}` : ""}${c.note ? esc(plain(c.note)) : ""}</span></div>`;
+${c.note ?? ""}`)}">${icon("note", { size: 12 })}<span>${c.note_kind ? `<b>${esc(NOTA_META[c.note_kind]?.label ?? c.note_kind)}</b>${c.note ? " · " : ""}` : ""}${c.note ? esc(plain(c.note)) : ""}</span></div>`;
+/** @param {Project} p @param {number} max */
 function notasHtml(p, max) {
   const ns = conNota(p);
   if (!ns.length) return "";
@@ -113,7 +136,7 @@ function notasHtml(p, max) {
   );
 }
 
-/** @param {Json[]} projects @param {Json} data */
+/** @param {Project[]} projects @param {ProjectsPayload} data */
 function listHtml(projects, data) {
   if (!projects.length)
     return `<div class="empty">${icon("layers", { size: 32 })}No hay proyectos en ${esc(data?.dir ?? "flujos")}.
@@ -165,9 +188,10 @@ function listHtml(projects, data) {
 }
 
 const CERRADO = new Set(["Closed", "Cerrado", "Done", "Removed", "Resolved"]);
-const usCerradas = (p) => (p.historias ?? []).filter((h) => CERRADO.has(h.state));
+/** @param {Project} p */
+const usCerradas = (p) => (p.historias ?? []).filter((h) => CERRADO.has(h.state ?? ""));
 
-/** Choques detectados solos: chats del proyecto que editan el mismo archivo o repo que otra sesión abierta. */
+/** Choques detectados solos: chats del proyecto que editan el mismo archivo o repo que otra sesión abierta. @param {Project} p */
 function choquesHtml(p) {
   const cs = choquesDe(p);
   if (!cs.length)
@@ -191,12 +215,13 @@ function choquesHtml(p) {
       .join("")}</div>`;
 }
 
-/** @param {Json} p @param {Json} data */
+/** @param {Project | undefined} p @param {ProjectsPayload} data */
 function detailHtml(p, data) {
   if (!p) return `<div class="empty">${icon("layers", { size: 32 })}Elige un proyecto.</div>`;
   const act = activeRes(p),
     st = staleRes(p);
-  const tab = selTab === "ficha" || selTab === "historial" ? null : p.hilos.find((h) => h.file === selTab);
+  const tab = selTab === "ficha" || selTab === "historial" ? undefined : p.hilos.find((h) => h.file === selTab);
+  /** @param {number} n @param {number} max */
   const sizeBar = (n, max) =>
     `<span class="pj-size ${n > max ? "over" : ""}" title="${n} / ${max} caracteres"><i style="width:${Math.min(100, (n / max) * 100)}%"></i></span>`;
   return `<div class="apv-head pj-head">
@@ -289,11 +314,13 @@ function detailHtml(p, data) {
         : `<article class="prose pj-prose" data-texto>${proseHtml(p, tab)}</article>`
     }`;
 }
+/** @param {Project} p @param {Hilo | undefined} tab */
 function proseHtml(p, tab) {
   if (tab && !tab.exists) return renderMarkdown(`_No existe hilos/${tab.file}._`, { resolve: () => null });
   const t = tab ? textoCache(p.slug, tab.file, tab.mtime) : textoCache(p.slug, "", p.ficha_mtime);
   return t === null ? `<p class="muted">Cargando…</p>` : renderMarkdown(t, { resolve: () => null });
 }
+/** @param {Hilo} h */
 function escribaHtml(h) {
   const e = h.escriba;
   if (!e?.on) return "";
@@ -308,8 +335,10 @@ function escribaHtml(h) {
     ? `<span class="pj-esc ok" title="Sin novedades desde que se encendió el escribano">al día</span>`
     : "";
 }
+/** @param {string} s */
 const renderInline = (s) => renderMarkdown(s, { resolve: () => null }).replace(/^<p>|<\/p>\s*$/g, "");
 
+/** @param {HTMLElement} host @param {SessionRow[]} rows @param {ProyectosCtx} ctx */
 export function proyectos(host, rows, ctx) {
   ctx.setOrder?.([]);
   if (!host.querySelector(".pj-view")) {
@@ -321,8 +350,9 @@ export function proyectos(host, rows, ctx) {
   load().then((changed) => {
     if (changed) rerender();
   });
-  const listEl = host.querySelector("#pjlist"),
-    detEl = host.querySelector("#pjdetail");
+  const listEl = /** @type {HTMLElement | null} */ (host.querySelector("#pjlist")),
+    detEl = /** @type {HTMLElement | null} */ (host.querySelector("#pjdetail"));
+  if (!listEl || !detEl) return; // the markup above always creates both
   if (!DATA) {
     listEl.innerHTML = `<div class="empty">${error ? esc(error) : "Cargando proyectos…"}</div>`;
     return;
@@ -332,6 +362,7 @@ export function proyectos(host, rows, ctx) {
   const p = projects.find((x) => x.slug === selProj);
   if (p && selTab !== "ficha" && selTab !== "historial" && !p.hilos.some((h) => h.file === selTab)) selTab = "ficha";
 
+  /** @param {Project | undefined} x */
   const metaSig = (x) => [
     x?.etiquetas,
     (x?.historias ?? []).map((h) => [h.id, h.state, h.title]),
@@ -375,7 +406,7 @@ export function proyectos(host, rows, ctx) {
     detEl.dataset.sig = dsig;
     detEl.innerHTML = detailHtml(p, DATA);
     detEl.scrollTop = sc;
-    const hist = detEl.querySelector("#pjhist");
+    const hist = /** @type {HTMLElement | null} */ (detEl.querySelector("#pjhist"));
     if (hist && p)
       mountHistorial(hist, p.slug, histFile, async () => {
         await load(true);
@@ -383,13 +414,13 @@ export function proyectos(host, rows, ctx) {
       });
   }
   // Texto pedido al abrir: si no estaba en cache, se carga y se pinta solo el artículo (sin repintar todo el detalle).
-  const art = detEl.querySelector("[data-texto]");
-  if (art && p && art.textContent.trim() === "Cargando…") {
-    const tab = selTab === "ficha" ? null : p.hilos.find((h) => h.file === selTab);
+  const art = /** @type {HTMLElement | null} */ (detEl.querySelector("[data-texto]"));
+  if (art && p && (art.textContent ?? "").trim() === "Cargando…") {
+    const tab = selTab === "ficha" ? undefined : p.hilos.find((h) => h.file === selTab);
     const want = [p.slug, tab?.file ?? "", tab ? tab.mtime : p.ficha_mtime];
     if (art.dataset.want !== want.join("|")) {
       art.dataset.want = want.join("|");
-      cargarTexto(...want).then(() => {
+      cargarTexto(p.slug, tab?.file ?? "", tab ? tab.mtime : p.ficha_mtime).then(() => {
         if (art.isConnected && art.dataset.want === want.join("|")) art.innerHTML = proseHtml(p, tab);
       });
     }
@@ -412,31 +443,33 @@ export function proyectos(host, rows, ctx) {
   }
 
   host.onclick = async (e) => {
+    const tgt = /** @type {Tgt} */ (e.target);
     // Chats: se abren en el panel lateral; Ctrl/Shift+clic o el boton de VS Code los abren alla.
-    const chp = e.target.closest("[data-chatpanel]");
-    if (chp && !e.target.closest("[data-vsonly]") && !(e.ctrlKey || e.metaKey || e.shiftKey) && ctx.openChat) {
+    const chp = tgt.closest("[data-chatpanel]");
+    if (chp && !tgt.closest("[data-vsonly]") && !(e.ctrlKey || e.metaKey || e.shiftKey) && ctx.openChat) {
       e.preventDefault();
-      ctx.openChat(chp.dataset.chatpanel);
+      ctx.openChat(chp.dataset.chatpanel ?? "");
       return;
     }
-    const tabEl = e.target.closest("[data-tab]");
-    const pjEl = e.target.closest("[data-pj]");
-    const gd = e.target.closest("[data-guardar]");
-    const cp = e.target.closest("[data-copy]"),
-      cph = e.target.closest("[data-copyh]"),
-      cnd = e.target.closest("[data-condense]"),
-      rel = e.target.closest("[data-release]");
+    const tabEl = tgt.closest("[data-tab]");
+    const pjEl = tgt.closest("[data-pj]");
+    const gd = tgt.closest("[data-guardar]");
+    const cp = tgt.closest("[data-copy]"),
+      cph = tgt.closest("[data-copyh]"),
+      cnd = tgt.closest("[data-condense]"),
+      rel = tgt.closest("[data-release]");
     const cur = projects.find((x) => x.slug === selProj);
-    const edh = e.target.closest("[data-edith]"),
-      mvh = e.target.closest("[data-moveh]"),
-      sch = e.target.closest("[data-sacarh]"),
-      hsh = e.target.closest("[data-histh]");
+    const edh = tgt.closest("[data-edith]"),
+      mvh = tgt.closest("[data-moveh]"),
+      sch = tgt.closest("[data-sacarh]"),
+      hsh = tgt.closest("[data-histh]");
+    /** @param {HTMLElement} el @param {string} attr */
     const hiloOf = (el, attr) => cur?.hilos.find((x) => x.file === el.dataset[attr]);
     const refresh = async () => {
       await load(true);
       rerender();
     };
-    if (edh && cur) {
+    if (edh && cur && DATA) {
       const h = hiloOf(edh, "edith");
       if (!h) return;
       const text = textoCache(cur.slug, h.file, h.mtime) ?? (await cargarTexto(cur.slug, h.file, h.mtime));
@@ -447,7 +480,7 @@ export function proyectos(host, rows, ctx) {
       editarHilo(DATA, cur, { ...h, markdown: text }, refresh);
       return;
     }
-    if (mvh && cur) {
+    if (mvh && cur && DATA) {
       const h = hiloOf(mvh, "moveh");
       if (h)
         moverHilo(DATA, cur, h, async (dest) => {
@@ -472,28 +505,28 @@ export function proyectos(host, rows, ctx) {
       rerender();
       return;
     }
-    if (e.target.closest("#pjhist")) return;
-    const tf = e.target.closest("[data-tagfilter]");
+    if (tgt.closest("#pjhist")) return;
+    const tf = tgt.closest("[data-tagfilter]");
     if (tf) {
-      const t = tf.dataset.tagfilter;
+      const t = tf.dataset.tagfilter ?? "";
       if (tagOn.has(t)) tagOn.delete(t);
       else tagOn.add(t);
       rerender();
       return;
     }
-    if (e.target.closest("[data-tagclear]")) {
+    if (tgt.closest("[data-tagclear]")) {
       tagOn.clear();
       rerender();
       return;
     }
-    if (e.target.closest("[data-tagfold]")) {
+    if (tgt.closest("[data-tagfold]")) {
       toggleTemas();
       listEl.dataset.sig = "";
       rerender();
       return;
     }
     if (metaClick(e, cur, refresh)) return;
-    if (e.target.closest("[data-newproj]")) {
+    if (tgt.closest("[data-newproj]")) {
       nuevoProyecto(DATA, async (slug) => {
         selProj = slug;
         selTab = "ficha";
@@ -510,7 +543,8 @@ export function proyectos(host, rows, ctx) {
           await load(true);
           rerender();
         });
-      else copy(prompts[k](cur), k === "retomar" ? "Retomar" : "Consolidar", e.shiftKey);
+      else if (k === "retomar" || k === "consolidar")
+        copy(prompts[k](cur), k === "retomar" ? "Retomar" : "Consolidar", e.shiftKey);
       return;
     }
     if (cph && cur) {
@@ -550,16 +584,16 @@ export function proyectos(host, rows, ctx) {
       rerender();
       return;
     }
-    if (e.target.closest("a")) return;
+    if (tgt.closest("a")) return;
     if (pjEl) {
-      selProj = pjEl.dataset.pj;
-      selTab = tabEl ? tabEl.dataset.tab : "ficha";
+      selProj = pjEl.dataset.pj ?? null;
+      selTab = tabEl ? (tabEl.dataset.tab ?? "ficha") : "ficha";
       histFile = null;
       rerender();
       return;
     }
     if (tabEl) {
-      selTab = tabEl.dataset.tab;
+      selTab = tabEl.dataset.tab ?? "ficha";
       if (selTab === "historial") histFile = null;
       rerender();
     }
