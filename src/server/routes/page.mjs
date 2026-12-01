@@ -14,10 +14,15 @@ import { describeConfig, publicConfig, VERSION } from "../../config.mjs";
 import { collectSessions, resolveServable } from "../../sessions/index.mjs";
 import { hasConfiguredRoots, roots } from "../../sessions/workspace.mjs";
 
+/** @typedef {import("../http.mjs").Router} Router */
+/** @typedef {import("../http.mjs").Ctx} Ctx */
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(here, "..", "..", "web");
 const HTML = path.join(WEB, "index.html");
+/** @type {Record<string, string>} */
 const MIME = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
+/** @type {Record<string, string>} */
 const VIEW_MIME = {
   html: "text/html; charset=utf-8",
   htm: "text/html; charset=utf-8",
@@ -43,10 +48,15 @@ const VIEW_MIME = {
   woff2: "font/woff2",
   ttf: "font/ttf",
 };
+/** @param {unknown} s */
 const attr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
+/**
+ * @param {Router} router
+ * @param {{ token: { value: string } }} deps
+ */
 export function register(router, { token }) {
-  const page = (c) => {
+  const page = (/** @type {Ctx} */ c) => {
     const cfg = publicConfig();
     let html = fs
       .readFileSync(HTML, "utf8")

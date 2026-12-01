@@ -27,10 +27,27 @@ const PRICES = [
   [/haiku-5-5/, { in: 0.1, out: 0.5, read: 0.01 }],
   [/haiku/, { in: 1, out: 5, read: 0.1 }],
 ];
+/** @typedef {{ in: number, out: number, cr: number, cw5: number, cw1: number }} Usage Tokens of a response: input, output, cache read, cache write 5 min, cache write 1 h. */
+/** @typedef {{ t: string, end: string, model: string | null, side: boolean, speed: string | null, u: Usage }} MsgEvent One response of Claude (a message id) with its usage. */
+/** @typedef {{ offset: number, rest: string, prompts: string[], msgs: Map<string, MsgEvent> }} ScanState What was read so far of one transcript. */
+/** @typedef {{ k: string, a: number, b: number }} Span A stretch of time (epoch ms) of one kind: "trabajando" or "esperando". */
+/** @typedef {{ session_id: string, title: string, repos: string[], workspace: string | null, state: string, open_url: string, segments: { k: string, a: string, b: string }[], working_ms: number, waiting_ms: number, prompts: number, tokens: Usage, cost_usd: number, by_model: Record<string, number>, unknown_model: boolean }} ActivityRow The day of one session (timeline segments, tokens, estimated cost). */
+/** @typedef {{ day: string, day_start: string, now: string, sessions: ActivityRow[], total: { working_ms: number, waiting_ms: number, cost_usd: number, prompts: number, tokens: Usage } }} DayActivity GET /api/actividad. */
+/** @typedef {{ isSidechain?: boolean, isMeta?: boolean, timestamp?: string, message?: { content?: unknown } }} TranscriptRecord The fields of a transcript line read here. */
+
+/** @type {(keyof Usage)[]} */
+const USAGE_KEYS = ["in", "out", "cr", "cw5", "cw1"];
+
+/** @param {string | null | undefined} model */
 export function priceOf(model) {
   for (const [re, p] of PRICES) if (re.test(model ?? "")) return { ...p, known: true };
   return { in: 4, out: 20, read: 0.2, known: false }; // desconocido: se estima como Opus 5.5
 }
+/**
+ * @param {string | null | undefined} model
+ * @param {Usage} u
+ * @param {string | null | undefined} speed
+ */
 export function costOf(model, u, speed) {
   const p = priceOf(model);
   const fast = speed === "fast" ? 2 : 1;
@@ -38,13 +55,19 @@ export function costOf(model, u, speed) {
 }
 
 // ---------- Escaneo incremental ----------
+/** @type {Map<string, ScanState>} */
 const scans = new Map(); // archivo -> { offset, rest, prompts: [iso], msgs: Map(id -> evento) }
 const RE_TS = /"timestamp":"([^"]+)"/;
 const RE_MODEL = /"model":"([^"]+)"/;
 const RE_MSGID = /"message":\{[^{}]*?"id":"(msg_[^"]+)"/;
 const RE_SIDE = /"isSidechain":true/;
 
-/** Objeto JSON que sigue a "clave": en la linea, contando llaves (el uso trae varios niveles anidados). */
+/**
+ * Objeto JSON que sigue a "clave": en la linea, contando llaves (el uso trae varios niveles anidados).
+ * @param {string} line
+ * @param {string} key
+ * @returns {string | null}
+ */
 function objectAfter(line, key) {
   const marker = `"${key}":{`;
   const i = line.indexOf(marker);
@@ -69,6 +92,10 @@ function objectAfter(line, key) {
   return null;
 }
 
+/**
+ * @param {TranscriptRecord} rec
+ * @returns {string | null}
+ */
 function humanText(rec) {
   const c = rec.message?.content;
   if (Array.isArray(c) && c.some((x) => x?.type === "tool_result")) return null;
@@ -90,6 +117,10 @@ function humanText(rec) {
   return clean;
 }
 
+/**
+ * @param {ScanState} st
+ * @param {string} line
+ */
 function handleLine(st, line) {
   if (line.length < 40) return;
   const isUser = line.includes('"type":"user"');
@@ -98,6 +129,7 @@ function handleLine(st, line) {
   if (isUser) {
     // Los resultados de herramientas pueden pesar megas: se descartan sin parsear.
     if (line.includes('"tool_use_id"') || RE_SIDE.test(line.slice(0, 200))) return;
+    /** @type {TranscriptRecord} */
     let rec;
     try {
       rec = JSON.parse(line);
@@ -127,6 +159,7 @@ function handleLine(st, line) {
     cw1: u?.cache_creation?.ephemeral_1h_input_tokens ?? 0,
   };
   const prev = st.msgs.get(id);
+  /** @type {MsgEvent} */
   const ev = {
     t: prev?.t ?? ts,
     end: ts,
@@ -135,10 +168,14 @@ function handleLine(st, line) {
     speed: u?.speed ?? prev?.speed ?? null,
     u: usage,
   };
-  if (prev) for (const k of Object.keys(usage)) ev.u[k] = Math.max(prev.u[k], usage[k]);
+  if (prev) for (const k of USAGE_KEYS) ev.u[k] = Math.max(prev.u[k], usage[k]);
   st.msgs.set(id, ev);
 }
 
+/**
+ * @param {string} file
+ * @returns {ScanState | null}
+ */
 export function scanEvents(file) {
   let size;
   try {
@@ -171,12 +208,17 @@ export function scanEvents(file) {
 }
 
 // ---------- Dia ----------
-const ms = (iso) => Date.parse(iso ?? 0) || 0;
+/** @param {string | null | undefined} iso */
+const ms = (iso) => Date.parse(iso ?? "0") || 0;
 const WORK_GAP = 10 * 60e3; // respuestas separadas por menos de esto son un mismo tramo de trabajo
 const TURN_MAX = 8 * 3600e3; // un turno mas largo que esto es un dato raro (sesion reanudada) y se ignora
 const MAX_WAIT = 12 * 3600e3; // esperas mas largas (la noche) cuentan como inactividad
 
-/** Linea de tiempo + tokens del dia `day` (YYYY-MM-DD, hora local). */
+/**
+ * Linea de tiempo + tokens del dia `day` (YYYY-MM-DD, hora local).
+ * @param {string} [day]
+ * @returns {DayActivity}
+ */
 export function dayActivity(day) {
   const start = day ? new Date(`${day}T00:00:00`) : new Date(new Date().setHours(0, 0, 0, 0));
   const dayStart = start.getTime();
@@ -195,6 +237,7 @@ export function dayActivity(day) {
   );
   const sessions = files.size ? collectSessions({ only: [...files.keys()], includeArchived: true }).sessions : [];
 
+  /** @type {ActivityRow[]} */
   const rows = [];
   for (const s of sessions) {
     const file = files.get(s.session_id) ?? s.transcript_path;
@@ -206,9 +249,9 @@ export function dayActivity(day) {
     const prompts = st.prompts.map(ms).sort((a, b) => a - b);
 
     // Trabajando: tramos de respuestas seguidas. Esperando: del fin de un tramo a tu siguiente pedido.
-    /** @type {{ k: string, a: number, b: number }[]} */
+    /** @type {Span[]} */
     const work = [];
-    /** @type {{ k: string, a: number, b: number } | null} */
+    /** @type {Span | null} */
     let cur = null;
     for (const m of main) {
       // Un mismo mensaje no dura mas de unos minutos: si su primer y ultimo registro estan muy separados es
@@ -241,7 +284,7 @@ export function dayActivity(day) {
     // "Trabajando ahora" solo alarga el ultimo tramo si es reciente (un estado busy viejo no inventa horas).
     const lastWork = work.at(-1);
     if (s.state === "trabajando" && lastWork && now - lastWork.b < 30 * 60e3) lastWork.b = now;
-    /** @type {{ k: string, a: number, b: number }[]} */
+    /** @type {Span[]} */
     const waits = [];
     const waitingNow = ["esperando", "necesita_input", "en_pausa"].includes(s.state);
     work.forEach((w, i) => {
@@ -264,18 +307,19 @@ export function dayActivity(day) {
     const tok = { in: 0, out: 0, cr: 0, cw5: 0, cw1: 0 };
     let cost = 0;
     let unknownModel = false;
+    /** @type {Record<string, number>} */
     const byModel = {};
     for (const m of msgs) {
       const t = ms(m.t);
       if (t < dayStart || t >= dayEnd) continue;
-      for (const k of Object.keys(tok)) tok[k] += m.u[k];
+      for (const k of USAGE_KEYS) tok[k] += m.u[k];
       const c = costOf(m.model, m.u, m.speed);
       cost += c;
       if (!priceOf(m.model).known) unknownModel = true;
       const key = (m.model ?? "desconocido").replace("claude-", "");
       byModel[key] = (byModel[key] ?? 0) + c;
     }
-    const sum = (k) => clipped.filter((x) => x.k === k).reduce((n, x) => n + (x.b - x.a), 0);
+    const sum = (/** @type {string} */ k) => clipped.filter((x) => x.k === k).reduce((n, x) => n + (x.b - x.a), 0);
     const promptsToday = prompts.filter((p) => p >= dayStart && p < dayEnd).length;
     if (!clipped.length && !tok.in && !tok.out && !tok.cr && !promptsToday) continue;
     rows.push({
@@ -308,7 +352,7 @@ export function dayActivity(day) {
     total.waiting_ms += r.waiting_ms;
     total.cost_usd += r.cost_usd;
     total.prompts += r.prompts;
-    for (const k of Object.keys(r.tokens)) total.tokens[k] += r.tokens[k];
+    for (const k of USAGE_KEYS) total.tokens[k] += r.tokens[k];
   }
   total.cost_usd = Math.round(total.cost_usd * 100) / 100;
   return {

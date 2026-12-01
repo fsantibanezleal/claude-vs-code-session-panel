@@ -13,7 +13,12 @@ process.env.PANEL_DATA_DIR = path.join(DIR, "data");
 process.env.CLAUDE_CONFIG_DIR = CLAUDE;
 after(() => fs.rmSync(DIR, { recursive: true, force: true }));
 
+/** @param {number} n */
 const ID = (n) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`;
+/**
+ * @param {string} type
+ * @param {string} text
+ */
 const line = (type, text) =>
   JSON.stringify({
     type,

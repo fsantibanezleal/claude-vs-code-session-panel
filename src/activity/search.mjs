@@ -8,16 +8,29 @@ import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME, openUrl, summarizeTranscript } from "../sessions/index.mjs";
 
+/** @typedef {{ type?: string, isSidechain?: boolean, timestamp?: string, message?: { content?: unknown } }} TranscriptRecord The fields of a transcript line read here. */
+/** @typedef {{ role: string, at: string | null, snippet: string }} SearchHit One matching message ("tú" or "claude"). */
+/** @typedef {{ session_id: string, title: string, repos: string[], last_activity: string | null, open_url: string, total: number, hits: SearchHit[] }} SearchResult The matches of one conversation. */
+/** @typedef {{ q: string, terms: string[], days: number, scanned: number, read: number, truncated: boolean, ms: number, results: SearchResult[] }} SearchResponse GET /api/buscar. */
+
+/** @param {string} s */
 const fold = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+/** @param {string} s */
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Regex tolerante a tildes: "umbral" tambien encuentra "úmbral"; "accion" encuentra "acción".
+/** @type {Record<string, string>} */
 const ACCENTS = { a: "[aáàä]", e: "[eéèë]", i: "[iíìï]", o: "[oóòö]", u: "[uúùü]", n: "[nñ]" };
+/** @param {string} t */
 const termRe = (t) =>
   new RegExp(
     escRe(t).replace(/[aeioun]/g, (c) => ACCENTS[c]),
     "i",
   );
 
+/**
+ * @param {TranscriptRecord} rec
+ * @returns {string}
+ */
 function textOf(rec) {
   const c = rec.message?.content;
   if (typeof c === "string") return c;
@@ -28,6 +41,7 @@ function textOf(rec) {
     .map((x) => x.text)
     .join("\n");
 }
+/** @param {string} t */
 const cleanUser = (t) =>
   t
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
@@ -35,6 +49,10 @@ const cleanUser = (t) =>
     .replace(/<\/?pasted_content[^>]*>/g, "")
     .trim();
 
+/**
+ * @param {string} text
+ * @param {RegExp} re
+ */
 function snippet(text, re) {
   const one = text.replace(/\s+/g, " ");
   const m = re.exec(one);
@@ -51,6 +69,7 @@ function snippet(text, re) {
  * `limit` hits before reading every file.
  * @param {string} q
  * @param {{ days?: number, limit?: number, perSession?: number, deadlineMs?: number }} [opts]
+ * @returns {Promise<SearchResponse>}
  */
 export async function searchTranscripts(q, { days = 14, limit = 80, perSession = 6, deadlineMs = 8000 } = {}) {
   const terms = fold(String(q ?? ""))
@@ -61,7 +80,9 @@ export async function searchTranscripts(q, { days = 14, limit = 80, perSession =
   const res = terms.map(termRe);
   const since = Date.now() - days * 864e5;
   const base = path.join(CLAUDE_HOME, "projects");
+  /** @type {{ p: string, mtime: number }[]} */
   const files = [];
+  /** @type {string[]} */
   let dirs = [];
   try {
     dirs = fs.readdirSync(base);
@@ -70,6 +91,7 @@ export async function searchTranscripts(q, { days = 14, limit = 80, perSession =
   }
   for (const d of dirs) {
     if (/AppData-Local-Temp|scratch/i.test(d)) continue;
+    /** @type {string[]} */
     let names = [];
     try {
       names = fs.readdirSync(path.join(base, d));
@@ -86,6 +108,7 @@ export async function searchTranscripts(q, { days = 14, limit = 80, perSession =
     }
   }
   const started = Date.now();
+  /** @type {SearchResult[]} */
   const results = [];
   let read = 0;
   let truncated = false;
@@ -94,6 +117,7 @@ export async function searchTranscripts(q, { days = 14, limit = 80, perSession =
       truncated = true;
       break;
     }
+    /** @type {string} */
     let raw;
     try {
       raw = await fs.promises.readFile(f.p, "utf8");
@@ -103,10 +127,12 @@ export async function searchTranscripts(q, { days = 14, limit = 80, perSession =
     read++;
     if (!res.every((re) => re.test(raw))) continue; // descarte rapido del archivo completo
     const sessionId = path.basename(f.p, ".jsonl");
+    /** @type {SearchHit[]} */
     const hits = [];
     for (const line of raw.split("\n")) {
       if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue;
       if (!res.every((re) => re.test(line))) continue;
+      /** @type {TranscriptRecord} */
       let rec;
       try {
         rec = JSON.parse(line);
@@ -125,7 +151,7 @@ export async function searchTranscripts(q, { days = 14, limit = 80, perSession =
     }
     if (!hits.length) continue;
     const tr = summarizeTranscript(f.p);
-    hits.sort((a, b) => Date.parse(b.at ?? 0) - Date.parse(a.at ?? 0));
+    hits.sort((a, b) => Date.parse(b.at ?? "0") - Date.parse(a.at ?? "0"));
     results.push({
       session_id: sessionId,
       title: tr?.title ?? tr?.first_prompt?.slice(0, 70) ?? sessionId.slice(0, 8),

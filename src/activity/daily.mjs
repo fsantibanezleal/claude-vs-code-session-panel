@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dailySummary } from "../sessions/index.mjs";
 
+/** @type {Record<string, string>} */
 const STATE = {
   necesita_input: "🔴 te necesita",
   esperando: "🟡 tu turno",
@@ -22,6 +23,7 @@ const STATE = {
   cerrada: "⚫ cerrada",
 };
 
+/** @param {unknown} s */
 const esc = (s) => String(s ?? "").replace(/\n/g, " ");
 
 export function dailyMarkdown() {

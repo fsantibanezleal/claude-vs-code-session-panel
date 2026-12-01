@@ -55,9 +55,13 @@ import { saveAttachment } from "../../sessions/attachments.mjs";
 import { collectSessions, pendingRequest, sessionDetail, sessionRow, setSessionMeta } from "../../sessions/index.mjs";
 import { num } from "../http.mjs";
 
+/** @typedef {import("../http.mjs").Router} Router */
+
 const SID = "([0-9a-f-]{36})";
+/** @param {string} suffix */
 const sid = (suffix) => new RegExp(`^\\/api\\/sesiones\\/${SID}\\/${suffix}$`, "i");
 
+/** @param {Router} router */
 export function register(router) {
   router.get("/api/sesiones", (c) => {
     const data = collectSessions({
@@ -81,7 +85,7 @@ export function register(router) {
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
   router.get("/api/actividad", (c) => {
     const dia = c.query.get("dia");
-    c.json(200, dayActivity(/^\d{4}-\d{2}-\d{2}$/.test(dia ?? "") ? dia : undefined));
+    c.json(200, dayActivity(dia !== null && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : undefined));
   });
   router.get("/api/buscar", async (c) =>
     c.json(
@@ -166,16 +170,20 @@ export function register(router) {
     c.json(
       200,
       await respondToSession(c.params[0], {
-        decision: c.body.decision,
-        keys: c.body.keys,
-        options: c.body.options,
+        decision: typeof c.body.decision === "string" ? c.body.decision : undefined,
+        keys: Array.isArray(c.body.keys) ? c.body.keys : undefined,
+        options: Array.isArray(c.body.options) ? c.body.options : undefined,
         expect: typeof c.body.expect === "string" ? c.body.expect : null,
       }),
     ),
   );
-  router.post(sid("abrir"), async (c) => c.json(200, await revealSession(c.params[0], { prompt: c.body.prompt })), {
-    limit: 64 * 1024,
-  });
+  router.post(
+    sid("abrir"),
+    async (c) => c.json(200, await revealSession(c.params[0], { prompt: String(c.body.prompt ?? "") })),
+    {
+      limit: 64 * 1024,
+    },
+  );
   router.get(sid("ubicacion"), async (c) => c.json(200, await locateSession(c.params[0])));
 
   router.get("/api/autoaccept", (c) => c.json(200, autoAcceptStatus({ limit: num(c.query.get("limit"), 50, 1, 200) })));

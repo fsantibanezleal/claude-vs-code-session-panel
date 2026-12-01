@@ -14,8 +14,12 @@
 import { LOCALE } from "../config.mjs";
 import { ago, clip, collectSessions } from "../sessions/index.mjs";
 
+/** @typedef {import("../projects/model.mjs").SessionRow} Row */
+
 const args = process.argv.slice(2);
+/** @param {string} f */
 const flag = (f) => args.includes(f);
+/** @param {string} f */
 const val = (f) => {
   const i = args.indexOf(f);
   const v = i >= 0 ? args[i + 1] : undefined;
@@ -35,6 +39,7 @@ let rows = data.sessions;
 if (flag("--vivas")) rows = rows.filter((r) => r.state !== "cerrada");
 if (flag("--activas")) rows = rows.filter((r) => !["cerrada", "vacia", "en_pausa"].includes(r.state));
 
+/** @type {Record<string, string>} */
 const ICON = {
   necesita_input: "🔴 necesita tu input",
   esperando: "🟡 esperando tu respuesta",
@@ -49,6 +54,7 @@ if (flag("--json")) {
   process.exit(0);
 }
 
+/** @type {Record<string, number>} */
 const counts = {};
 for (const r of rows) counts[r.state] = (counts[r.state] ?? 0) + 1;
 const resumen = Object.entries(ICON)
@@ -56,8 +62,11 @@ const resumen = Object.entries(ICON)
   .map(([k, v]) => `${counts[k]} ${v.split(" ").slice(1).join(" ")}`)
   .join(" · ");
 
+/** @param {Row} r */
 const proyecto = (r) => (r.repos.length ? r.repos.join(", ") : (r.workspace ?? "—"));
+/** @param {Row} r */
 const yo = (r) => (exclude && r.session_id.startsWith(exclude) ? " (esta sesión)" : "");
+/** @param {Row} r */
 const q = (r) => (r.unseen ? " 🔵 sin ver" : "") + (r.asks_question ? " ❓" : "");
 const unseenCount = rows.filter((r) => r.unseen).length;
 const tick = "`";
@@ -130,6 +139,7 @@ for (const r of rows) {
   console.log("");
 }
 
+/** @param {unknown} s */
 function esc(s) {
   return String(s ?? "")
     .replace(/\|/g, "\\|")
