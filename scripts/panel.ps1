@@ -25,7 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $appRoot = Split-Path -Parent $PSScriptRoot
-$server = Join-Path $appRoot "src\dashboard.mjs"
+$server = Join-Path $appRoot "src\server\main.mjs"
 $dataDir = Join-Path $env:LOCALAPPDATA "claude-session-panel"
 $logDir = Join-Path $dataDir "logs"
 
@@ -76,7 +76,7 @@ function Get-ListenerPid {
     if ($conn) { return [int]$conn.OwningProcess }
     # Algunas estaciones no ven el listener con Get-NetTCPConnection: se busca por linea de comando.
     $proc = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-        Where-Object { $_.CommandLine -like "*dashboard.mjs*" -and $_.CommandLine -match ("--port\s+{0}(\s|$)" -f $Port) } |
+        Where-Object { $_.CommandLine -like "*server*main.mjs*" -and $_.CommandLine -match ("--port\s+{0}(\s|$)" -f $Port) } |
         Select-Object -First 1
     if ($proc) { return [int]$proc.ProcessId }
     return -1

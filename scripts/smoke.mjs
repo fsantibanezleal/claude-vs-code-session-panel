@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * End-to-end smoke gate: starts the real server (src/dashboard.mjs) on a free port against a GENERATED Claude home
+ * End-to-end smoke gate: starts the real server (src/server/main.mjs) on a free port against a GENERATED Claude home
  * and data folder, probes the page, every static asset, the API, one real write and adversarial input, runs the CLI,
  * then stops the server. Nothing of yours is read or written: ~/.claude, your config.json and your data folder are
  * never touched.
@@ -41,7 +41,7 @@ function writeFixture() {
   fs.mkdirSync(path.join(claudeHome, "sessions"), { recursive: true });
   fs.mkdirSync(workDir, { recursive: true });
   const now = Date.now();
-  // pid = this process, so the server sees a live session (src/core.mjs readLiveRegistry checks the pid).
+  // pid = this process, so the server sees a live session (the live registry in src/sessions checks the pid).
   fs.writeFileSync(path.join(claudeHome, "sessions", `${process.pid}.json`), JSON.stringify({
     pid: process.pid, sessionId: sid, cwd: workDir, startedAt: now - 120_000, kind: "interactive",
     entrypoint: "claude-vscode", name: "Smoke session", status: "idle", statusUpdatedAt: now, updatedAt: now,
@@ -122,15 +122,19 @@ async function waitForHealth(port, child) {
   return false;
 }
 
-/** Relative module imports of the front end ("./x.js"): each one must exist and be served. */
+/** Front-end assets (web/js, web/css) as served URLs; every relative module import must resolve to one of them. */
 function staticFiles() {
-  const dir = path.join(ROOT, "src", "static");
-  const files = fs.readdirSync(dir).filter((f) => /^[a-z0-9_-]+\.(js|css|svg)$/i.test(f));
+  const files = [];
+  for (const sub of ["js", "css"]) {
+    for (const f of fs.readdirSync(path.join(ROOT, "web", sub)).filter((x) => /^[a-z0-9_-]+\.(js|css|svg)$/i.test(x))) files.push(`${sub}/${f}`);
+  }
   const missing = new Set();
   for (const f of files.filter((x) => x.endsWith(".js"))) {
-    const src = fs.readFileSync(path.join(dir, f), "utf8");
-    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) if (!files.includes(m[1])) missing.add(`${f} -> ./${m[1]}`);
+    const src = fs.readFileSync(path.join(ROOT, "web", ...f.split("/")), "utf8");
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) if (!files.includes(`js/${m[1]}`)) missing.add(`${f} -> ./${m[1]}`);
   }
+  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  for (const m of html.matchAll(/(?:href|src)="\/static\/([^"]+)"/g)) if (!files.includes(m[1])) missing.add(`index.html -> /static/${m[1]}`);
   return { files, missing: [...missing] };
 }
 
@@ -229,10 +233,10 @@ async function probe(port) {
 }
 
 function runCli(env) {
-  const r = spawnSync(process.execPath, [path.join(ROOT, "src", "cli.mjs"), "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 30_000, windowsHide: true });
+  const r = spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "sessions.mjs"), "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 30_000, windowsHide: true });
   let found = false;
   try { found = JSON.stringify(JSON.parse(r.stdout)).includes(sid); } catch { /* not JSON */ }
-  record("node src/cli.mjs --json lists the fixture session", { status: r.status ?? "-", ms: "-" }, r.status === 0 && found || `exit=${r.status} ${String(r.stderr ?? "").slice(0, 120)}`);
+  record("node src/cli/sessions.mjs --json lists the fixture session", { status: r.status ?? "-", ms: "-" }, r.status === 0 && found || `exit=${r.status} ${String(r.stderr ?? "").slice(0, 120)}`);
 }
 
 // ---------- main ----------
@@ -243,7 +247,7 @@ try {
   writeFixture();
   const env = isolatedEnv();
   const port = await freePort();
-  child = spawn(process.execPath, [path.join(ROOT, "src", "dashboard.mjs"), "--port", String(port)],
+  child = spawn(process.execPath, [path.join(ROOT, "src", "server", "main.mjs"), "--port", String(port)],
     { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
   child.stdout.on("data", () => {});
   child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });

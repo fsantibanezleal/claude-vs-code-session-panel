@@ -4,7 +4,7 @@ Panel web local para seguir, priorizar y manejar muchas conversaciones de **Clau
 **VS Code** a la vez, con una memoria por proyecto (ficha + hilos) que permite retomar trabajo en un chat
 nuevo sin reabrir conversaciones gigantes.
 
-**¿Primera vez?** Empieza por la [guía de uso](docs/guia-de-uso.md): qué es, cómo instalarlo y cómo usarlo en el día a día.
+**¿Primera vez?** Empieza por la [guía de uso](docs/user-guide.md): qué es, cómo instalarlo y cómo usarlo en el día a día.
 
 > [!WARNING]
 > **Beta y no oficial.** Proyecto personal, sin relación con Anthropic. «Claude» y «Claude Code» son marcas de
@@ -63,15 +63,15 @@ El panel queda en <http://127.0.0.1:7820/>. Otras acciones: `Status`, `Stop`, `R
 Los logs quedan en `%LOCALAPPDATA%\claude-session-panel\logs`. `Install` también agrega a VS Code el atajo
 `Ctrl+Alt+Shift+F9 → claude-vscode.focus`, que el panel usa para escribir en un chat (respalda antes `keybindings.json`).
 
-Si algo falla, revisa [docs/problemas-conocidos.md](docs/problemas-conocidos.md). Por ejemplo, el VS Code «fantasma»
-(procesos vivos sin ventana) se arregla con `scripts\reiniciar-vscode.ps1`.
+Si algo falla, revisa [docs/known-issues.md](docs/known-issues.md). Por ejemplo, el VS Code «fantasma»
+(procesos vivos sin ventana) se arregla con `scripts\restart-vscode.ps1`.
 
 Desde la terminal también hay un resumen sin abrir el navegador:
 
 ```powershell
 npm run sessions            # tabla legible
-node src/cli.mjs --md       # Markdown
-node src/cli.mjs --hoy      # resumen del día
+node src/cli/sessions.mjs --md       # Markdown
+node src/cli/sessions.mjs --hoy      # resumen del día
 ```
 
 ## Configuración
@@ -124,7 +124,7 @@ npm start         # levanta el servidor en primer plano
 Setup, run and validation scripts (`bootstrap.ps1`, `run_local.ps1`, `smoke.mjs`, `panel.ps1`): [docs/scripts.md](docs/scripts.md).
 
 `npm run check` lee además un `.check-forbidden.txt` local (no versionado) con palabras que nunca deben llegar
-al repo (tu empresa, tu usuario…). Estructura del código: [docs/arquitectura.md](docs/arquitectura.md).
+al repo (tu empresa, tu usuario…). Estructura del código: [docs/architecture.md](docs/architecture.md).
 
 ## Licencia
 

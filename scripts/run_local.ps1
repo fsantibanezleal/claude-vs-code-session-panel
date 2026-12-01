@@ -4,7 +4,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 [serve|smoke] [options]
 #
-#   serve           (default) start src/dashboard.mjs in the foreground
+#   serve           (default) start src/server/main.mjs in the foreground
 #   smoke           run the end-to-end smoke gate instead (scripts/smoke.mjs; it never reads your data)
 #
 #   -Port <n>       port for this run (overrides PANEL_PORT and config.json "port")
@@ -77,7 +77,7 @@ try {
         exit 0
     }
 
-    $serverArgs = @((Join-Path $root "src\dashboard.mjs"))
+    $serverArgs = @((Join-Path $root "src\server\main.mjs"))
     if ($Port -gt 0) { $serverArgs += @("--port", "$Port") }
 
     if ($Open) {

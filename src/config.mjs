@@ -178,7 +178,7 @@ export const PERMISSION_WAIT_S = Number(pick(envNum(env("PERMISSION_WAIT_S")), f
 export function publicConfig() {
   return {
     perfil: PROFILE, vscode_label: VSCODE.label, flujos_dir: FLUJOS_DIR, limits: LIMITS,
-    brief_migracion: path.join(FLUJOS_TOOLS, "BRIEF_MIGRACION.md"), extractor: path.join(FLUJOS_TOOLS, "extraer.cjs"),
+    brief_migracion: path.join(FLUJOS_TOOLS, "MIGRATION_BRIEF.md"), extractor: path.join(FLUJOS_TOOLS, "extract-transcript.cjs"),
     historial: HISTORIAL_ON, escriba: ESCRIBA.on, teclado: TECLADO_ON,
     // A separate VS Code instance cannot receive vscode:// links from the browser: route them through the server.
     links_via_server: !!VSCODE.userDataDir, ado: !!ADO_ORG, tags: TAGS,

@@ -8,13 +8,13 @@
   "repository": { "type": "git", "url": "https://github.com/JosephFloresA/claude-vs-code-session-panel.git" },
   "engines": { "node": ">=22.5.0" },
   "os": ["win32"],
-  "bin": { "claude-session-panel": "src/dashboard.mjs", "claude-sessions": "src/cli.mjs" },
+  "bin": { "claude-session-panel": "src/server/main.mjs", "claude-sessions": "src/cli/sessions.mjs" },
   "scripts": {
-    "start": "node src/dashboard.mjs",
-    "sessions": "node src/cli.mjs",
-    "test": "node --test \"test/*.test.mjs\"",
+    "start": "node src/server/main.mjs",
+    "sessions": "node src/cli/sessions.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "check": "node scripts/check.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
-  "files": ["src/", "tools/", "scripts/", "config.example.json", "README.md", "LICENSE", "CHANGELOG.md"]
+  "files": ["src/", "web/", "tools/", "scripts/", "ClaudeSessionPanel.cmd", "config.example.json", "README.md", "LICENSE", "CHANGELOG.md"]
 }
