@@ -31,9 +31,14 @@ import {
 import { openViewer } from "./viewer.js";
 import { VIEWS } from "./views.js";
 
-/** @typedef {import("./errors.js").Json} Json */
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */
+/** @typedef {import("./api-types.js").SessionsPayload} SessionsPayload */
+/** @typedef {import("./api-types.js").ActionResult} ActionResult */
+/** @typedef {import("./store.js").ViewFilter} ViewFilter */
+/** @typedef {import("./views.js").ViewCtx} ViewCtx */
+/** What the server's POST /api/sesiones/<id>/meta accepts (src/sessions/db.mjs setSessionMeta). @typedef {{ seen?: boolean, pinned?: boolean, archived?: boolean, note?: string, note_kind?: string | null, custom_title?: string, auto_accept?: boolean }} MetaPatch */
 const state = {
-  /** @type {{ sessions: Json[] } | null} */
+  /** @type {SessionsPayload | null} */
   data: null,
   /** @type {string | null} */
   selectedId: null,
@@ -47,19 +52,25 @@ const state = {
   adhoc: { states: [], repos: [], noteKinds: [], text: "" }, // filtros de la barra, encima de la vista activa
   /** @type {Map<string, { state: string, unseen: boolean }> | null} */
   prev: null, // estados anteriores, para detectar transiciones
-  /** @type {Map<string, Json>} */
+  /** @type {Map<string, SessionRow>} */
   extra: new Map(), // sesiones abiertas en el panel que no estan en la lista (viejas o cerradas)
 };
 // Fila de una sesion: de la lista, o la traida aparte para abrir su chat en el panel.
-const rowOf = (id) => state.data?.sessions.find((r) => r.session_id === id) ?? state.extra.get(id);
+/** @param {string | null | undefined} id */
+const rowOf = (id) => state.data?.sessions.find((r) => r.session_id === id) ?? state.extra.get(id ?? "");
 
 // ---------------- Datos ----------------
 async function load() {
   const t = settings.thresholds;
-  const q = new URLSearchParams({ hours: t.cerradasH, pausa_h: t.pausaH, conflicto_h: t.conflictoH });
+  const q = new URLSearchParams({
+    hours: String(t.cerradasH),
+    pausa_h: String(t.pausaH),
+    conflicto_h: String(t.conflictoH),
+  });
   if (settings.showArchived) q.set("archivadas", "1");
   try {
     const res = await fetch(`/api/sesiones?${q}`, { cache: "no-store" });
+    /** @type {SessionsPayload} */
     const data = await res.json();
     state.data = data;
     for (const r of data.sessions) r.auto_last = lastBySession.get(r.session_id) ?? null; // outcome of the previous poll
@@ -83,6 +94,7 @@ async function load() {
     setStatus("sin conexión con el servidor", true);
   }
 }
+/** @param {string} text @param {boolean} err */
 function setStatus(text, err) {
   $("#status").innerHTML = `<span class="live"></span>${esc(text)}`;
   $("#status").classList.toggle("err", err);
@@ -94,14 +106,15 @@ const today0 = () => {
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 };
+/** @param {SessionRow} r @param {ViewFilter} f */
 function matches(r, f) {
   if (f.states?.length && !f.states.includes(r.state)) return false;
   if (f.repos?.length && !f.repos.some((x) => r.repos.includes(x) || r.workspace === x)) return false;
-  if (f.noteKinds?.length && !f.noteKinds.includes(r.note_kind)) return false;
+  if (f.noteKinds?.length && !f.noteKinds.includes(r.note_kind ?? "")) return false;
   if (f.pending && !(r.state === "necesita_input" || r.state === "esperando" || r.unseen)) return false;
   if (f.onlyUnseen && !r.unseen) return false;
   if (f.onlyPinned && !r.pinned) return false;
-  if (f.today && Date.parse(r.last_activity ?? 0) < today0()) return false;
+  if (f.today && (Date.parse(r.last_activity ?? "") || 0) < today0()) return false;
   if (f.text) {
     const hay = [
       r.title,
@@ -139,18 +152,21 @@ function render() {
   const rows = visibleRows();
   const ids = new Set(all.map((r) => r.session_id));
   for (const id of [...state.picked]) if (!ids.has(id)) state.picked.delete(id);
+  /** @param {(r: SessionRow) => boolean} fn */
   const count = (fn) => all.filter(fn).length;
   const nNeeds = count((r) => r.state === "necesita_input"),
     nUnseen = count((r) => r.unseen);
   const nTurn = count((r) => r.state === "esperando"),
     nWork = count((r) => r.state === "trabajando");
 
-  $("#kpis").innerHTML = [
+  /** @type {[string, number, string, string, string][]} */
+  const kpis = [
     ["necesita_input", nNeeds, "te necesitan", "hand", "Pidieron permiso o una respuesta"],
     ["unseen", nUnseen, "sin ver", "eye", "Terminaron mientras no las mirabas"],
     ["esperando", nTurn, "tu turno", "message", "Terminaron y esperan tu respuesta"],
     ["trabajando", nWork, "trabajando", "activity", "Trabajando ahora"],
-  ]
+  ];
+  $("#kpis").innerHTML = kpis
     .map(
       ([k, n, l, ico, tip]) =>
         `<button class="kpi ${k} ${n ? "" : "zero"}" data-quick="${k}" title="${tip}"><span class="ico">${icon(ico, { size: 15 })}</span><b>${n}</b><span>${l}</span></button>`,
@@ -164,7 +180,7 @@ function render() {
     })
     .join("");
 
-  const repos = [...new Set(all.map(mainRepo).filter(Boolean))].sort();
+  const repos = [...new Set(all.map(mainRepo).filter(isText))].sort();
   const kinds = Object.keys(NOTE_KIND_META).filter((k) => all.some((r) => r.note_kind === k));
   $("#chipfilters").innerHTML =
     STATES.filter((s) => all.some((r) => r.state === s))
@@ -253,6 +269,7 @@ function renderBulk() {
     <button class="btn ghost icon" data-bulk="clear" title="Quitar selección (Esc)">${icon("x")}</button>`;
 }
 
+/** @type {ViewCtx} */
 const ctx = {
   get selectedId() {
     return state.selectedId;
@@ -296,7 +313,7 @@ const ctx = {
           return false;
         }
         state.extra.set(id, await res.json());
-        if (state.extra.size > 20) state.extra.delete(state.extra.keys().next().value);
+        if (state.extra.size > 20) state.extra.delete(state.extra.keys().next().value ?? "");
       } catch (e) {
         toast(`No se pudo abrir la sesión: ${errorMessage(e)}`, "alert");
         return false;
@@ -318,9 +335,11 @@ const current = () => rowOf(state.drawerId ?? state.selectedId);
 setRowsSource(() => state.data?.sessions ?? []);
 
 /** Abre en el Explorador la carpeta de un archivo que la sesion menciona, con el archivo seleccionado. */
+/** @param {SessionRow} r @param {string} nombre */
 async function revealFile(r, nombre) {
   const name = nombre.split(/[\\/]/).pop();
   try {
+    /** @type {ActionResult} */
     const j = await (
       await fetch(`/api/sesiones/${r.session_id}/revelar`, {
         method: "POST",
@@ -341,6 +360,7 @@ async function revealFile(r, nombre) {
   }
 }
 
+/** @param {string} id @param {MetaPatch} patch */
 async function postMeta(id, patch) {
   await fetch(`/api/sesiones/${id}/meta`, {
     method: "POST",
@@ -348,11 +368,13 @@ async function postMeta(id, patch) {
     body: JSON.stringify(patch),
   });
 }
+/** @param {string} id @param {MetaPatch} patch */
 async function setMeta(id, patch) {
   await postMeta(id, patch);
   await load();
 }
 
+/** @param {string | undefined} name @param {SessionRow | undefined} [r] */
 async function act(name, r = current()) {
   if (!r) return;
   switch (name) {
@@ -420,13 +442,16 @@ async function act(name, r = current()) {
 }
 
 // Marca el estado del proyecto en la nota. Reclicar el mismo estado lo quita. Si no hay texto, usa el rótulo.
+/** @param {SessionRow} r @param {string} k */
 async function setNoteKind(r, k) {
+  /** @type {MetaPatch} */
   const patch = r.note_kind === k ? { note_kind: null } : { note_kind: k };
   if (patch.note_kind && !r.note) patch.note = NOTE_KIND_META[k]?.label ?? k;
   await setMeta(r.session_id, patch);
   toast(patch.note_kind ? `Estado: ${NOTE_KIND_META[k]?.label ?? k}` : "Estado quitado", "note");
 }
 
+/** @param {string | undefined} kind */
 async function bulk(kind) {
   const ids = [...state.picked];
   if (kind === "clear") {
@@ -434,9 +459,14 @@ async function bulk(kind) {
     render();
     return;
   }
-  const patch = { seen: { seen: true }, pin: { pinned: true }, unpin: { pinned: false }, archive: { archived: true } }[
-    kind
-  ];
+  /** @type {Record<string, MetaPatch>} */
+  const patches = {
+    seen: { seen: true },
+    pin: { pinned: true },
+    unpin: { pinned: false },
+    archive: { archived: true },
+  };
+  const patch = patches[kind ?? ""];
   await Promise.all(ids.map((id) => postMeta(id, patch)));
   state.picked.clear();
   await load();
@@ -463,7 +493,7 @@ document.addEventListener("click", (e) => {
   const ch = /** @type {Tgt} */ (e.target).closest("[data-choose]");
   if (ch) {
     const r = current();
-    if (r) chooseOption(r, ch.dataset.choose);
+    if (r) chooseOption(r, ch.dataset.choose ?? "");
     return;
   }
   const dc = /** @type {Tgt} */ (e.target).closest("[data-dbgcombo]");
@@ -507,9 +537,9 @@ document.addEventListener("click", (e) => {
     const r = current();
     const raw = dm.dataset.docmention ?? "";
     const base = (raw.split(/[\\/]/).pop() ?? "").toLowerCase();
-    const a = r?.assets?.find((x) => x.path.split(/[\\/]/).pop().toLowerCase() === base);
+    const a = r?.assets?.find((x) => (x.path.split(/[\\/]/).pop() ?? "").toLowerCase() === base);
     // Previsualizable en el panel: visor. Office o desconocido: abrir su carpeta (Alt+clic: carpeta siempre).
-    if (a && a.type !== "office" && a.servable && !e.altKey) {
+    if (r && a && a.type !== "office" && a.servable && !e.altKey) {
       openViewer(a, r.assets);
       return;
     }
@@ -519,7 +549,7 @@ document.addEventListener("click", (e) => {
   const nk = /** @type {Tgt} */ (e.target).closest("[data-notekind]");
   if (nk) {
     const r = current();
-    if (r) setNoteKind(r, nk.dataset.notekind);
+    if (r) setNoteKind(r, nk.dataset.notekind ?? "");
     return;
   }
   const b = /** @type {Tgt} */ (e.target).closest("[data-bulk]");
@@ -536,14 +566,14 @@ document.addEventListener("click", (e) => {
   const v = /** @type {Tgt} */ (e.target).closest("[data-view]");
   if (v) {
     save((s) => {
-      s.activeView = v.dataset.view;
+      s.activeView = v.dataset.view ?? s.activeView;
     });
     return;
   }
   const l = /** @type {Tgt} */ (e.target).closest("[data-layout]");
   if (l) {
     save((s) => {
-      s.layout = l.dataset.layout;
+      s.layout = l.dataset.layout ?? s.layout;
     });
     closeDrawer();
     return;
@@ -568,25 +598,30 @@ document.addEventListener("click", (e) => {
   }
   const qk = /** @type {Tgt} */ (e.target).closest("[data-quick]");
   if (qk) {
+    /** @type {Record<string, string>} */
     const map = { necesita_input: "pendientes", unseen: "sinver", esperando: "pendientes", trabajando: "trabajando" };
-    if (allViews().some((x) => x.id === map[qk.dataset.quick]))
+    const target = map[qk.dataset.quick ?? ""];
+    if (target && allViews().some((x) => x.id === target))
       save((s) => {
-        s.activeView = map[qk.dataset.quick];
+        s.activeView = target;
       });
     return;
   }
   const g = /** @type {Tgt} */ (e.target).closest("[data-goto]");
   if (g) {
     e.preventDefault();
-    goto(g.dataset.goto);
+    goto(g.dataset.goto ?? "");
   }
 });
+/** @param {string[]} arr @param {string | undefined} x */
 const toggle = (arr, x) => {
+  if (x === undefined) return;
   const i = arr.indexOf(x);
   if (i >= 0) arr.splice(i, 1);
   else arr.push(x);
 };
 
+/** @param {string} id */
 function goto(id) {
   save((s) => {
     s.activeView = "todo";
@@ -609,7 +644,7 @@ $("#q").addEventListener("keydown", (e) => {
   }
 });
 initSearch((id) => {
-  if (!state.data?.sessions.some((r) => r.session_id === id)) return false;
+  if (!id || !state.data?.sessions.some((r) => r.session_id === id)) return false;
   goto(id);
   return true;
 });
@@ -619,6 +654,7 @@ initSearch((id) => {
 // la enfoca y descarta el texto ("Session is already open. Your prompt was not applied"). Por eso:
 //   - sesion viva en VS Code -> se copia la respuesta al portapapeles y solo se enfoca (pegar + Enter)
 //   - sesion cerrada         -> ?prompt= (la abre con el texto ya escrito)
+/** @param {string} t */
 async function copyText(t) {
   try {
     await navigator.clipboard.writeText(t);
@@ -639,6 +675,7 @@ async function copyText(t) {
 
 // Responder al diálogo de permiso/pregunta: enfoca la pestaña y pulsa las teclas (como lo harías tú).
 // Elegir una opción de un AskUserQuestion: activa la pestaña y aprobar.ps1 pulsa la opción + "Submit answers".
+/** @param {SessionRow} r @param {string} label */
 async function chooseOption(r, label) {
   const live = !!r.pid && r.entrypoint === "claude-vscode";
   if (!live) {
@@ -664,6 +701,7 @@ async function chooseOption(r, label) {
   }
 }
 
+/** @param {SessionRow} r @param {string[]} keys */
 async function respond(r, keys) {
   if (!Array.isArray(keys) || !keys.length) return;
   const live = !!r.pid && r.entrypoint === "claude-vscode";
@@ -690,6 +728,7 @@ async function respond(r, keys) {
   } else toast(`${why}: respóndelo en VS Code`, "alert");
 }
 
+/** @param {SessionRow} r @param {string} text */
 async function sendReply(r, text) {
   let t = String(text ?? "").trim();
   if (!t && !hasAtts(r.session_id)) {
@@ -828,13 +867,15 @@ document.querySelectorAll("dialog [data-dclose]").forEach((b) => {
   b.addEventListener("click", () => b.closest("dialog")?.close());
 });
 $("#dlg-copy").addEventListener("click", async () => {
-  await navigator.clipboard?.writeText($("#dlg-body").textContent);
+  await navigator.clipboard?.writeText($("#dlg-body").textContent ?? "");
   toast("Resumen copiado", "copy");
 });
 
+/** @param {string | null} x @returns {x is string} */
+const isText = (x) => !!x;
 const knownRepos = () =>
   [
-    ...new Set((state.data?.sessions ?? []).flatMap((r) => (r.repos.length ? r.repos : [r.workspace])).filter(Boolean)),
+    ...new Set((state.data?.sessions ?? []).flatMap((r) => (r.repos.length ? r.repos : [r.workspace])).filter(isText)),
   ].sort();
 
 // ---------------- Atajos ----------------
@@ -943,17 +984,18 @@ document.addEventListener("keydown", (e) => {
   if (k === "Enter" || k === "o") {
     const card = /** @type {Tgt} */ (e.target).closest?.(".card");
     if (card && !state.drawerId) {
-      ctx.openDrawer(card.dataset.id);
+      ctx.openDrawer(card.dataset.id ?? "");
       return;
     }
     if (settings.layout !== "bandeja" && !state.drawerId && state.selectedId) ctx.openDrawer(state.selectedId);
     else act("open");
     return;
   }
+  /** @type {Record<string, string>} */
   const map = { v: "seen", p: "pin", a: "archive", n: "note", r: "rename", c: "copy" };
   if (map[k]) {
     if (state.picked.size && ["v", "p", "a"].includes(k)) {
-      bulk({ v: "seen", p: "pin", a: "archive" }[k]);
+      bulk(map[k]);
       return;
     }
     const r = current();
@@ -962,7 +1004,9 @@ document.addEventListener("keydown", (e) => {
 });
 
 // ---------------- Avisos ----------------
+/** @type {AudioContext | undefined} */
 let audio;
+/** @param {string} [kind] */
 function beep(kind = "fin") {
   if (!settings.notify.sound) return;
   try {
@@ -984,6 +1028,7 @@ function beep(kind = "fin") {
   } catch {}
 }
 
+/** @param {string} title @param {string} body @param {SessionRow | null} r @param {boolean} [urgent] */
 function push(title, body, r, urgent) {
   const n = settings.notify;
   if (!n.enabled || (n.onlyHidden && !document.hidden)) return;
@@ -1024,6 +1069,7 @@ function notify() {
   state.prev = new Map([...cur].map(([id, r]) => [id, { state: r.state, unseen: r.unseen }]));
 }
 
+/** @param {string} color @param {number} n */
 function favicon(color, n) {
   const c = document.createElement("canvas");
   c.width = c.height = 32;
@@ -1044,7 +1090,7 @@ function favicon(color, n) {
 // ---------------- Arranque ----------------
 // Iconos estaticos del HTML: <i data-icon="nombre" data-size="15">.
 document.querySelectorAll("i[data-icon]").forEach((el) => {
-  el.outerHTML = icon(/** @type {HTMLElement} */ (el).dataset.icon, {
+  el.outerHTML = icon(/** @type {HTMLElement} */ (el).dataset.icon ?? "", {
     size: Number(/** @type {HTMLElement} */ (el).dataset.size) || 16,
   });
 });
@@ -1061,8 +1107,8 @@ document.querySelectorAll("i[data-icon]").forEach((el) => {
   if (u.get("dia")) setTimeout(() => openDay(), 600);
   if (u.get("lectura")) setTimeout(() => setReading(true), 600);
   if (u.get("debugteclas")) /** @type {Window & { __dbgteclas?: boolean }} */ (window).__dbgteclas = true;
-  if (u.get("buscar")) setTimeout(() => openSearch(u.get("buscar")), 600);
-  if (u.get("chat")) setTimeout(() => ctx.openChat(u.get("chat")), 900); // ?chat=<session_id>: abrir esa conversacion en el panel
+  if (u.get("buscar")) setTimeout(() => openSearch(u.get("buscar") ?? ""), 600);
+  if (u.get("chat")) setTimeout(() => ctx.openChat(u.get("chat") ?? undefined), 900); // ?chat=<session_id>: abrir esa conversacion en el panel
 }
 let lastThresholds = JSON.stringify(settings.thresholds) + settings.showArchived;
 onChange(() => {
