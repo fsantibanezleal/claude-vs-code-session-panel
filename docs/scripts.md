@@ -81,10 +81,13 @@ measurements behind the choice are in the project's research note of 2026-12-01.
 | `npm run smoke`     | End-to-end gate (below), including the page in a headless browser.                                                              |
 | `npm run verify`    | All of the above, in that order.                                                                                                |
 
-Type strictness grows step by step: `tsconfig.json` enforces strictFunctionTypes, strictBindCallApply, noImplicitThis,
-useUnknownInCatchVariables, noImplicitReturns and noFallthroughCasesInSwitch; strictNullChecks and noImplicitAny come
-next. Caught values go through `src/errors.mjs` (`errorMessage`, `errorField`): a `catch` can receive anything that was
-thrown.
+Both projects run TypeScript in full `strict` mode (noImplicitAny, strictNullChecks and the rest of the family) plus
+noImplicitReturns and noFallthroughCasesInSwitch. Types are JSDoc: record shapes are `@typedef`s exported by the module
+that builds them; the JSON the server sends has a mirror for the page in `src/web/js/api-types.js` (sessions, detail,
+pending requests, auto-accept, Day view, search, git) and `src/web/js/project-types.js` (Projects), each typedef naming
+the server function it mirrors, so a change to a payload changes both. `any`, `@ts-ignore`, `@ts-nocheck` and
+`@ts-expect-error` are not used. Caught values go through `src/errors.mjs` (`errorMessage`, `errorField`): a `catch`
+can receive anything that was thrown.
 
 ## Before a push
 

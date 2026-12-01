@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Pre-push check: syntax of every module + no personal or organization data in the tracked files.
+ * Pre-push check: syntax of every module, no personal or organization data in the tracked files, and no type escape
+ * hatch (`@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, a JSDoc `any`) in the JavaScript.
  *
  *   npm run check
  *
@@ -78,6 +79,22 @@ for (const f of files) {
       if (!m || (re === BUILTIN[5] && ALLOW_GUID.test(m[0]))) continue;
       problems.push(`${f}:${i + 1}: "${m[0]}" (${re.source.slice(0, 40)})`);
     }
+  });
+}
+
+// 3. Type escape hatches: both type checks run in full strict mode, and a suppression comment or an `any` would switch
+// the check off where it matters (docs/scripts.md, Quality gates).
+const ESCAPE = /@ts-(ignore|nocheck|expect-error)\b|\{\s*(any|\*)\s*\}|<\s*any\s*>|\bany\[\]/;
+for (const f of files.filter((x) => /\.(mjs|cjs|js)$/.test(x) && x !== "scripts/check.mjs")) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(ROOT, f), "utf8");
+  } catch {
+    continue;
+  }
+  text.split(/\r?\n/).forEach((line, i) => {
+    const m = line.match(ESCAPE);
+    if (m) problems.push(`${f}:${i + 1}: "${m[0]}" (type escape hatch)`);
   });
 }
 

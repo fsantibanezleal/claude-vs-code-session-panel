@@ -12,13 +12,9 @@
     "types": ["node"],
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "strict": false,
-    // Strict checks already enforced (raised step by step; strictNullChecks enforced, noImplicitAny next).
-    "strictNullChecks": true,
-    "strictFunctionTypes": true,
-    "strictBindCallApply": true,
-    "noImplicitThis": true,
-    "useUnknownInCatchVariables": true,
+    // Every strict check (noImplicitAny, strictNullChecks and the rest of the family), raised step by step to 0 errors
+    // by 2026-12-01; plus two checks outside the strict family.
+    "strict": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },

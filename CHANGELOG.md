@@ -13,6 +13,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   deliverable (the rule the sibling-deliverables listing already used).
 - Dates the panel writes used the UTC day (card and thread dates, story links, the daily summary) or a fixed
   `America/Santiago` time (the scribe's consolidation stamp): all use the machine's local time.
+- Found by typing every value: a JSON `null` (or number or string) request body made a handler throw a 500 (it is an
+  empty body now); a `proyecto.json` holding `null` broke the whole project list; a non-string project, file,
+  destination, tags or history hash in a request reached `path.join` or git and threw (it answers `ok: false`); the
+  history file list read a rename source the server never sends; finishing a session showed "undefined…" for up to
+  12 minutes when the server had restarted and lost the job (it keeps the last known step).
 - Chat text could make the panel fetch a remote image (an `<img>` rendered on display, a way to send data to any
   host): remote images are links now and the page forbids remote images (`img-src 'self' data: blob:`).
 - A link whose label is inline code rendered as "undefined" in the conversation view.
@@ -57,6 +62,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 - `locale` setting (`config.json` or `PANEL_LOCALE`, a BCP 47 tag, default `es-CL`): the format of every number and
   date in the page, the CLI and the conversation view, validated at start (an unsupported tag falls back to `es-CL`).
+- Full TypeScript `strict` mode on both type-check projects (noImplicitAny included): every value typed through
+  JSDoc, the JSON the server sends mirrored for the page in `src/web/js/api-types.js` and `project-types.js` (the untyped
+  `Json` alias is gone); `npm run check` rejects `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error` and JSDoc `any`.
 - Quality gates as dev-only tools locked in `package-lock.json`: Biome 2.6.9 (`npm run lint`, `npm run format`),
   TypeScript 7.0.2 `checkJs` for the server and the front end (`npm run typecheck`), PSScriptAnalyzer 1.25.0
   (`npm run lint:ps`), `npm run verify` for all gates; CI runs them.
