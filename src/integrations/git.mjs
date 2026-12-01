@@ -10,6 +10,7 @@
 import { execFile } from "node:child_process";
 import { GITHUB_ON } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
+import { setCapped } from "../sessions/text.mjs";
 import { repoDir } from "../sessions/workspace.mjs";
 import { azJson, ghJson } from "./exec.mjs";
 
@@ -195,6 +196,9 @@ export function prState(d) {
   return { key: "revision", label: d.merge === "conflicts" ? "en revisión · conflictos" : "en revisión" };
 }
 
+/** Entries of the pull request cache, for the cap test. */
+export const cacheSizes = () => ({ prs: prs.size });
+
 /**
  * Estado conocido ahora (lo que haya en cache) para las sesiones dadas, y encola refrescos vencidos.
  * Devuelve { repos: {nombre: estado}, prs: {"repo#id": {..., state}} }.
@@ -231,7 +235,7 @@ export function gitInfo(sessions) {
     let e = prs.get(key);
     if (!e) {
       e = { at: 0, data: null, busy: false, pr };
-      prs.set(key, e);
+      setCapped(prs, key, e);
     }
     if (!e.busy && now - e.at > PR_TTL) {
       e.busy = true;

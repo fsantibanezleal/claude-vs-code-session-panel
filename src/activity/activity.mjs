@@ -8,8 +8,9 @@
  * El costo es el EQUIVALENTE a precios de la API (USD); con una suscripcion no es lo que se paga.
  */
 import fs from "node:fs";
+import { StringDecoder } from "node:string_decoder";
 import { collectSessions, firstEventAt, recentTranscripts } from "../sessions/index.mjs";
-import { localDay } from "../sessions/text.mjs";
+import { localDay, setCapped } from "../sessions/text.mjs";
 
 // USD por millon de tokens. Fuente: skill claude-api (tabla cacheada 2026-11-03). Escritura de cache:
 // 1,25x entrada (TTL 5 min) y 2x (TTL 1 h); lectura: indicada por modelo.
@@ -29,7 +30,7 @@ const PRICES = [
 ];
 /** @typedef {{ in: number, out: number, cr: number, cw5: number, cw1: number }} Usage Tokens of a response: input, output, cache read, cache write 5 min, cache write 1 h. */
 /** @typedef {{ t: string, end: string, model: string | null, side: boolean, speed: string | null, u: Usage }} MsgEvent One response of Claude (a message id) with its usage. */
-/** @typedef {{ offset: number, rest: string, prompts: string[], msgs: Map<string, MsgEvent> }} ScanState What was read so far of one transcript. */
+/** @typedef {{ offset: number, rest: string, dec: StringDecoder, prompts: string[], msgs: Map<string, MsgEvent> }} ScanState What was read so far of one transcript. */
 /** @typedef {{ k: string, a: number, b: number }} Span A stretch of time (epoch ms) of one kind: "trabajando" or "esperando". */
 /** @typedef {{ session_id: string, title: string, repos: string[], workspace: string | null, state: string, open_url: string, segments: { k: string, a: string, b: string }[], working_ms: number, waiting_ms: number, prompts: number, tokens: Usage, cost_usd: number, by_model: Record<string, number>, unknown_model: boolean }} ActivityRow The day of one session (timeline segments, tokens, estimated cost). */
 /** @typedef {{ day: string, day_start: string, now: string, sessions: ActivityRow[], total: { working_ms: number, waiting_ms: number, cost_usd: number, prompts: number, tokens: Usage } }} DayActivity GET /api/actividad. */
@@ -55,6 +56,8 @@ export function costOf(model, u, speed) {
 }
 
 // ---------- Escaneo incremental ----------
+/** Each entry holds every message of a transcript, so the cap is far below that of the small caches. */
+export const SCAN_CAP = 300;
 /** @type {Map<string, ScanState>} */
 const scans = new Map(); // archivo -> { offset, rest, prompts: [iso], msgs: Map(id -> evento) }
 const RE_TS = /"timestamp":"([^"]+)"/;
@@ -184,7 +187,8 @@ export function scanEvents(file) {
     return null;
   }
   let st = scans.get(file);
-  if (!st || size < st.offset) st = { offset: 0, rest: "", prompts: [], msgs: new Map() };
+  if (!st || size < st.offset)
+    st = { offset: 0, rest: "", dec: new StringDecoder("utf8"), prompts: [], msgs: new Map() };
   if (size > st.offset) {
     const fd = fs.openSync(file, "r");
     try {
@@ -193,7 +197,7 @@ export function scanEvents(file) {
         const len = Math.min(CHUNK, size - pos);
         const buf = Buffer.alloc(len);
         fs.readSync(fd, buf, 0, len, pos);
-        const lines = (st.rest + buf.toString("utf8")).split("\n");
+        const lines = (st.rest + st.dec.write(buf)).split("\n");
         st.rest = lines.pop() ?? ""; // linea incompleta: se completa en la proxima lectura
         if (st.rest.length > 64 * 1048576) st.rest = "";
         for (const l of lines) handleLine(st, l);
@@ -202,10 +206,13 @@ export function scanEvents(file) {
       fs.closeSync(fd);
     }
     st.offset = size;
-    scans.set(file, st);
   }
+  setCapped(scans, file, st, SCAN_CAP);
   return st;
 }
+
+/** Entries of the scan cache, for the cap test. */
+export const scanCacheSize = () => scans.size;
 
 // ---------- Dia ----------
 /** @param {string | null | undefined} iso */

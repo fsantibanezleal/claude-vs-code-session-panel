@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { WORKSPACE_ROOTS } from "../config.mjs";
+import { setCapped } from "./text.mjs";
 
 /** @param {string} p */
 const norm = (p) => path.resolve(p).toLowerCase();
@@ -18,6 +19,9 @@ const configured = WORKSPACE_ROOTS.map((/** @type {string} */ p) => path.resolve
 const learned = new Map(); // norm(root) -> root
 /** @type {Map<string, string | null>} */
 const gitRootCache = new Map(); // norm(dir) -> git root | null
+
+/** Entries of the caches, for the cap tests. */
+export const cacheSizes = () => ({ gitRootCache: gitRootCache.size, repoCache: repoCache.size });
 
 /** All roots, configured first. */
 export function roots() {
@@ -51,7 +55,7 @@ export function gitRootOf(dir) {
     if (up === cur) break;
     cur = up;
   }
-  gitRootCache.set(key, found);
+  setCapped(gitRootCache, key, found);
   return found;
 }
 
@@ -129,7 +133,7 @@ export function isRepo(root, name) {
       const dir = path.join(root, name);
       ok = fs.statSync(dir).isDirectory() && (configured.length > 0 || fs.existsSync(path.join(dir, ".git")));
     } catch {}
-    repoCache.set(key, ok);
+    setCapped(repoCache, key, ok);
   }
   return repoCache.get(key) === true;
 }

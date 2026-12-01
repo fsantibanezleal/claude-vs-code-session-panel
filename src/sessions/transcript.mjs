@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CLAUDE_HOME, DEPRIORITIZED_REPOS } from "../config.mjs";
-import { actionLabel, clip, humanPrompt, normPath, textOf, UUID_RE } from "./text.mjs";
+import { actionLabel, clip, humanPrompt, normPath, setCapped, textOf, UUID_RE, utf8Window } from "./text.mjs";
 import { reposIn, roots } from "./workspace.mjs";
 
 /** @typedef {import("./text.mjs").TranscriptRecord} TranscriptRecord */
@@ -133,9 +133,12 @@ export function summarizeTranscript(file) {
   // Las raices aprendidas cambian que repos se reconocen: la cache se invalida si aparece una nueva.
   const key = `${st.size}:${st.mtimeMs}:${roots().length}`;
   const hit = trCache.get(file);
-  if (hit && hit.key === key) return hit.info;
+  if (hit && hit.key === key) {
+    setCapped(trCache, file, hit);
+    return hit.info;
+  }
   const info = readTranscript(file, st);
-  trCache.set(file, { key, info });
+  setCapped(trCache, file, { key, info });
   return info;
 }
 
@@ -381,7 +384,10 @@ export function firstEventAt(file) {
     return null;
   }
   const hit = firstEvent.get(file);
-  if (hit && size >= hit.size && hit.at !== null) return hit.at;
+  if (hit && size >= hit.size && hit.at !== null) {
+    setCapped(firstEvent, file, hit);
+    return hit.at;
+  }
   /** @type {number | null} */
   let at = null;
   const head = readSlice(file, 0, Math.min(size, FIRST_EVENT_BYTES));
@@ -389,9 +395,12 @@ export function firstEventAt(file) {
     const t = Date.parse(r?.timestamp ?? "");
     if (Number.isFinite(t) && (at === null || t < at)) at = t;
   }
-  firstEvent.set(file, { size, at });
+  setCapped(firstEvent, file, { size, at });
   return at;
 }
+
+/** Entries of each cache, for the cap tests. */
+export const cacheSizes = () => ({ trCache: trCache.size, writeScan: writeScan.size, firstEvent: firstEvent.size });
 
 // ---------- Archivos generados ----------
 /**
@@ -426,7 +435,7 @@ export function scanWrites(file) {
         const len = Math.min(CHUNK, size - pos);
         const buf = Buffer.alloc(len);
         fs.readSync(fd, buf, 0, len, pos);
-        for (const m of buf.toString("utf8").matchAll(WRITE_RE)) {
+        for (const m of utf8Window(buf, { first: pos === 0, last: pos + len >= size }).matchAll(WRITE_RE)) {
           let fp;
           try {
             fp = JSON.parse(`"${m[2]}"`);
@@ -444,7 +453,7 @@ export function scanWrites(file) {
       fs.closeSync(fd);
     }
     st.offset = size;
-    writeScan.set(file, st);
   }
+  setCapped(writeScan, file, st);
   return [...st.map.values()];
 }

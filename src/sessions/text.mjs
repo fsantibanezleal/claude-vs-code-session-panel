@@ -8,6 +8,59 @@ import path from "node:path";
 /** A session id: the UUID Claude Code names its registry files, transcripts and sessions with. */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Size cap of a cache of small entries that would otherwise grow for the life of the process. */
+export const CACHE_CAP = 2000;
+
+/**
+ * Evicts the oldest entries (insertion order) until `map` holds at most `max`.
+ * @template K, V
+ * @param {Map<K, V>} map
+ * @param {number} max
+ */
+export function capMap(map, max) {
+  while (map.size > max) {
+    const oldest = map.keys().next();
+    if (oldest.done) break;
+    map.delete(oldest.value);
+  }
+}
+
+/**
+ * Sets `key` as the newest entry of `map` (a re-set entry moves to the end) and caps the map.
+ * @template K, V
+ * @param {Map<K, V>} map
+ * @param {K} key
+ * @param {V} value
+ * @param {number} [max]
+ */
+export function setCapped(map, key, value, max = CACHE_CAP) {
+  map.delete(key);
+  map.set(key, value);
+  capMap(map, max);
+}
+
+/**
+ * Decodes the part of a chunk read at an arbitrary byte offset that holds whole UTF-8 characters: continuation bytes
+ * at the start of a chunk that is not the first, and an incomplete character at the end of one that is not the last,
+ * are left out (the next, overlapping read covers them).
+ * @param {Buffer} buf
+ * @param {{ first: boolean, last: boolean }} edges whether the chunk starts at the file start / ends at the file end
+ * @returns {string}
+ */
+export function utf8Window(buf, { first, last }) {
+  let s = 0;
+  let e = buf.length;
+  if (!first) while (s < e && ((buf[s] ?? 0) & 0xc0) === 0x80) s++;
+  if (!last) {
+    let i = e - 1;
+    while (i > s && ((buf[i] ?? 0) & 0xc0) === 0x80 && e - i < 4) i--;
+    const b = buf[i] ?? 0;
+    const need = b >= 0xf0 ? 4 : b >= 0xe0 ? 3 : b >= 0xc0 ? 2 : 1;
+    if (i >= s && need > e - i) e = i;
+  }
+  return buf.toString("utf8", s, e);
+}
+
 /**
  * The input of a tool call in a transcript; each tool sends its own subset of these keys.
  * @typedef {object} ToolInput

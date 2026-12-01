@@ -34,8 +34,18 @@ let unreadCache = { key: "", ids: new Set(), available: false };
 
 /** @returns {UnreadState} */
 export function readVscodeUnread() {
-  const files = VSCODE_STATE_DBS.filter((f) => fs.existsSync(f));
-  const key = files.map((f) => `${f}:${fs.statSync(f).mtimeMs}`).join("|");
+  // One stat per file: it can go between an existence check and the stat.
+  /** @type {string[]} */
+  const files = [];
+  /** @type {string[]} */
+  const stamps = [];
+  for (const f of VSCODE_STATE_DBS) {
+    try {
+      stamps.push(`${f}:${fs.statSync(f).mtimeMs}`);
+      files.push(f);
+    } catch {}
+  }
+  const key = stamps.join("|");
   if (key && key === unreadCache.key) return unreadCache;
   /** @type {Set<string>} */
   const ids = new Set();
