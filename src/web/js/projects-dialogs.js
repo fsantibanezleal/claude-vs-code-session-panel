@@ -320,12 +320,17 @@ export function nuevoProyecto(data, onDone) {
           .join("")
       : `<div class="muted small">No hay sesiones recientes sin proyecto. Puedes pegar IDs abajo.</div>`;
   });
-  // Un submit no trae shiftKey: se toma del clic que lo origina (Shift+clic en Crear = solo copiar el prompt).
+  // Un submit no trae shiftKey: se toma del clic en el boton que envia (Shift+clic en Crear = solo copiar el prompt).
+  // Solo cuenta un clic en un boton de envio, y se olvida tras cada envio: un Shift+clic anterior en otro control
+  // nunca se arrastra a un envio con Enter.
   let soloCopiar = false;
   f.addEventListener("click", (c) => {
-    soloCopiar = c.shiftKey;
+    const t = /** @type {Element | null} */ (c.target);
+    if (t?.closest?.('button[type="submit"], input[type="submit"], button:not([type])')) soloCopiar = c.shiftKey;
   });
   f.onsubmit = async (ev) => {
+    const copiarSolo = soloCopiar; // read once and forget: every submit starts clean
+    soloCopiar = false;
     if (/** @type {HTMLButtonElement | null} */ (ev.submitter)?.value !== "ok") return;
     ev.preventDefault();
     const err = /** @type {HTMLElement} */ (f.querySelector("[data-err]"));
@@ -370,7 +375,7 @@ export function nuevoProyecto(data, onDone) {
     dlg.close();
     toast(`Proyecto ${r.slug} creado`, "check");
     onDone(r.slug);
-    if (f.elements.abrir.checked) copy(promptNuevoProyecto(r, obj), `Proyecto ${r.slug}`, soloCopiar);
+    if (f.elements.abrir.checked) copy(promptNuevoProyecto(r, obj), `Proyecto ${r.slug}`, copiarSolo);
   };
 }
 
