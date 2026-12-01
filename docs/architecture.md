@@ -70,6 +70,13 @@ ClaudeSessionPanel.cmd        double-click launcher
 Dependencies point one way: `server` uses every area; `automation`, `activity` and `projects` use `sessions`;
 `sessions` uses only `config`. The front end talks to the server over HTTP only.
 
+## Quality gates
+
+Every change passes the same gates locally (`npm run verify`) and in CI: Biome lint and format, a TypeScript type check of
+the plain JavaScript through JSDoc (two projects: Node for the server, scripts and tests; DOM for the front end), PSScriptAnalyzer
+on every PowerShell file, unit tests per area, the leak guard, and the smoke gate, which runs the real server on an isolated
+fixture and loads the page in a headless browser. Details and commands: [scripts.md](scripts.md#quality-gates).
+
 ## Data sources (read only)
 
 | Source                                 | What it gives                                                                                                                           |
