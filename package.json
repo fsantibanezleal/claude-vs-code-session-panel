@@ -16,5 +16,5 @@
     "check": "node scripts/check.mjs",
     "smoke": "node scripts/smoke.mjs"
   },
-  "files": ["src/", "web/", "tools/", "scripts/", "ClaudeSessionPanel.cmd", "config.example.json", "README.md", "LICENSE", "CHANGELOG.md"]
+  "files": ["src/", "tools/", "scripts/", "ClaudeSessionPanel.cmd", "config.example.json", "README.md", "LICENSE", "CHANGELOG.md"]
 }

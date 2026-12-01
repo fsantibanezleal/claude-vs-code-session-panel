@@ -30,7 +30,7 @@ jobs:
         shell: powershell
         run: |
           $bad = 0
-          Get-ChildItem -Recurse -Filter *.ps1 | ForEach-Object {
+          Get-ChildItem -Recurse -Include *.ps1, *.psm1 | ForEach-Object {
             $e = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e)
             if ($e.Count) { Write-Host "$($_.FullName): $($e[0].Message)"; $bad++ }

@@ -15,7 +15,7 @@ import { collectSessions, resolveServable } from "../../sessions/index.mjs";
 import { hasConfiguredRoots, roots } from "../../sessions/workspace.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const WEB = path.resolve(here, "..", "..", "..", "web");
+const WEB = path.resolve(here, "..", "..", "web");
 const HTML = path.join(WEB, "index.html");
 const MIME = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 const VIEW_MIME = {

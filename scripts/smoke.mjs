@@ -122,18 +122,18 @@ async function waitForHealth(port, child) {
   return false;
 }
 
-/** Front-end assets (web/js, web/css) as served URLs; every relative module import must resolve to one of them. */
+/** Front-end assets (src/web/js, src/web/css) as served URLs; every relative module import must resolve to one of them. */
 function staticFiles() {
   const files = [];
   for (const sub of ["js", "css"]) {
-    for (const f of fs.readdirSync(path.join(ROOT, "web", sub)).filter((x) => /^[a-z0-9_-]+\.(js|css|svg)$/i.test(x))) files.push(`${sub}/${f}`);
+    for (const f of fs.readdirSync(path.join(ROOT, "src", "web", sub)).filter((x) => /^[a-z0-9_-]+\.(js|css|svg)$/i.test(x))) files.push(`${sub}/${f}`);
   }
   const missing = new Set();
   for (const f of files.filter((x) => x.endsWith(".js"))) {
-    const src = fs.readFileSync(path.join(ROOT, "web", ...f.split("/")), "utf8");
+    const src = fs.readFileSync(path.join(ROOT, "src", "web", ...f.split("/")), "utf8");
     for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) if (!files.includes(`js/${m[1]}`)) missing.add(`${f} -> ./${m[1]}`);
   }
-  const html = fs.readFileSync(path.join(ROOT, "web", "index.html"), "utf8");
+  const html = fs.readFileSync(path.join(ROOT, "src", "web", "index.html"), "utf8");
   for (const m of html.matchAll(/(?:href|src)="\/static\/([^"]+)"/g)) if (!files.includes(m[1])) missing.add(`index.html -> /static/${m[1]}`);
   return { files, missing: [...missing] };
 }
@@ -196,6 +196,22 @@ async function probe(port) {
   const meta = await request(port, { method: "POST", url: `/api/sesiones/${sid}/meta`, headers: auth, body: JSON.stringify({ note: "smoke" }) });
   record("POST /api/sesiones/<id>/meta with the token writes", meta, isJson(meta) && meta.json.note === "smoke" || meta.text?.slice(0, 120));
 
+  // VS Code automation and auto-accept with the keyboard off: switches answer, nothing reaches the UI worker.
+  const aa = await request(port, { url: "/api/autoaccept" });
+  record("GET /api/autoaccept reports it unavailable with the keyboard off", aa, isJson(aa) && aa.json.available === false && aa.json.all === false);
+  const aaSet = await request(port, { method: "POST", url: "/api/autoaccept", headers: auth, body: JSON.stringify({ all: true }) });
+  const aaGet = await request(port, { url: "/api/autoaccept" });
+  record("POST /api/autoaccept stores the global switch", aaGet, isJson(aaSet) && isJson(aaGet) && aaGet.json.all === true || aaSet.text?.slice(0, 120));
+  for (const [name, req] of [
+    ["open goes through the automation (off here)", { method: "POST", url: `/api/sesiones/${sid}/abrir`, headers: auth, body: "{}" }],
+    ["locate goes through the automation (off here)", { url: `/api/sesiones/${sid}/ubicacion` }],
+    ["the window snapshot goes through the automation (off here)", { url: "/api/automation/snapshot" }],
+    ["an approval with a reviewed request id is refused while off", { method: "POST", url: `/api/sesiones/${sid}/responder`, headers: auth, body: JSON.stringify({ decision: "yes", expect: "toolu_x" }) }],
+  ]) {
+    const r = await request(port, req);
+    record(name, r, isJson(r) && r.json.ok === false && r.json.reason === "keyboard_disabled" || r.text?.slice(0, 120));
+  }
+
   // Adversarial input: always a 4xx (or a refusal), never a 500 or a hang.
   const metaUrl = `/api/sesiones/${sid}/meta`;
   const cases = [
@@ -203,6 +219,7 @@ async function probe(port) {
     ["POST without the token is refused", { method: "POST", url: metaUrl, body: "{}" }, (r) => r.status === 403],
     ["POST with a wrong token is refused", { method: "POST", url: metaUrl, headers: { "x-monitor-token": "0".repeat(48) }, body: "{}" }, (r) => r.status === 403],
     ["POST with malformed JSON is refused", { method: "POST", url: metaUrl, headers: auth, body: "{not json" }, (r) => r.status === 400],
+    ["the auto-accept switch needs the token", { method: "POST", url: "/api/autoaccept", body: JSON.stringify({ all: false }) }, (r) => r.status === 403],
     ["POST over the body limit is refused", { method: "POST", url: metaUrl, headers: auth, body: JSON.stringify({ note: "x".repeat(20_000) }) },
       (r) => r.status === 413 || r.error === "ECONNRESET" || r.error === "EPIPE"],
     ["static path traversal is not served", { url: "/static/..%2Fconfig.mjs" }, (r) => r.status === 404],

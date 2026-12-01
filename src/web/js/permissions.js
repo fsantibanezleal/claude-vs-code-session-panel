@@ -1,10 +1,13 @@
-// Barra superior de permisos pendientes.
-// Los permisos se DEDUCEN del transcript de cada sesión (GET /api/pendientes), no del hook PermissionRequest
-// (la política allowManagedHooksOnly lo bloquea). Aprobar/Rechazar llama a aprobar.ps1 (POST /responder), que
-// pulsa el botón Yes/No del diálogo por UI Automation. No se salta ninguna política: automatiza tu mismo clic.
+// Top bar of pending permission prompts.
+// Prompts are DEDUCED from each session's transcript (GET /api/pendientes), not from the PermissionRequest hook (the
+// allowManagedHooksOnly policy blocks it). Approve/Reject posts to /responder with the reviewed request id (expect): the
+// server selects the session's tab in the window that holds it and presses the dialog's Yes/No through UI Automation,
+// and refuses when the session moved on to another prompt. It never opens a vscode:// link from the browser (that link
+// lands in the last active window, which answers with a new, empty chat). Chats with auto-accept on are approved by
+// the server on its own (src/automation/auto-accept.mjs) and are marked as such here.
 import { $, esc, toast } from "./ui.js";
 import { icon } from "./icons.js";
-import { openVs } from "./open.js";
+import { actionWhy } from "./open.js";
 
 export const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
 const KIND = { command: "Comando", edit: "Edición", plan: "Plan", choice: "Pregunta", tool: "Herramienta" };
@@ -13,8 +16,6 @@ let pend = [];                 // pendientes actuales (del endpoint)
 let sessionsById = new Map();
 let openDet = new Set();        // sesiones con el detalle desplegado
 let collapsed = false;          // barra plegada a mano
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function post(url, body) {
   const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify(body) });
@@ -78,7 +79,8 @@ function item(r) {
         <div class="pmeta">${s ? `<a href="${esc(r.open_url)}" data-perm-open>${esc(r.title)}</a>` : `<span>${esc(r.title)}</span>`}
           ${r.workspace ? `<span class="muted">· ${esc(r.workspace)}</span>` : ""}
           ${r.risky ? `<span class="pill conflict">${icon("alert", { size: 12 })}${esc(r.risk_reason)}</span>` : ""}
-          ${r.manual ? `<span class="pill">preferencia · tú eliges</span>` : ""}</div>
+          ${r.manual ? `<span class="pill">preferencia · tú eliges</span>` : ""}
+          ${r.auto_accept && !r.manual ? `<span class="pill autoacc" title="Aceptación automática activa: el panel lo aprueba solo">${icon("zap", { size: 12 })}se aprueba solo</span>` : ""}</div>
       </div>
       ${body ? `<button class="btn ghost icon" data-perm-toggle title="Ver detalle">${icon("chevron", { cls: isOpen ? "" : "rot-90" })}</button>` : ""}
       ${actions}
@@ -87,15 +89,16 @@ function item(r) {
   </li>`;
 }
 
-// Aprobar/Rechazar una sesión: activa su pestaña (para que aprobar.ps1 la identifique por título) y pulsa Yes/No.
+// Approve/Reject one prompt: the server activates the session's tab itself (no link) and presses Yes/No.
+const answer = (r, decision) => post(`/api/sesiones/${r.session_id}/responder`, { decision: decision === "allow" ? "yes" : "no", expect: r.id ?? undefined });
+
 async function decideOne(sid, decision) {
   const r = pend.find((x) => x.session_id === sid);
   if (!r) return;
   if (r.risky && decision === "allow" && !confirm(`Pedido riesgoso (${r.risk_reason}):\n\n${r.summary}\n\n¿Aprobarlo igual?`)) return;
-  openVs(r.open_url);                         // trae al frente su pestaña en VS Code
   toast(`${decision === "allow" ? "Aprobando" : "Rechazando"}: ${r.title}…`, "external");
-  const res = await post(`/api/sesiones/${sid}/responder`, { keys: decision === "allow" ? ["1"] : ["2"] });
-  toast(res.ok ? `${decision === "allow" ? "Aprobado" : "Rechazado"}: ${r.title}` : `No se pudo (${res.reason}) en ${r.title}: resuélvelo en VS Code`, res.ok ? (decision === "allow" ? "check" : "x") : "alert");
+  const res = await answer(r, decision);
+  toast(res.ok ? `${decision === "allow" ? "Aprobado" : "Rechazado"}: ${r.title}` : `${r.title}: ${actionWhy(res.reason)}`, res.ok ? (decision === "allow" ? "check" : "x") : "alert");
   setTimeout(() => loadPerms(), 1200);
 }
 
@@ -104,15 +107,12 @@ async function decideBulk(decision) {
   const target = decision === "allow" ? binary.filter((r) => !r.risky) : binary;
   if (!target.length) return;
   const list = target.map((r) => `• ${r.title}: ${r.summary.slice(0, 80)}`).join("\n");
-  if (!confirm(`${decision === "allow" ? "Aprobar" : "Rechazar"} ${target.length} permiso(s):\n\n${list}\n\nSe hará uno por uno, trayendo su pestaña al frente.`)) return;
+  if (!confirm(`${decision === "allow" ? "Aprobar" : "Rechazar"} ${target.length} permiso(s):\n\n${list}\n\nSe hará uno por uno, en la pestaña de cada sesión.`)) return;
   let ok = 0;
   for (const r of target) {
-    openVs(r.open_url);                       // activar su pestaña
-    await sleep(1400);                                // dar tiempo a que VS Code la muestre
-    const res = await post(`/api/sesiones/${r.session_id}/responder`, { keys: decision === "allow" ? ["1"] : ["2"] });
+    const res = await answer(r, decision);   // the server queues them: one at a time, each in its own tab
     if (res.ok) { ok++; toast(`${decision === "allow" ? "Aprobado" : "Rechazado"}: ${r.title}`, decision === "allow" ? "check" : "x"); }
-    else toast(`Falló ${r.title} (${res.reason})`, "alert");
-    await sleep(400);
+    else toast(`${r.title}: ${actionWhy(res.reason)}`, "alert");
   }
   toast(`${ok}/${target.length} ${decision === "allow" ? "aprobados" : "rechazados"}`, ok ? "check" : "alert");
   setTimeout(() => loadPerms(), 1200);
@@ -129,7 +129,7 @@ export function initPerms() {
         paint();
         return;
       }
-      // Los enlaces data-perm-open abren/activan la pestaña con su href normal: no hay que hacer nada más.
+      // data-perm-open links are vscode://...session= links: open.js routes them through the server.
       const one = e.target.closest("[data-perm-one]");
       if (one) { await decideOne(one.dataset.sid, one.dataset.permOne); return; }
       const bulk = e.target.closest("[data-perm-bulk]");

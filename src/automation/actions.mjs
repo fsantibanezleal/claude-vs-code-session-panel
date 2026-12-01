@@ -1,126 +1,124 @@
 /**
- * Teclado sobre pestanas de VS Code ya abiertas: enviar texto (enviar.ps1), responder dialogos de permiso
- * (aprobar.ps1) y la aceptacion automatica por sesion. Todo pasa por una sola cola: dos acciones simultaneas
- * pelearian por el foco y el portapapeles. Desactivado fuera de Windows o con config.keyboard = false (config.KEYBOARD_ON).
+ * Actions on the VS Code chat of a session, through the UI worker (powershell/worker.ps1, VsCodeUi.psm1):
+ *
+ *   revealSession(id)                                   bring its chat to the front in the window that holds it
+ *   respondToSession(id, { decision | keys | options, expect })   answer its permission dialog or its question
+ *   sendToSession(id, text)                             paste and send a message in its chat
+ *   closeSession(id)                                    close its editor tab
+ *   locateSession(id), automationSnapshot()             read only: where it is / every window and tab
+ *
+ * Every action resolves the session's window the same way: its editor tab in ANY VS Code window (selected through
+ * UI Automation), or its owner window (windows.mjs, from VS Code's own state) brought to the front before the open
+ * link is sent once. A link is never sent blind: VS Code would hand it to the last active window, which answers with
+ * a new, empty chat. All actions share the worker's single queue. Disabled outside Windows or with config.keyboard = false.
  */
-import { execFile } from "node:child_process";
-import crypto from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
-import { KEYBOARD_ON } from "../config.mjs";
-import { collectSessions, pendingRequest } from "../sessions/index.mjs";
+import { CLAUDE_HOME, KEYBOARD_ON, VSCODE } from "../config.mjs";
+import { pendingRequest, sessionRow } from "../sessions/index.mjs";
+import { ownerLabelFor, storageFileFor } from "./windows.mjs";
+import { log, request } from "./ui-worker.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const execFileP = promisify(execFile);
-const LOG = path.join(os.tmpdir(), "monitor-aprobar.log");
-const log = (line) => { try { fs.appendFileSync(LOG, `${new Date().toISOString()} ${line}\n`); } catch {} };
+const SID_RE = /^[0-9a-f-]{36}$/i;
+const KEY_DECISION = { "1": "yes", y: "yes", enter: "yes", "2": "no", n: "no", esc: "no" };
+const safe = (fn) => { try { return fn(); } catch { return null; } };
 
-let queue = Promise.resolve();
-const serial = (run) => { const p = queue.then(run, run); queue = p.catch(() => {}); return p; };
-
-function liveVsSession(id) {
-  const s = collectSessions({ hours: 72 }).sessions.find((x) => x.session_id === id);
-  if (!s) return { error: "not_found" };
-  if (!s.pid || s.entrypoint !== "claude-vscode") return { error: "not_open" };
-  return { s };
+/** Worker arguments that identify a session's chat: id, title candidates and owner window label. */
+export function sessionTarget(row) {
+  return {
+    session: row.session_id,
+    titles: [row.title, row.auto_title].filter(Boolean),
+    owner_label: ownerLabelFor(row.cwd, storageFileFor(VSCODE.userDataDir)),
+  };
 }
 
-async function runPs(script, payload, timeout = 20000) {
-  const file = path.join(os.tmpdir(), `monitor-${path.basename(script, ".ps1")}-${crypto.randomBytes(8).toString("hex")}.json`);
-  fs.writeFileSync(file, JSON.stringify(payload), "utf8");
-  try {
-    const { stdout } = await execFileP("powershell.exe",
-      ["-STA", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(here, "powershell", script), "-InputFile", file],
-      { timeout, windowsHide: true });
-    return JSON.parse(stdout.trim().split(/\r?\n/).at(-1));
-  } catch (e) {
-    return { ok: false, reason: "script_error", detail: String(e?.message ?? e).slice(0, 300) };
-  } finally {
-    fs.rmSync(file, { force: true });
-  }
+function resolve(id, { live = true } = {}) {
+  if (!SID_RE.test(String(id))) return { error: "invalid_session" };
+  const row = safe(() => sessionRow(String(id).toLowerCase()));
+  if (!row) return { error: "not_found" };
+  if (live && (!row.pid || row.entrypoint !== "claude-vscode")) return { error: "not_open" };
+  return { row, args: sessionTarget(row) };
 }
 
-/** Pega y envia texto en la pestana abierta de una sesion (la extension ignora ?prompt= si la pestana existe). */
-export function sendToSession(id, text) {
-  return serial(async () => {
-    if (!KEYBOARD_ON) return { ok: false, reason: "keyboard_disabled" };
-    const t = String(text ?? "").trim();
-    if (!t) return { ok: false, reason: "no_text" };
-    if (t.length > 20000) return { ok: false, reason: "too_long" };
-    const { s, error } = liveVsSession(id);
-    if (error) return { ok: false, reason: error };
-    // transcript: enviar.ps1 confirma alli que el mensaje llego (y reintenta si el pegado o el Enter se perdieron).
-    const out = await runPs("send-text.ps1", { text: t, titles: [s.title, s.auto_title].filter(Boolean), session: id, no_open: true, transcript: s.transcript_path }, 35000);
-    log(`enviar title="${s.title}" -> ${JSON.stringify(out)}`);
-    return out;
-  });
+const disabled = () => ({ ok: false, reason: "keyboard_disabled" });
+
+/** Decision from an explicit decision or the legacy keys ("1" approve, "2"/"esc" reject). */
+export function decisionOf({ decision, keys } = {}) {
+  if (decision === "yes" || decision === "no") return decision;
+  for (const k of Array.isArray(keys) ? keys : []) { const d = KEY_DECISION[String(k).toLowerCase()]; if (d) return d; }
+  return null;
 }
 
 /**
- * Cierra la pestaña de una sesion con UI Automation (cerrar_pestana.ps1): la activa por su URI, exige una sola
- * pestaña activa con ese titulo y pulsa su X. Sin teclado ni foco (antes: enviar.ps1 -Accion cerrar con Ctrl+F4).
+ * Answers the session's pending prompt. With `expect` (the pending request id the user reviewed), refuses when the
+ * session has moved on to another prompt meanwhile, so a click never approves something nobody read.
  */
-export function closeSession(id) {
-  return serial(async () => {
-    if (!KEYBOARD_ON) return { ok: false, reason: "keyboard_disabled" };
-    const { s, error } = liveVsSession(id);
-    if (error) return { ok: false, reason: error };
-    const out = await runPs("close-tab.ps1", { titles: [s.title, s.auto_title].filter(Boolean), session: id, open_url: s.open_url }, 25000);
-    log(`cerrar title="${s.title}" -> ${JSON.stringify(out)}`);
-    return out;
-  });
-}
-
-const VALID_KEY = /^([1-9]|esc|enter|tab|down|up|space|[a-z])$/;
-/** Responde el dialogo de permiso/pregunta: enfoca la pestana, verifica el titulo y pulsa (no salta politicas). */
-export function pressKeys(id, { keys, options } = {}) {
-  return serial(async () => {
-    if (!KEYBOARD_ON) return { ok: false, reason: "keyboard_disabled" };
-    const opts = Array.isArray(options) ? options.map((o) => String(o)).filter((o) => o.trim()).slice(0, 8) : [];
-    const ks = (Array.isArray(keys) ? keys : []).map((k) => String(k).toLowerCase()).filter((k) => VALID_KEY.test(k)).slice(0, 4);
-    if (!ks.length && !opts.length) return { ok: false, reason: "no_keys" };
-    const { s, error } = liveVsSession(id);
-    if (error) return { ok: false, reason: error };
-    const payload = { titles: [s.title, s.auto_title].filter(Boolean), session: id, no_open: true };
-    if (opts.length) payload.options = opts; else payload.keys = ks;
-    const out = await runPs("approve.ps1", payload);
-    log(`${opts.length ? "options=" + opts.join("|") : "keys=" + ks.join("+")} title="${s.title}" -> ${JSON.stringify(out)}`);
-    return out;
-  });
-}
-
-// ---------- aceptacion automatica por sesion ----------
-// Aprueba sola el permiso pendiente de las sesiones marcadas auto_accept (nunca las preguntas de opciones).
-const autoDone = new Map();     // session_id -> id del tool_use ya aprobado
-const autoBusy = new Set();
-async function autoAcceptTick() {
-  let sessions;
-  try { sessions = collectSessions({ hours: 24 }).sessions; } catch { return; }
-  const vivos = new Set();
-  for (const s of sessions) {
-    vivos.add(s.session_id);
-    if (!s.auto_accept || !s.pid || s.entrypoint !== "claude-vscode" || s.state !== "necesita_input") continue;
-    if (autoBusy.has(s.session_id)) continue;
-    let p = null;
-    try { p = pendingRequest(s.session_id); } catch {}
-    if (!p || p.pending === false || p.manual || p.kind === "choice") continue;
-    if (autoDone.get(s.session_id) === p.id) continue;
-    autoBusy.add(s.session_id);
-    pressKeys(s.session_id, { keys: ["1"] })
-      .then((r) => {
-        if (r?.ok) autoDone.set(s.session_id, p.id);
-        log(`AUTO ${s.session_id.slice(0, 8)} (${p.kind}:${(p.summary ?? p.tool ?? "").slice(0, 60)}) -> ${JSON.stringify(r)}`);
-      })
-      .catch(() => {})
-      .finally(() => autoBusy.delete(s.session_id));
+export async function respondToSession(id, { decision, keys, options, expect } = {}) {
+  if (!KEYBOARD_ON) return disabled();
+  const opts = (Array.isArray(options) ? options : []).map((o) => String(o)).filter((o) => o.trim()).slice(0, 8);
+  const d = decisionOf({ decision, keys });
+  if (!d && !opts.length) return { ok: false, reason: "no_keys" };
+  const t = resolve(id);
+  if (t.error) return { ok: false, reason: t.error };
+  if (expect) {
+    const p = safe(() => pendingRequest(t.row.session_id));
+    if (p && p.pending !== false && p.id && p.id !== expect) return { ok: false, reason: "changed", now: p.summary ?? null };
   }
-  for (const id of [...autoDone.keys()]) if (!vivos.has(id)) autoDone.delete(id);
+  const out = opts.length
+    ? await request("answer", { ...t.args, options: opts }, { timeoutMs: 35_000 })
+    : await request("approve", { ...t.args, decision: d, restore: false, wait_ms: 6000 }, { timeoutMs: 35_000 });
+  log(`respond ${t.row.session_id.slice(0, 8)} ${opts.length ? `options=${opts.join("|")}` : `decision=${d}`} -> ${JSON.stringify(out)}`);
+  return out;
 }
 
-export function startAutoAccept() {
-  if (!KEYBOARD_ON) return;
-  setInterval(() => { autoAcceptTick().catch(() => {}); }, 3500);
+export async function sendToSession(id, text) {
+  if (!KEYBOARD_ON) return disabled();
+  const msg = String(text ?? "").trim();
+  if (!msg) return { ok: false, reason: "no_text" };
+  if (msg.length > 20_000) return { ok: false, reason: "too_long" };
+  const t = resolve(id);
+  if (t.error) return { ok: false, reason: t.error };
+  const out = await request("send", { ...t.args, text: msg, transcript: t.row.transcript_path ?? null }, { timeoutMs: 45_000 });
+  log(`send ${t.row.session_id.slice(0, 8)} -> ${JSON.stringify(out)}`);
+  return out;
+}
+
+export async function closeSession(id) {
+  if (!KEYBOARD_ON) return disabled();
+  const t = resolve(id);
+  if (t.error) return { ok: false, reason: t.error };
+  const out = await request("close", t.args, { timeoutMs: 25_000 });
+  log(`close ${t.row.session_id.slice(0, 8)} -> ${JSON.stringify(out)}`);
+  return out;
+}
+
+/**
+ * Brings the session's chat to the front. A closed session is reopened through the open link, but only in its owner
+ * window (focused first); with no known owner window nothing is sent (reason window_unknown).
+ */
+export async function revealSession(id, { prompt = "" } = {}) {
+  if (!KEYBOARD_ON) return disabled();
+  const t = resolve(id, { live: false });
+  if (t.error) return { ok: false, reason: t.error };
+  const out = await request("reveal", { ...t.args, prompt: String(prompt ?? "").slice(0, 20_000) }, { timeoutMs: 25_000 });
+  log(`reveal ${t.row.session_id.slice(0, 8)} -> ${JSON.stringify(out)}`);
+  return out;
+}
+
+/** Read only: where the session's chat is and what an action would do. */
+export async function locateSession(id) {
+  if (!KEYBOARD_ON) return disabled();
+  const t = resolve(id, { live: false });
+  if (t.error) return { ok: false, reason: t.error };
+  return { ...(await request("locate", t.args, { timeoutMs: 20_000 })), owner_label: t.args.owner_label, titles: t.args.titles };
+}
+
+/** Read only: every VS Code window, its editor tabs and whether a permission dialog is visible. */
+export async function automationSnapshot() {
+  if (!KEYBOARD_ON) return disabled();
+  return request("snapshot", {}, { timeoutMs: 30_000 });
+}
+
+/** Presses Enter in a new chat the panel opened with a prompt (see open-chat.mjs). */
+export function submitNewChat() {
+  if (!KEYBOARD_ON) return Promise.resolve(disabled());
+  return request("submit_new_chat", { title_pattern: VSCODE.titleRe, claude_home: CLAUDE_HOME }, { timeoutMs: 45_000 });
 }

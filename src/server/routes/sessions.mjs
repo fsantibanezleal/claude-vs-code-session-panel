@@ -1,5 +1,5 @@
 /**
- * Rutas de sesiones de Claude Code, permisos y teclado.
+ * Routes for Claude Code sessions, activity, permissions and the VS Code actions.
  *   GET  /api/sesiones                 todas las sesiones (?hours=12&archivadas=1&pausa_h=&conflicto_h=)
  *   GET  /api/hoy                      resumen del dia agrupado por repo (Markdown)
  *   GET  /api/actividad?dia=           linea de tiempo del dia, tokens y costo estimado por sesion
@@ -9,14 +9,21 @@
  *   GET  /api/sesiones/<id>/detalle    ultimos intercambios
  *   GET  /api/sesiones/<id>/pendiente  que espera + clasificacion
  *   POST /api/sesiones/<id>/meta       { pinned?, archived?, note?, custom_title?, seen?, auto_accept? }
- *   POST /api/sesiones/<id>/enviar     { text }          (teclado.mjs; desactivado si config.keyboard = false)
+ *   POST /api/sesiones/<id>/enviar     { text }   paste and send it in the session's chat (automation/actions.mjs)
  *   POST /api/sesiones/<id>/adjunto?name=  (cuerpo binario, 25 MB) → { path } en ATTACHMENTS.dir (attachments.mjs)
- *   POST /api/sesiones/<id>/cerrar     (teclado.mjs: enfoca su pestaña, verifica el titulo y pulsa Ctrl+F4)
+ *   POST /api/sesiones/<id>/cerrar     close its editor tab (its Close button, through UI Automation)
  *   GET  /api/choques?ruta=&horas=     sesiones abiertas que tocan el mismo archivo o repo (choques.mjs)
- *   POST /api/sesiones/<id>/responder { keys | options } (teclado.mjs; desactivado si config.keyboard = false)
+ *   POST /api/sesiones/<id>/responder { decision | keys | options, expect? }  answer its dialog (expect = reviewed request id)
+ *   POST /api/sesiones/<id>/abrir     { prompt? }  bring its chat to the front in the window that holds it (never a blind link)
+ *   GET  /api/sesiones/<id>/ubicacion  read only: where its chat is (window, tab) and what an action would do
+ *   GET  /api/autoaccept               auto-accept switches, open prompts and latest outcomes
+ *   POST /api/autoaccept               { all }  global switch: auto-accept every VS Code chat
+ *   GET  /api/automation/snapshot      read only: every VS Code window, its editor tabs, visible permission dialogs
  *   GET  /api/permisos                 modo de aprobacion remota + pedidos
  *   POST /api/permisos/modo            { on, hours }
  *   POST /api/permisos/decidir         { ids, decision, skip_risky? }
+ * Send, answer, close, open and auto-accept go through src/automation (one UI worker, one queue); all are off with
+ * config.keyboard = false.
  */
 import { collectSessions, pendingRequest, sessionDetail, sessionRow, setSessionMeta } from "../../sessions/index.mjs";
 import { dayActivity } from "../../activity/activity.mjs";
@@ -25,7 +32,8 @@ import { gitInfo } from "../../integrations/git.mjs";
 import { dailyMarkdown } from "../../activity/daily.mjs";
 import { WAIT_SECS, assessRisk, decide, getHookSeen, getMode, listRequests, setMode } from "../../automation/permissions.mjs";
 import { num } from "../http.mjs";
-import { closeSession, pressKeys, sendToSession } from "../../automation/actions.mjs";
+import { automationSnapshot, closeSession, locateSession, respondToSession, revealSession, sendToSession } from "../../automation/actions.mjs";
+import { autoAcceptStatus, setAutoAcceptAll } from "../../automation/auto-accept.mjs";
 import { detectClashes, markRepos } from "../../activity/clashes.mjs";
 import { saveAttachment } from "../../sessions/attachments.mjs";
 import { buscarArchivo, revelar } from "../../automation/reveal.mjs";
@@ -67,7 +75,7 @@ export function register(router) {
       if (!p || p.pending === false) continue;
       const risk = p.kind === "command" ? assessRisk(p.tool, { command: p.detail?.command }) : null;
       out.push({
-        session_id: s.session_id, title: s.title, open_url: s.open_url, workspace: s.workspace,
+        id: p.id ?? null, session_id: s.session_id, title: s.title, open_url: s.open_url, workspace: s.workspace, auto_accept: !!s.auto_accept,
         kind: p.kind, manual: !!p.manual, tool: p.tool, summary: p.summary,
         detail: p.detail ?? null, questions: p.questions ?? null, risky: !!risk, risk_reason: risk,
       });
@@ -98,7 +106,14 @@ export function register(router) {
   });
   router.post("/api/revelar", (c) => c.json(200, revelar(c.body.path)));
   router.post(sid("cerrar"), async (c) => c.json(200, await closeSession(c.params[0])));
-  router.post(sid("responder"), async (c) => c.json(200, await pressKeys(c.params[0], { keys: c.body.keys, options: c.body.options })));
+  router.post(sid("responder"), async (c) => c.json(200, await respondToSession(c.params[0],
+    { decision: c.body.decision, keys: c.body.keys, options: c.body.options, expect: typeof c.body.expect === "string" ? c.body.expect : null })));
+  router.post(sid("abrir"), async (c) => c.json(200, await revealSession(c.params[0], { prompt: c.body.prompt })), { limit: 64 * 1024 });
+  router.get(sid("ubicacion"), async (c) => c.json(200, await locateSession(c.params[0])));
+
+  router.get("/api/autoaccept", (c) => c.json(200, autoAcceptStatus({ limit: num(c.query.get("limit"), 50, 1, 200) })));
+  router.post("/api/autoaccept", (c) => c.json(200, setAutoAcceptAll(!!c.body.all)));
+  router.get("/api/automation/snapshot", async (c) => c.json(200, await automationSnapshot()));
 
   router.get("/api/permisos", (c) => c.json(200, { mode: getMode(), wait_secs: WAIT_SECS, requests: listRequests(), hook: getHookSeen() }));
   router.post("/api/permisos/modo", (c) => c.json(200, setMode(!!c.body.on, Number(c.body.hours) || 4)));

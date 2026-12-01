@@ -1,46 +1,50 @@
 #!/usr/bin/env node
 /**
- * Panel web del monitor de sesiones y de los pseudoproyectos. Solo escucha en 127.0.0.1 (nunca en la red).
+ * Claude session panel: the local web server. Listens on 127.0.0.1 only, never on the network.
  *
- *   node src/dashboard.mjs [--port 7820]
- *   PANEL_CONFIG=<otro config.json> node src/dashboard.mjs     otro perfil (p. ej. un sandbox con su propio puerto)
+ *   node src/server/main.mjs [--port 7820]
+ *   PANEL_CONFIG=<another config.json> node src/server/main.mjs     another profile (for example a sandbox on its own port)
  *
- * Estructura (cada pieza se puede tocar sin leer las demas):
- *   config.mjs            perfil, puertos, rutas e interruptores (unica fuente)
- *   http/base.mjs         respuestas, cuerpo con limite, token, enrutador
- *   rutas/panel.mjs       HTML, estaticos, /ver, /health, /api/config
- *   rutas/sesiones.mjs    sesiones, actividad, busqueda, git, permisos, teclado
- *   rutas/flujos.mjs      pseudoproyectos, escribano, historial, abrir chats
- *   teclado.mjs           enviar/aprobar en pestanas abiertas + auto-aceptar (solo perfil real)
- *   flujos/               modelo (lectura) · cambios (escrituras) · historial (git) · escriba · abrir
- *   core.mjs, actividad.mjs, buscar.mjs, git.mjs, hoy.mjs, permisos.mjs   nucleo de sesiones
- *   workspace.mjs         raices de trabajo (que repo toca cada sesion, que archivos se pueden previsualizar)
- *   integrations/cli.mjs  az / gh opcionales, siempre sin shell
- *   ../test/              npm test
+ * Normally started by ClaudeSessionPanel.cmd / scripts/panel.ps1 (its own process, independent of any terminal or
+ * Claude session) or by scripts/run_local.ps1 (foreground).
  *
- * Seguridad: toda escritura (POST) exige X-Monitor-Token, un token aleatorio por arranque que solo va dentro del
- * HTML del panel (otra pagina no puede leerlo). Ademas el Host debe ser 127.0.0.1/localhost (anti DNS-rebinding).
- * Normalmente se levanta con scripts/panel.ps1.
+ * Layout (each part can be changed without reading the others):
+ *   config.mjs                 profile, ports, paths and switches (single source)
+ *   server/http.mjs            responses, size-limited body, write token, router
+ *   server/routes/page.mjs     HTML, web assets, /ver, /health, /api/config, /api/diagnostico
+ *   server/routes/sessions.mjs sessions, activity, search, git, permissions, VS Code actions, auto-accept
+ *   server/routes/projects.mjs projects (card + threads), scribe, history, opening chats
+ *   sessions/                  live registry, transcripts, state, detail, pending request, assets, panel.db
+ *   activity/                  day activity, search, daily summary, clashes
+ *   projects/                  model (read), changes (write), history (git), scribe, suggestions, finish
+ *   automation/                VS Code actions and auto-accept through one UI Automation worker (powershell/)
+ *   integrations/              git, gh and az without a shell, Azure DevOps work items
+ *   ../web/                    the front end (no build step)
+ *
+ * Security: every write (POST) needs X-Monitor-Token, a random per-start token that only travels inside the panel's
+ * HTML (another page cannot read it), and the Host header must be 127.0.0.1/localhost (DNS rebinding).
  */
 import http from "node:http";
-import { CONFIG_FILE, SCRIBE, PROFILE, PORT, PROJECTS_DIR, VERSION, WORKSPACE_ROOTS, ADO_ORG } from "../config.mjs";import { openSessionsDb } from "../sessions/index.mjs";
+import { ADO_ORG, CONFIG_FILE, PORT, PROFILE, PROJECTS_DIR, SCRIBE, VERSION, WORKSPACE_ROOTS } from "../config.mjs";
+import { openSessionsDb } from "../sessions/index.mjs";
 import { setMode } from "../automation/permissions.mjs";
+import { startAutoAccept, stopAutoAccept } from "../automation/auto-accept.mjs";
+import { stopWorker } from "../automation/ui-worker.mjs";
 import { createRouter, createToken, send } from "./http.mjs";
-import * as rutasPanel from "./routes/page.mjs";
-import * as rutasSesiones from "./routes/sessions.mjs";
-import * as rutasFlujos from "./routes/projects.mjs";
-import { startAutoAccept } from "../automation/actions.mjs";
+import * as pageRoutes from "./routes/page.mjs";
+import * as sessionRoutes from "./routes/sessions.mjs";
+import * as projectRoutes from "./routes/projects.mjs";
 import { startScribe } from "../projects/scribe.mjs";
 import { startHistory } from "../projects/history.mjs";
 
-// Crea las tablas una vez al arrancar: las lecturas posteriores son de solo lectura.
+// Create the tables once at start: later reads are read-only.
 openSessionsDb().close();
-// Al reiniciar el servidor el modo de aprobacion remota se apaga: nadie aprueba sin el panel abierto.
+// A restart turns the remote approval mode off: nothing is approved through it without the panel open.
 setMode(false);
 
 const token = createToken();
 const router = createRouter({ token });
-for (const m of [rutasPanel, rutasSesiones, rutasFlujos]) m.register(router, { token });
+for (const m of [pageRoutes, sessionRoutes, projectRoutes]) m.register(router, { token });
 
 const server = http.createServer(async (req, res) => {
   const host = String(req.headers.host ?? "").toLowerCase();
@@ -59,15 +63,20 @@ server.on("error", (e) => {
   process.exit(1);
 });
 
-// Apagado limpio: deja de aceptar conexiones y sale (la tarea programada o panel.ps1 lo vuelven a levantar).
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
+function shutdown() {
+  stopAutoAccept();
+  stopWorker();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"]) process.on(sig, shutdown);
 process.on("unhandledRejection", (e) => console.error(`[${new Date().toISOString()}] promesa rechazada sin manejar:`, e));
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`[${new Date().toISOString()}] Claude session panel v${VERSION} (${PROFILE}) en http://127.0.0.1:${PORT}/`);
   console.log(`  config: ${CONFIG_FILE} · proyectos: ${PROJECTS_DIR} · escribano: ${SCRIBE.on ? SCRIBE.model : "apagado"}`);
   console.log(`  raices de trabajo: ${WORKSPACE_ROOTS.length ? WORKSPACE_ROOTS.join(", ") : "(automaticas)"} · Azure DevOps: ${ADO_ORG ?? "apagado"}`);
-  startHistory();    // flujos/ en git: commit por cambio + barrido de ediciones externas cada minuto
-  startScribe();      // mantiene hilos/*.md desde las transcripciones
-  startAutoAccept();   // solo perfil real
+  startHistory();      // projects folder in git: one commit per change + a sweep of external edits every minute
+  startScribe();       // keeps hilos/*.md up to date from the transcripts
+  startAutoAccept();   // approves the permission prompts of the chats it is switched on for
 });

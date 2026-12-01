@@ -6,6 +6,7 @@ import { renderMarkdown } from "./markdown.js";
 import { attsHtml, hasAtts } from "./attachments.js";
 import { getDraft } from "./drafts.js";
 import { spBarHtml } from "./session-project.js";
+import { outcomeText } from "./auto-accept.js";
 
 export const $ = (s, root = document) => root.querySelector(s);
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -57,7 +58,7 @@ export function badges(r, { pin = true } = {}) {
   if (r.conflicts?.length) h += `<span class="pill conflict" title="Otra sesión editó los mismos archivos">${icon("alert", { size: 13 })}conflicto</span>`;
   else if (r.repo_choques?.length) h += `<span class="pill esperando" title="Otra sesión abierta edita el mismo repo (${esc(r.repo_choques.map((c) => c.repo).join(", "))}): comparten árbol de trabajo y rama">${icon("branch", { size: 13 })}mismo repo</span>`;
   if (pin && r.pinned) h += `<span class="pill pinned" title="Fijada">${icon("pin", { size: 13 })}fijada</span>`;
-  if (r.auto_accept) h += `<span class="pill autoacc" title="Aceptación automática activa: aprueba sola los permisos (menos preguntas)">${icon("zap", { size: 13 })}auto</span>`;
+  if (r.auto_accept) h += `<span class="pill autoacc" title="Aceptación automática activa: aprueba sola los permisos (menos preguntas)${r.auto_last ? `&#10;Último: ${esc(outcomeText(r.auto_last))}` : ""}">${icon("zap", { size: 13 })}auto${r.auto_last?.status === "failed" ? " !" : ""}</span>`;
   return h;
 }
 

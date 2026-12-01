@@ -11,7 +11,8 @@ import { openSettings, closeSettings } from "./settings.js";
 import { icon, VIEW_ICON } from "./icons.js";
 import { openViewer } from "./viewer.js";
 import { TOKEN, loadPerms, initPerms } from "./permissions.js";
-import { openVs } from "./open.js";
+import { actionWhy, openVs } from "./open.js";
+import { initAutoAccept, lastBySession, loadAutoAccept } from "./auto-accept.js";
 import { setRowsSource, terminarSesion } from "./session-project.js";
 
 const state = {
@@ -35,6 +36,7 @@ async function load() {
   try {
     const res = await fetch(`/api/sesiones?${q}`, { cache: "no-store" });
     state.data = await res.json();
+    for (const r of state.data.sessions) r.auto_last = lastBySession.get(r.session_id) ?? null;   // outcome of the previous poll
     // La sesion abierta aparte (fuera de la lista) tambien se refresca: puede seguir viva en otro lado.
     const xid = state.drawerId;
     if (xid && state.extra.has(xid) && !state.data.sessions.some((r) => r.session_id === xid)) {
@@ -44,6 +46,7 @@ async function load() {
     notify();
     render();
     loadPerms(state.data.sessions, push);
+    loadAutoAccept();
   } catch {
     setStatus("sin conexión con el servidor", true);
   }
@@ -336,13 +339,11 @@ async function chooseOption(r, label) {
   const sent = fetch(`/api/sesiones/${r.session_id}/responder`, {
     method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ options: [label] }),
   }).then((x) => x.json()).catch(() => ({ ok: false, reason: "red" }));
-  openVs(r.open_url);
   toast(`Eligiendo «${label}»…`, "external");
   const res = await sent;
   if (res.ok) { toast(`Elegido: ${label}`, "check"); setTimeout(load, 1500); }
   else {
-    const why = { no_dialog: "no vi el diálogo de preferencias", title_mismatch: "VS Code mostró otra pestaña", no_button: "no encontré esa opción",
-      not_applied: "hice clic pero la pregunta sigue abierta" }[res.reason] ?? `no se pudo (${res.reason})`;
+    const why = res.reason === "no_button" ? "no encontré esa opción" : actionWhy(res.reason);
     toast(`${why}: elígela en VS Code`, "alert");
   }
 }
@@ -355,14 +356,9 @@ async function respond(r, keys) {
   const sent = fetch(`/api/sesiones/${r.session_id}/responder`, {
     method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ keys }),
   }).then((x) => x.json()).catch(() => ({ ok: false, reason: "red" }));
-  openVs(r.open_url);
   toast(label, "external");
   const res = await sent;
-  const why = {
-    title_mismatch: "VS Code mostró otra pestaña",
-    no_vscode: "VS Code no quedó en primer plano",
-    not_open: "la sesión ya no está abierta",
-  }[res.reason] ?? `no se pudo responder (${res.reason})`;
+  const why = actionWhy(res.reason);
   if (res.ok) { toast("Enviado a la sesión", "check"); setTimeout(load, 1200); }
   else toast(`${why}: respóndelo en VS Code`, "alert");
 }
@@ -381,23 +377,14 @@ async function sendReply(r, text) {
   const copied = await copyText(t);
   showPending(t);
   if (open) {
-    // El servidor (enviar.ps1) espera a que VS Code muestre esta pestaña, comprueba el título y pega + Enter.
+    // The server selects this session's tab in the window that holds it (UI Automation, no link), brings that window
+    // to the front, checks the title, pastes and presses Enter, and confirms delivery in the transcript.
     const sent = fetch(`/api/sesiones/${r.session_id}/enviar`, {
       method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ text: t }),
     }).then((x) => x.json()).catch(() => ({ ok: false, reason: "red" }));
-    // La pestaña la abre el NAVEGADOR: Windows solo deja pasar al frente a VS Code si el vscode:// lo lanza la app
-    // que tiene el foco. Lanzado desde el servidor (proceso oculto) no cambia de pestaña y el foco vuelve al
-    // navegador (se probó el 2026-11-23: title_mismatch / focus_lost en cada envío). enviar.ps1 verifica y pega.
-    openVs(r.open_url);
     toast("Enviando a VS Code…", "external");
     const res = await sent;
-    const why = {
-      title_mismatch: "VS Code mostró otra pestaña",
-      no_vscode: "VS Code no quedó en primer plano",
-      not_open: "la sesión ya no está abierta",
-      focus_lost: "otra ventana tomó el foco al pegar",
-      not_confirmed: "VS Code no registró el mensaje tras 3 intentos",
-    }[res.reason] ?? `no se pudo enviar (${res.reason})`;
+    const why = actionWhy(res.reason);
     if (res.ok) { toast("Enviado a la sesión", "check"); setTimeout(load, 1500); }
     else toast(`${why}: ${copied ? "la respuesta quedó copiada, pégala con Ctrl+V y Enter" : "escríbela en VS Code"}`, "alert");
   } else {
@@ -595,6 +582,7 @@ onChange(() => {
 });
 applyTheme();
 initPerms();
+initAutoAccept({ title: (id) => rowOf(id)?.title });
 load();
 setInterval(load, 4000);
 loadGit();
