@@ -93,7 +93,7 @@ function listHtml(h, file) {
               .map(
                 (
                   f,
-                ) => `<span class="pjh-f"><span class="mono small">${esc(f.estado)} ${esc(f.de ? `${f.de} → ${f.path}` : f.path)}</span>
+                ) => `<span class="pjh-f"><span class="mono small">${esc(f.estado)} ${esc(f.path)}</span>
           ${restorable(f) ? `<button class="btn ghost" data-hrestore="${esc(f.path)}" data-hh="${esc(c.hash)}" title="Dejar este archivo como quedó en este cambio (se registra como un cambio nuevo)">${icon("rotate", { size: 12 })}Restaurar esta versión</button>` : ""}</span>`,
               )
               .join("")}</div>
