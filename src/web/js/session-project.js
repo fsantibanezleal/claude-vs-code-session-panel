@@ -240,7 +240,9 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
       }
       await new Promise((ok) => setTimeout(ok, 2500));
       try {
-        st = await (await fetch(`/api/flujos/sesion/${r.session_id}/terminar`, { cache: "no-store" })).json();
+        // Only a job counts: with no job (the server restarted) the reply is { ok: false, reason } with no step.
+        const next = await (await fetch(`/api/flujos/sesion/${r.session_id}/terminar`, { cache: "no-store" })).json();
+        if (next.ok) st = next;
       } catch {}
     }
     if (!st.fin) {
