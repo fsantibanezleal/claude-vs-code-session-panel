@@ -9,6 +9,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 - Chat text could make the panel fetch a remote image (an `<img>` rendered on display, a way to send data to any
   host): remote images are links now and the page forbids remote images (`img-src 'self' data: blob:`).
 - A link whose label is inline code rendered as "undefined" in the conversation view.
+- A thread name with `../` in a project card's Hilos table made the scribe write its summary outside the project
+  folder: such rows are left out and the writer refuses any path outside `hilos/`.
+- Search could freeze the whole server (every transcript read synchronously; its time limit only checked after a hit):
+  it now reads asynchronously, stops at its deadline before every file and says when it was cut short.
+- Attachment cleanup deleted every file older than 30 days in every subfolder of the attachments folder (which can be
+  a user-chosen folder): it only removes the panel's own files in session folders.
+- With null checks on: reading a permission decision threw before `panel.db` existed, and assigning a session threw
+  when its project card could not be read.
 - A permission request whose summary was missing could make its database insert throw (`undefined` is not a SQLite value).
 - Findings of the new checkers fixed rather than silenced: 18 buttons without `type`, callbacks returning values from
   `forEach`, `isNaN` on dates, dead code, an option passed to a function that ignores it, checks of a field that is

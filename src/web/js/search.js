@@ -81,11 +81,11 @@ async function run(q, days) {
     return;
   }
   if (!r.results.length) {
-    box.innerHTML = `<div class="empty">${icon("search", { size: 30 })}Nada con «${esc(q)}» en ${r.scanned} conversaciones de los últimos ${days} días.</div>`;
+    box.innerHTML = `<div class="empty">${icon("search", { size: 30 })}Nada con «${esc(q)}» en ${r.truncated ? `${r.read} de ` : ""}${r.scanned} conversaciones de los últimos ${days} días${r.truncated ? " (búsqueda cortada a tiempo: reduce los días para revisar todo)" : ""}.</div>`;
     return;
   }
   box.innerHTML =
-    `<div class="smeta muted">${r.results.length} conversaciones · ${r.scanned} revisadas en ${(r.ms / 1000).toFixed(1)} s · todas las palabras en el mismo mensaje, sin importar tildes</div>` +
+    `<div class="smeta muted">${r.results.length} conversaciones · ${r.read ?? r.scanned} de ${r.scanned} revisadas en ${(r.ms / 1000).toFixed(1)} s${r.truncated ? " (búsqueda cortada: afina las palabras o reduce los días para ver todo)" : ""} · todas las palabras en el mismo mensaje, sin importar tildes</div>` +
     r.results
       .map(
         (s) => `<div class="sgroup">

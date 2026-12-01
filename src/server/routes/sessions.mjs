@@ -83,10 +83,12 @@ export function register(router) {
     const dia = c.query.get("dia");
     c.json(200, dayActivity(/^\d{4}-\d{2}-\d{2}$/.test(dia ?? "") ? dia : undefined));
   });
-  router.get("/api/buscar", (c) =>
+  router.get("/api/buscar", async (c) =>
     c.json(
       200,
-      searchTranscripts(String(c.query.get("q") ?? "").slice(0, 200), { days: num(c.query.get("dias"), 14, 1, 120) }),
+      await searchTranscripts(String(c.query.get("q") ?? "").slice(0, 200), {
+        days: num(c.query.get("dias"), 14, 1, 120),
+      }),
     ),
   );
   router.get("/api/git", (c) => c.json(200, gitInfo(collectSessions({ hours: 24 }).sessions)));

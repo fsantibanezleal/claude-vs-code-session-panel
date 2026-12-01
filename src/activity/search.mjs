@@ -43,17 +43,32 @@ function snippet(text, re) {
   return (from > 0 ? "…" : "") + one.slice(from, at + 190) + (at + 190 < one.length ? "…" : "");
 }
 
-export function searchTranscripts(q, { days = 14, limit = 80, perSession = 6 } = {}) {
+/**
+ * Searches the transcripts of the last `days` days, newest first. Asynchronous: every file is read with
+ * fs.promises, so the server keeps answering while a search runs, and the deadline is checked before every file
+ * (review D3.2, 2026-11-30: it read every transcript synchronously and only checked its time limit after a hit).
+ * Returns { q, terms, days, scanned, read, truncated, ms, results }; truncated = it stopped at the deadline or at
+ * `limit` hits before reading every file.
+ * @param {string} q
+ * @param {{ days?: number, limit?: number, perSession?: number, deadlineMs?: number }} [opts]
+ */
+export async function searchTranscripts(q, { days = 14, limit = 80, perSession = 6, deadlineMs = 8000 } = {}) {
   const terms = fold(String(q ?? ""))
     .split(/\s+/)
     .filter((t) => t.length >= 2)
     .slice(0, 6);
-  if (!terms.length) return { q, terms, results: [], scanned: 0 };
+  if (!terms.length) return { q, terms, days, results: [], scanned: 0, read: 0, truncated: false, ms: 0 };
   const res = terms.map(termRe);
   const since = Date.now() - days * 864e5;
   const base = path.join(CLAUDE_HOME, "projects");
   const files = [];
-  for (const d of fs.readdirSync(base)) {
+  let dirs = [];
+  try {
+    dirs = fs.readdirSync(base);
+  } catch {
+    /* no transcripts folder yet: nothing to search */
+  }
+  for (const d of dirs) {
     if (/AppData-Local-Temp|scratch/i.test(d)) continue;
     let names = [];
     try {
@@ -72,13 +87,20 @@ export function searchTranscripts(q, { days = 14, limit = 80, perSession = 6 } =
   }
   const started = Date.now();
   const results = [];
+  let read = 0;
+  let truncated = false;
   for (const f of files.sort((a, b) => b.mtime - a.mtime)) {
+    if (Date.now() - started >= deadlineMs) {
+      truncated = true;
+      break;
+    }
     let raw;
     try {
-      raw = fs.readFileSync(f.p, "utf8");
+      raw = await fs.promises.readFile(f.p, "utf8");
     } catch {
       continue;
     }
+    read++;
     if (!res.every((re) => re.test(raw))) continue; // descarte rapido del archivo completo
     const sessionId = path.basename(f.p, ".jsonl");
     const hits = [];
@@ -113,7 +135,10 @@ export function searchTranscripts(q, { days = 14, limit = 80, perSession = 6 } =
       total: hits.length,
       hits: hits.slice(0, perSession),
     });
-    if (results.reduce((n, r) => n + r.hits.length, 0) >= limit || Date.now() - started > 8000) break;
+    if (results.reduce((n, r) => n + r.hits.length, 0) >= limit) {
+      truncated = read < files.length;
+      break;
+    }
   }
-  return { q, terms, days, scanned: files.length, ms: Date.now() - started, results };
+  return { q, terms, days, scanned: files.length, read, truncated, ms: Date.now() - started, results };
 }
