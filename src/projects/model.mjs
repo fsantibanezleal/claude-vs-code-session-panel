@@ -8,11 +8,29 @@ import path from "node:path";
 import { CLAUDE_HOME, LIMITS, PROJECTS_DIR, RESERVATION_HOURS as STALE_H } from "../config.mjs";
 import { openUrl, summarizeTranscript } from "../sessions/index.mjs";
 
+/** @typedef {ReturnType<typeof import("../sessions/index.mjs").collectSessions>["sessions"][number]} SessionRow */
+/** @typedef {{ raw: string, at: string | null, age_h: number | null, stale: boolean, hilo: string, target: string, motivo: string }} Reservation A line of "En curso / reservas". */
+/** @typedef {{ id: number, vinculada?: string }} StoryLink A work item linked to a project (more fields once the route adds the ADO info). */
+/** @typedef {{ id: string, hilo?: string | null, asignada?: string | null }} ChatAssignment A session assigned by hand in the panel. */
+/** @typedef {{ etiquetas: string[], historias: StoryLink[], chats: ChatAssignment[] }} ProjectMeta proyecto.json, validated. */
+/** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, via?: string }} SessionInfo The session a thread names as its origin (or its live chat). */
+/** @typedef {{ sid: string, project: string, hilo: string, since: string }} ScribeRunning What the scribe is working on now (scribe.mjs). */
+/** @typedef {{ on: boolean, last_run: string | null, pending_kb: number, sessions: number, running: boolean, error: string | null, cost_usd: number, passes: number, forced: boolean }} ScribeThreadStatus Added to each thread by annotate(). */
+/** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, hilo: string | null, first_prompt: string, note: string | null, note_kind: string | null, via: string, via_us: number | null | undefined }} ProjectChat A session that belongs to a project (assigned, origin, named or citing a linked story). */
+/** @typedef {{ name: string, session: string, estado: string, file: string, exists: boolean, chars: number, over: boolean, mtime: string | null, markdown: string, session_info: SessionInfo | null, chats: ProjectChat[], escriba?: ScribeThreadStatus }} Thread A thread (hilos/*.md) with its table row and live state. */
+/** @typedef {{ slug: string, title: string, updated: string | null, estado: string, path: string, ficha_path: string, ficha_chars: number, ficha_over: boolean, ficha_mtime: string | null, markdown: string, bloqueos: string[], inconsistencias: string[], proximos: string[], reservas: Reservation[], hilos: Thread[], chats: ProjectChat[], etiquetas: string[], historias: StoryLink[], asignadas: ChatAssignment[], us_detectadas: number[] }} Project One project card (GET /api/flujos, without the markdown after lightening). */
+/** @typedef {{ dir: string, limits: typeof LIMITS, stale_hours: number, projects: Project[], generated_at: string, escriba?: { on: boolean, model: string, running: ScribeRunning | null } }} ProjectsList What listProjects returns (annotate() in scribe.mjs adds `escriba`). */
+
 export { LIMITS, PROJECTS_DIR };
 export const SLUG = /^[\w.-]+$/;
 /** A thread file is a plain name inside hilos/: no folder part, no leading dot (so no "..", nothing outside). */
 export const THREAD_FILE = /^[\w-][\w.-]*\.md$/;
 
+/**
+ * A text file with the carriage returns removed, or null when it cannot be read.
+ * @param {string} p
+ * @returns {string | null}
+ */
 export const read = (p) => {
   try {
     return fs.readFileSync(p, "utf8").replace(/\r/g, "");
@@ -21,8 +39,13 @@ export const read = (p) => {
   }
 };
 
-/** Secciones "## Titulo" -> lineas. La clave es el titulo en minuscula sin acentos. */
+/**
+ * Secciones "## Titulo" -> lineas. La clave es el titulo en minuscula sin acentos.
+ * @param {string} md
+ * @returns {Record<string, string[]>}
+ */
 export function sections(md) {
+  /** @type {Record<string, string[]>} */
   const out = {};
   let cur = "_";
   for (const l of md.split("\n")) {
@@ -37,22 +60,30 @@ export function sections(md) {
   }
   return out;
 }
+/** @param {string} s */
 export const norm = (s) =>
   s
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .trim();
+/**
+ * @param {Record<string, string[]>} secs
+ * @param {string} prefix
+ * @returns {string[]}
+ */
 const find = (secs, prefix) => {
   const key = Object.keys(secs).find((k) => k.startsWith(prefix));
   return key === undefined ? [] : (secs[key] ?? []);
 };
 const EMPTY = /^\(?(ningun[oa]s?|vac[ií]o|nada|—)\)?\.?$/i; // "(ninguno)", "(vacío)": marcadores, no elementos
+/** @param {string[]} lines */
 const bullets = (lines) =>
   lines
     .filter((l) => /^\s*(-|\d+\.)\s+/.test(l))
     .map((l) => l.replace(/^\s*(-|\d+\.)\s+/, "").trim())
     .filter((b) => !EMPTY.test(b));
+/** @param {string} row */
 export const cells = (row) =>
   row
     .trim()
@@ -60,6 +91,32 @@ export const cells = (row) =>
     .split("|")
     .map((c) => c.trim());
 
+/**
+ * A thread as the table names it, before its file is read (listProjects fills in the rest).
+ * @param {string} name
+ * @param {string} session
+ * @param {string} estado
+ * @param {string} file
+ * @returns {Thread}
+ */
+const newThread = (name, session, estado, file) => ({
+  name,
+  session,
+  estado,
+  file,
+  exists: false,
+  chars: 0,
+  over: false,
+  mtime: null,
+  markdown: "",
+  session_info: null,
+  chats: [],
+});
+
+/**
+ * @param {string[]} lines
+ * @returns {Reservation[]}
+ */
 function parseReservas(lines) {
   const now = Date.now();
   // "(vacío) Formato: …" y "Formato: …" son la linea de ejemplo de la plantilla, no reservas.
@@ -85,6 +142,10 @@ function parseReservas(lines) {
     });
 }
 
+/**
+ * @param {string[]} lines
+ * @returns {{ name: string, session: string, estado: string, file: string | null }[]}
+ */
 function parseHilosTable(lines) {
   const rows = lines.filter((l) => /^\s*\|/.test(l)).map(cells);
   return rows
@@ -100,33 +161,48 @@ function parseHilosTable(lines) {
 
 /** proyecto.json: metadatos estructurados que maneja el panel (no los reescribe la consolidacion de la ficha). */
 export const META_FILE = "proyecto.json";
+/**
+ * @param {string} slug
+ * @returns {ProjectMeta}
+ */
 export function readMeta(slug) {
+  /** @type {Record<string, unknown>} */
   let m = {};
   try {
-    m = JSON.parse(fs.readFileSync(path.join(PROJECTS_DIR, slug, META_FILE), "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(path.join(PROJECTS_DIR, slug, META_FILE), "utf8"));
+    // A file holding null (or a number) is no metadata: reading a field off it would throw and break every project.
+    if (typeof parsed === "object" && parsed !== null) m = parsed;
   } catch {}
+  /** @type {string[]} */
   const etiquetas = Array.isArray(m.etiquetas) ? m.etiquetas.filter((t) => typeof t === "string") : [];
+  /** @type {StoryLink[]} */
   const historias = Array.isArray(m.historias) ? m.historias.filter((h) => Number.isInteger(h?.id)) : [];
   // Sesiones asignadas a mano desde el panel (una sesion pertenece a un solo proyecto).
+  /** @type {ChatAssignment[]} */
   const chats = Array.isArray(m.chats) ? m.chats.filter((c) => SID_RE.test(String(c?.id ?? ""))) : [];
   return { etiquetas, historias, chats };
 }
 const SID_RE = /^[0-9a-f-]{36}$/i;
 const AB = /\bAB#(\d{4,7})\b/g;
+/** @param {unknown} text */
 export const abIds = (text) => [...String(text ?? "").matchAll(AB)].map((x) => Number(x[1]));
 
 // Sesiones origen viejas (fuera de la ventana de 7 dias): se buscan por su ID en las transcripciones.
 // Indice prefijo -> archivo, refrescado cada 5 minutos (son ~40 carpetas).
+/** @type {{ at: number, map: Map<string, string> }} */
 let idx = { at: 0, map: new Map() };
 function indiceTranscripciones() {
   if (Date.now() - idx.at < 5 * 60_000) return idx.map;
+  /** @type {Map<string, string>} */
   const map = new Map();
   const root = path.join(CLAUDE_HOME, "projects");
+  /** @type {fs.Dirent[]} */
   let dirs = [];
   try {
     dirs = fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory());
   } catch {}
   for (const d of dirs) {
+    /** @type {string[]} */
     let files = [];
     try {
       files = fs.readdirSync(path.join(root, d.name));
@@ -139,6 +215,10 @@ function indiceTranscripciones() {
   idx = { at: Date.now(), map };
   return map;
 }
+/**
+ * @param {string} prefix
+ * @returns {SessionInfo | null}
+ */
 function sesionArchivada(prefix) {
   for (const [id, file] of indiceTranscripciones()) {
     if (!id.startsWith(prefix)) continue;
@@ -167,7 +247,11 @@ function sesionArchivada(prefix) {
   return null;
 }
 
-/** sesion (minuscula) -> { project, hilo } de todas las asignaciones hechas en el panel. */
+/**
+ * sesion (minuscula) -> { project, hilo } de todas las asignaciones hechas en el panel.
+ * @param {string[]} [slugs]
+ * @returns {Map<string, { project: string, hilo: string | null, asignada: string | null }>}
+ */
 export function assignmentMap(slugs) {
   if (!slugs) {
     try {
@@ -179,6 +263,7 @@ export function assignmentMap(slugs) {
       slugs = [];
     }
   }
+  /** @type {Map<string, { project: string, hilo: string | null, asignada: string | null }>} */
   const map = new Map();
   for (const slug of slugs)
     for (const c of readMeta(slug).chats)
@@ -186,6 +271,11 @@ export function assignmentMap(slugs) {
   return map;
 }
 
+/**
+ * @param {string} prefix
+ * @param {SessionRow[]} sessions
+ * @returns {SessionInfo | null}
+ */
 function sessionInfo(prefix, sessions) {
   if (!prefix) return null;
   const s = sessions.find((x) => x.session_id.toLowerCase().startsWith(prefix));
@@ -200,13 +290,19 @@ function sessionInfo(prefix, sessions) {
   };
 }
 
+/**
+ * @param {SessionRow[]} [sessions]
+ * @returns {ProjectsList}
+ */
 export function listProjects(sessions = []) {
+  /** @type {fs.Dirent[]} */
   let dirs = [];
   try {
     dirs = fs
       .readdirSync(PROJECTS_DIR, { withFileTypes: true })
       .filter((d) => d.isDirectory() && SLUG.test(d.name) && !d.name.startsWith("."));
   } catch {}
+  /** @type {Project[]} */
   const projects = [];
   const asignadas = assignmentMap(dirs.map((d) => d.name));
   for (const d of dirs) {
@@ -220,6 +316,7 @@ export function listProjects(sessions = []) {
     const estado = (estadoLines.find((l) => l.trim() && !l.trim().startsWith("|")) ?? "").trim();
     const table = parseHilosTable(find(secs, "hilos"));
     // Hilos = los de la tabla + cualquier .md de hilos/ que no este en la tabla.
+    /** @type {string[]} */
     let files = [];
     try {
       files = fs.readdirSync(path.join(base, "hilos")).filter((f) => f.endsWith(".md"));
@@ -227,12 +324,12 @@ export function listProjects(sessions = []) {
     const byFile = new Map(files.map((f) => [f, true]));
     // A row whose name cannot be a plain file name (for example "../x") is left out: it can never be backed by a
     // thread file, and turning it into a path let the scribe write outside the project (review D1.1, 2026-11-30).
+    /** @type {Thread[]} */
     const hilos = table
-      .map((h) => ({ ...h, file: h.file ? path.basename(h.file) : `${h.name}.md` }))
+      .map((h) => newThread(h.name, h.session, h.estado, h.file ? path.basename(h.file) : `${h.name}.md`))
       .filter((h) => THREAD_FILE.test(h.file));
     for (const f of files)
-      if (!hilos.some((h) => h.file === f))
-        hilos.push({ name: f.replace(/\.md$/, ""), session: "", estado: "(fuera de la tabla)", file: f });
+      if (!hilos.some((h) => h.file === f)) hilos.push(newThread(f.replace(/\.md$/, ""), "", "(fuera de la tabla)", f));
     for (const h of hilos) {
       const p = path.join(base, "hilos", h.file);
       const text = byFile.has(h.file) ? read(p) : null;
@@ -259,10 +356,11 @@ export function listProjects(sessions = []) {
     // La asignacion hecha en el panel manda: una sesion asignada a otro proyecto no se cuenta aqui aunque lo nombre.
     // Y las sesiones que la tabla de hilos cita como «sesión origen» (columna Sesión): ya son del proyecto.
     // Si una sesion origina varios hilos, se cuelga del primero que no este cerrado.
-    const origenDe = (sid) => {
+    const origenDe = (/** @type {string} */ sid) => {
       const hs = hilos.filter((h) => h.session && h.session.length >= 6 && sid.startsWith(h.session.toLowerCase()));
       return hs.find((h) => !/^cerrad/i.test(String(h.estado ?? "").trim())) ?? hs[0] ?? null;
     };
+    /** @type {ProjectChat[]} */
     const chats = [];
     for (const s of sessions) {
       const sid = s.session_id.toLowerCase();
@@ -291,7 +389,10 @@ export function listProjects(sessions = []) {
         via_us: asig || origen || slugRe.test(fp) ? null : porUs,
       });
     }
-    chats.sort((a, b) => b.alive - a.alive || Date.parse(b.last_activity ?? 0) - Date.parse(a.last_activity ?? 0));
+    chats.sort(
+      (a, b) =>
+        Number(b.alive) - Number(a.alive) || Date.parse(b.last_activity ?? "0") - Date.parse(a.last_activity ?? "0"),
+    );
     for (const h of hilos) {
       h.chats = chats.filter((c) => c.hilo === h.name);
       const live = h.chats.find((c) => c.alive);
@@ -331,7 +432,7 @@ export function listProjects(sessions = []) {
   projects.sort(
     (a, b) =>
       b.reservas.filter((r) => !r.stale).length - a.reservas.filter((r) => !r.stale).length ||
-      Date.parse(b.ficha_mtime ?? 0) - Date.parse(a.ficha_mtime ?? 0),
+      Date.parse(b.ficha_mtime ?? "0") - Date.parse(a.ficha_mtime ?? "0"),
   );
   return { dir: PROJECTS_DIR, limits: LIMITS, stale_hours: STALE_H, projects, generated_at: new Date().toISOString() };
 }

@@ -13,6 +13,14 @@ import { DEPRIORITIZED_REPOS, PROJECTS_DIR, STOPWORDS } from "../config.mjs";
 import { locate } from "../sessions/workspace.mjs";
 import { abIds, norm } from "./model.mjs";
 
+/** @typedef {import("./model.mjs").SessionRow} SessionRow */
+/** @typedef {import("./model.mjs").Project} Project */
+/** @typedef {import("./model.mjs").ProjectsList} ProjectsList */
+/** @typedef {ReturnType<typeof perfil>} Profile What is compared of each project, built once per query. */
+/** @typedef {{ project: string, title: string, score: number, hilo: string | null, motivos: string[] }} Suggestion One scored candidate project for an unassigned session. */
+/** @typedef {{ project: string, title: string, hilo: string | null, via: string }} Owner The project a session already belongs to. */
+/** @typedef {Owner | { project: null, sugerencias: Suggestion[] }} Assignment One entry of GET /api/flujos/sesiones (asignaciones), keyed by session id. */
+
 const PALABRA = /[\p{L}\p{N}_]{5,}/gu;
 // Palabras demasiado comunes para distinguir proyectos (+ config.stopwords).
 const VACIAS = new Set([
@@ -27,13 +35,19 @@ const VACIAS = new Set([
   "session",
   ...STOPWORDS,
 ]);
+/** @param {unknown} s */
 const palabras = (s) =>
   new Set([...norm(String(s ?? "")).matchAll(PALABRA)].map((m) => m[0]).filter((w) => !VACIAS.has(w)));
 // Repos de control (config.deprioritizedRepos): los citan casi todas las fichas, no distinguen proyectos.
 const GENERICOS = DEPRIORITIZED_REPOS;
 const FLUJOS_LOW = path.resolve(PROJECTS_DIR).toLowerCase() + path.sep;
-/** Carpetas de 2 niveles que la sesion edito dentro de un repo ("src/server", "databricks/pipeline"). */
+/**
+ * Carpetas de 2 niveles que la sesion edito dentro de un repo ("src/server", "databricks/pipeline").
+ * @param {SessionRow} s
+ * @returns {string[]}
+ */
 function carpetasEditadas(s) {
+  /** @type {Set<string>} */
   const out = new Set();
   for (const e of s.edited_files ?? []) {
     if (!e.file || path.resolve(String(e.file)).toLowerCase().startsWith(FLUJOS_LOW)) continue;
@@ -42,9 +56,13 @@ function carpetasEditadas(s) {
   }
   return [...out];
 }
+/** @param {string} s */
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Prepara lo que se compara de cada proyecto (una vez por consulta). */
+/**
+ * Prepara lo que se compara de cada proyecto (una vez por consulta).
+ * @param {Project} p
+ */
 function perfil(p) {
   const texto = [p.markdown, ...p.hilos.map((h) => h.markdown)].join("\n");
   return {
@@ -58,11 +76,18 @@ function perfil(p) {
   };
 }
 
+/**
+ * @param {SessionRow} s
+ * @param {Profile} f
+ * @returns {Suggestion}
+ */
 function puntuar(s, f) {
   const fp = String(s.first_prompt ?? "");
+  /** @type {string[]} */
   const motivos = [];
-  let score = 0,
-    hilo = null;
+  let score = 0;
+  /** @type {string | null} */
+  let hilo = null;
   if (f.slugRe.test(fp)) {
     score += 6;
     motivos.push("lo nombra");
@@ -85,7 +110,7 @@ function puntuar(s, f) {
     motivos.push(`AB#${usC[0]} citada en la ficha`);
   }
   const repos = (s.repos ?? [])
-    .map((r) => String(r.name ?? r).toLowerCase())
+    .map((r) => r.toLowerCase())
     .filter((r) => r.length > 3 && !GENERICOS.has(r) && f.texto.includes(r));
   if (repos.length) {
     score += 2 * Math.min(2, repos.length);
@@ -107,9 +132,14 @@ function puntuar(s, f) {
 /**
  * Para cada sesion: { project, hilo, via } si ya pertenece a un proyecto (asignada, lo nombra o cita su US),
  * o { sugerencias: [...] } si no. `flujos` = listProjects(sessions).
+ * @param {SessionRow[]} sessions
+ * @param {ProjectsList} flujos
+ * @returns {Record<string, Assignment>}
  */
 export function suggestAssignments(sessions, flujos) {
+  /** @type {Record<string, Assignment>} */
   const out = {};
+  /** @type {Map<string, Owner>} */
   const dueno = new Map();
   for (const p of flujos.projects)
     for (const c of p.chats ?? []) {

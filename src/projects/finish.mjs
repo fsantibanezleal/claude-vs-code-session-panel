@@ -14,24 +14,46 @@ import { listProjects } from "./model.mjs";
 import { consolidateCard, forceSession, refresh, sessionScribeStatus } from "./scribe.mjs";
 import { suggestAssignments } from "./suggest.mjs";
 
+/**
+ * The state of one close-out (GET /api/flujos/sesion/<id>/terminar): where it is, what each step returned.
+ * @typedef {{ sid: string, project: string, hilo: string, hiloFile: string, live: boolean, cerrar: boolean, paso: string,
+ *   detalle: string | null, inicio: string, fin: string | null, error: string | null, hilo_result?: string | null,
+ *   ficha_result?: import("./scribe.mjs").CardResult, cerrar_result?: unknown, archivada?: boolean }} FinishJob
+ */
+/** @typedef {import("./model.mjs").SessionRow} SessionRow */
+/** @typedef {{ ok: false, error: string, project?: string, s?: SessionRow } | { ok: true, s: SessionRow, project: string, hilo: string, hiloFile: string, live: boolean }} Resolved */
+
+/** @type {Map<string, FinishJob>} */
 const jobs = new Map(); // sid -> estado
 const HILO_MAX_MS = 8 * 60_000;
-const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const sleep = (/** @type {number} */ ms) => new Promise((ok) => setTimeout(ok, ms));
 
+/**
+ * @param {string} sid
+ * @returns {Resolved}
+ */
 function resolver(sid) {
   const sessions = collectSessions({ hours: 168, includeArchived: true }).sessions;
   const s = sessions.find((x) => x.session_id === sid);
-  if (!s) return { error: "not_found" };
+  if (!s) return { ok: false, error: "not_found" };
   const flujos = listProjects(sessions);
   const a = suggestAssignments(sessions, flujos)[sid];
-  if (!a?.project) return { error: "sin_proyecto", s };
-  if (!a.hilo) return { error: "sin_hilo", s, project: a.project };
+  if (!a?.project) return { ok: false, error: "sin_proyecto", s };
+  if (!a.hilo) return { ok: false, error: "sin_hilo", s, project: a.project };
   const p = flujos.projects.find((x) => x.slug === a.project);
   const h = p?.hilos.find((x) => x.name === a.hilo);
-  if (!h?.file) return { error: "hilo_no_existe", s, project: a.project };
-  return { s, project: a.project, hilo: a.hilo, hiloFile: h.file, live: !!s.pid && s.entrypoint === "claude-vscode" };
+  if (!h?.file) return { ok: false, error: "hilo_no_existe", s, project: a.project };
+  return {
+    ok: true,
+    s,
+    project: a.project,
+    hilo: a.hilo,
+    hiloFile: h.file,
+    live: !!s.pid && s.entrypoint === "claude-vscode",
+  };
 }
 
+/** @param {FinishJob} job */
 async function pasoHilo(job) {
   const t0 = Date.now();
   let pasadas = 0;
@@ -60,6 +82,7 @@ async function pasoHilo(job) {
   throw new Error("el escribano tardó más de 8 min; no se cerró nada");
 }
 
+/** @param {FinishJob} job */
 async function correr(job) {
   try {
     job.paso = "hilo";
@@ -93,14 +116,19 @@ async function correr(job) {
   }
 }
 
-/** Inicia (o devuelve el que ya corre) el cierre de una sesion. cerrar=false: solo guarda hilo y ficha. */
-export function finishSession(sid, { cerrar = true } = {}) {
-  sid = String(sid ?? "").toLowerCase();
+/**
+ * Inicia (o devuelve el que ya corre) el cierre de una sesion. cerrar=false: solo guarda hilo y ficha.
+ * @param {unknown} sessionId
+ * @param {{ cerrar?: boolean }} [opts]
+ */
+export function finishSession(sessionId, { cerrar = true } = {}) {
+  const sid = String(sessionId ?? "").toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(sid)) return { ok: false, reason: "session_invalida" };
   const prev = jobs.get(sid);
   if (prev && !prev.fin) return { ok: true, ya: true, ...prev };
   const r = resolver(sid);
-  if (r.error) return { ok: false, reason: r.error, project: r.project ?? null };
+  if (!r.ok) return { ok: false, reason: r.error, project: r.project ?? null };
+  /** @type {FinishJob} */
   const job = {
     sid,
     project: r.project,
@@ -119,6 +147,7 @@ export function finishSession(sid, { cerrar = true } = {}) {
   return { ok: true, ...job };
 }
 
+/** @param {unknown} sid */
 export function finishStatus(sid) {
   const j = jobs.get(String(sid ?? "").toLowerCase());
   return j ? { ok: true, ...j } : { ok: false, reason: "sin_proceso" };

@@ -12,9 +12,18 @@ import path from "node:path";
 import { PROJECTS_DIR } from "../config.mjs";
 import { locate } from "../sessions/workspace.mjs";
 
+/** @typedef {import("../projects/model.mjs").SessionRow} SessionRow */
+/** @typedef {{ session_id: string, title: string, state: string, alive: boolean, open_url: string, git_branch: string | null, archivos: string[] }} ClashSession One session in a clash, with the files it touched. */
+/** @typedef {{ nivel: "archivo", repo: string, file: string, sesiones: ClashSession[] } | { nivel: "repo", repo: string, file: null, sesiones: ClashSession[] }} Clash Sessions that edited the same file, or are alive in the same repo (GET /api/choques, `choques` of GET /api/flujos). */
+/** @typedef {{ repo: string, with: { session_id: string, title: string, open_url: string, archivos: string[] }[] }} RepoClash The repo clashes of one session (its `repo_choques`). */
+
 export const CLASH_HOURS = 12;
 
-/** Ruta absoluta -> { repo, rel } si esta bajo alguna raiz de trabajo (config.workspaceRoots o aprendidas). */
+/**
+ * Ruta absoluta -> { repo, rel } si esta bajo alguna raiz de trabajo (config.workspaceRoots o aprendidas).
+ * @param {string | null | undefined} file
+ * @returns {{ repo: string, rel: string } | null}
+ */
 export function repoOf(file) {
   if (!file) return null;
   const r = locate(String(file));
@@ -23,8 +32,14 @@ export function repoOf(file) {
 
 const FLUJOS_LOW = path.resolve(PROJECTS_DIR).toLowerCase() + path.sep;
 /** La carpeta de proyectos la escriben todas las sesiones a proposito (reservas, hilos): no genera choques. */
+/** @param {string} file */
 const enFlujos = (file) => path.resolve(String(file)).toLowerCase().startsWith(FLUJOS_LOW);
 
+/**
+ * @param {SessionRow} s
+ * @param {string[]} archivos
+ * @returns {ClashSession}
+ */
 const resumen = (s, archivos) => ({
   session_id: s.session_id,
   title: s.title,
@@ -38,13 +53,16 @@ const resumen = (s, archivos) => ({
 /**
  * Lista de choques. `ruta` (opcional) filtra los que tocan ese repo o archivo (para el chequeo previo de un chat).
  * La carpeta de proyectos (config.projectsDir) no cuenta: la escriben todos a proposito (reservas, hilos).
- * @param sessions
+ * @param {SessionRow[]} sessions
  * @param {{ horas?: number, ruta?: string | null }} [opts]
+ * @returns {Clash[]}
  */
 export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {}) {
   const limite = Date.now() - horas * 3600e3;
-  const porRepo = new Map(),
-    porArchivo = new Map();
+  /** @type {Map<string, Map<string, { s: SessionRow, archivos: string[] }>>} */
+  const porRepo = new Map();
+  /** @type {Map<string, { file: string, sesiones: Map<string, SessionRow> }>} */
+  const porArchivo = new Map();
   for (const s of sessions) {
     if (s.state === "cerrada") continue;
     for (const e of s.edited_files ?? []) {
@@ -55,15 +73,18 @@ export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {
       const located = repoOf(e.file);
       const r = located ?? { repo: path.basename(path.dirname(e.file)), rel: path.basename(e.file) };
       const k = e.file.toLowerCase().replace(/\\/g, "/");
-      if (!porArchivo.has(k)) porArchivo.set(k, { file: `${r.repo}/${r.rel}`, sesiones: new Map() });
-      porArchivo.get(k).sesiones.set(s.session_id, s);
+      const entry = porArchivo.get(k) ?? { file: `${r.repo}/${r.rel}`, sesiones: new Map() };
+      porArchivo.set(k, entry);
+      entry.sesiones.set(s.session_id, s);
       if (!s.pid || !located) continue;
-      if (!porRepo.has(r.repo)) porRepo.set(r.repo, new Map());
-      const m = porRepo.get(r.repo);
-      if (!m.has(s.session_id)) m.set(s.session_id, { s, archivos: [] });
-      m.get(s.session_id).archivos.push(r.rel);
+      const m = porRepo.get(r.repo) ?? new Map();
+      porRepo.set(r.repo, m);
+      const mine = m.get(s.session_id) ?? { s, archivos: [] };
+      m.set(s.session_id, mine);
+      mine.archivos.push(r.rel);
     }
   }
+  /** @type {Clash[]} */
   const out = [];
   for (const { file, sesiones } of porArchivo.values()) {
     if (sesiones.size < 2) continue;
@@ -88,7 +109,11 @@ export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {
     .sort((a, b) => (a.nivel === "archivo" ? 0 : 1) - (b.nivel === "archivo" ? 0 : 1));
 }
 
-/** ¿El choque toca la ruta pedida? Acepta un repo ("my-api"), una ruta absoluta o "repo/ruta/archivo". */
+/**
+ * ¿El choque toca la ruta pedida? Acepta un repo ("my-api"), una ruta absoluta o "repo/ruta/archivo".
+ * @param {Clash} c
+ * @param {string | null | undefined} ruta
+ */
 function tocaRuta(c, ruta) {
   if (!ruta) return true;
   const f = String(ruta).toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "");
@@ -100,10 +125,18 @@ function tocaRuta(c, ruta) {
   return f.endsWith(rel) || f === repo || f.endsWith(`/${repo}`);
 }
 
-/** Agrega a cada sesion sus choques de repo (los de archivo ya vienen en s.conflicts desde core). */
+/**
+ * Agrega a cada sesion sus choques de repo (los de archivo ya vienen en s.conflicts desde core). The rows are
+ * extended in place, so the result is the same array typed with the added field.
+ * @template {SessionRow} T
+ * @param {T[]} sessions
+ * @param {Clash[]} choques
+ * @returns {(T & { repo_choques: RepoClash[] })[]}
+ */
 export function markRepos(sessions, choques) {
-  for (const s of sessions) s.repo_choques = [];
-  const byId = new Map(sessions.map((s) => [s.session_id, s]));
+  const rows = /** @type {(T & { repo_choques: RepoClash[] })[]} */ (sessions);
+  for (const s of rows) s.repo_choques = [];
+  const byId = new Map(rows.map((s) => [s.session_id, s]));
   for (const c of choques) {
     if (c.nivel !== "repo") continue;
     for (const x of c.sesiones) {
@@ -115,5 +148,5 @@ export function markRepos(sessions, choques) {
       });
     }
   }
-  return sessions;
+  return rows;
 }

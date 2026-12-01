@@ -39,22 +39,43 @@ const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").r
 // The local day, like the reservation dates the cards are read with (model.mjs); the UTC day was the next day in
 // the evening west of UTC.
 const hoy = () => localDay();
+/**
+ * Text of a value that must be a string (a request body field can be anything): "" for any other type.
+ * @param {unknown} v
+ * @returns {string}
+ */
+const str = (v) => (typeof v === "string" ? v : "");
+/**
+ * @param {unknown} s
+ * @param {number} n
+ */
 const oneLine = (s, n) =>
   String(s ?? "")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, n);
+/** @param {string} project */
 const fichaPath = (project) => path.join(PROJECTS_DIR, project, "ficha.md");
 
-/** Ruta del hilo validada (proyecto y archivo simples; el archivo debe existir). */
+/**
+ * Ruta del hilo validada (proyecto y archivo simples; el archivo debe existir).
+ * @param {unknown} project
+ * @param {unknown} file
+ * @returns {string | null}
+ */
 function hiloPath(project, file) {
-  if (!SLUG.test(String(project ?? "")) || String(project).startsWith(".") || !HFILE.test(String(file ?? "")))
-    return null;
+  if (typeof project !== "string" || !SLUG.test(project) || project.startsWith(".")) return null;
+  if (typeof file !== "string" || !HFILE.test(file)) return null;
   const p = path.join(PROJECTS_DIR, project, "hilos", file);
   return fs.existsSync(p) ? p : null;
 }
 
-/** Fila de la tabla "## Hilos" que corresponde a un archivo de hilo (por enlace o por nombre). */
+/**
+ * Fila de la tabla "## Hilos" que corresponde a un archivo de hilo (por enlace o por nombre).
+ * @param {string[]} lines
+ * @param {string} file
+ * @returns {number} the line index, or -1
+ */
 function findHiloRow(lines, file) {
   const name = file.replace(/\.md$/, "");
   let inSec = false;
@@ -72,7 +93,11 @@ function findHiloRow(lines, file) {
   return -1;
 }
 
-/** Agrega una fila al final de la tabla "## Hilos" (la crea si la ficha no la tiene). */
+/**
+ * Agrega una fila al final de la tabla "## Hilos" (la crea si la ficha no la tiene).
+ * @param {string} md
+ * @param {string} row
+ */
 function addHiloRow(md, row) {
   const lines = md.split("\n");
   const start = lines.findIndex((l) => /^##\s+/.test(l) && norm(l.replace(/^##\s+/, "")).startsWith("hilos"));
@@ -85,6 +110,11 @@ function addHiloRow(md, row) {
   return lines.join("\n");
 }
 
+/**
+ * @param {string} project
+ * @param {string} name
+ * @param {string} [estado]
+ */
 function registerHiloRow(project, name, estado = "Nuevo") {
   const fp = fichaPath(project);
   const md = read(fp);
@@ -97,10 +127,10 @@ function registerHiloRow(project, name, estado = "Nuevo") {
 // ---------------------------------------------------------------------------------------------------------
 
 /**
- * @param {string} slug
- * @param {string} title
- * @param {string} [objetivo]
- * @param {string[]} [semillas] ids de sesiones semilla
+ * @param {unknown} slug
+ * @param {unknown} title
+ * @param {unknown} [objetivo]
+ * @param {unknown} [semillas] ids de sesiones semilla (an array; anything else counts as none)
  * @param {{ actor?: string, etiquetas?: unknown }} [opts]
  */
 export function createProject(slug, title, objetivo = "", semillas = [], { actor = "panel", etiquetas = [] } = {}) {
@@ -169,12 +199,18 @@ ${obj}
   return { ok: true, slug: s, title: t, ficha_path: path.join(base, "ficha.md"), semillas: ids };
 }
 
-/** Crea hilos/<nombre>.md vacio y su fila en la tabla (el escribano lo llena desde el primer chat que lo nombre). */
+/**
+ * Crea hilos/<nombre>.md vacio y su fila en la tabla (el escribano lo llena desde el primer chat que lo nombre).
+ * @param {unknown} project
+ * @param {unknown} name
+ * @param {unknown} [objetivo]
+ * @param {{ actor?: string }} [opts]
+ */
 export function createThread(project, name, objetivo = "", { actor = "panel" } = {}) {
   const n = String(name ?? "")
     .trim()
     .toLowerCase();
-  if (!SLUG.test(String(project ?? "")) || !HNAME.test(n)) return { ok: false, reason: "parametros" };
+  if (typeof project !== "string" || !SLUG.test(project) || !HNAME.test(n)) return { ok: false, reason: "parametros" };
   const base = path.join(PROJECTS_DIR, project);
   if (!fs.existsSync(path.join(base, "ficha.md"))) return { ok: false, reason: "no_existe" };
   const p = path.join(base, "hilos", `${n}.md`);
@@ -220,6 +256,11 @@ ${obj}
 /**
  * Guarda el texto de un hilo editado a mano. mtime = el que tenia al abrir el editor: si cambio desde entonces
  * (el escribano lo reescribio), no se pisa y se devuelve "cambiado" con la version actual.
+ * @param {unknown} project
+ * @param {unknown} file
+ * @param {unknown} markdown
+ * @param {unknown} mtime
+ * @param {{ actor?: string }} [opts]
  */
 export function saveThread(project, file, markdown, mtime, { actor = "panel" } = {}) {
   const p = hiloPath(project, file);
@@ -233,8 +274,8 @@ export function saveThread(project, file, markdown, mtime, { actor = "panel" } =
   recordChange({
     accion: "editar_hilo",
     actor,
-    proyecto: project,
-    hilo: file.replace(/\.md$/, ""),
+    proyecto: str(project),
+    hilo: str(file).replace(/\.md$/, ""),
     detalle: `${before.length} → ${markdown.length} caracteres`,
     rutas: [p],
   });
@@ -246,28 +287,37 @@ export function saveThread(project, file, markdown, mtime, { actor = "panel" } =
   };
 }
 
-/** Mover un hilo a otro proyecto, con su fila de la tabla (la sesion origen viaja con ella). */
+/**
+ * Mover un hilo a otro proyecto, con su fila de la tabla (la sesion origen viaja con ella).
+ * @param {unknown} project
+ * @param {unknown} file
+ * @param {unknown} destino
+ * @param {{ actor?: string }} [opts]
+ */
 export function moveThread(project, file, destino, { actor = "panel" } = {}) {
   const p = hiloPath(project, file);
   if (!p) return { ok: false, reason: "no_existe" };
-  if (!SLUG.test(String(destino ?? "")) || destino === project || String(destino).startsWith("."))
+  // hiloPath only accepts strings, so these are the same values as text.
+  const proj = str(project);
+  const fil = str(file);
+  if (typeof destino !== "string" || !SLUG.test(destino) || destino === proj || destino.startsWith("."))
     return { ok: false, reason: "destino" };
   const dfp = fichaPath(destino);
   if (!fs.existsSync(dfp)) return { ok: false, reason: "destino_no_existe" };
-  const dest = path.join(PROJECTS_DIR, destino, "hilos", file);
+  const dest = path.join(PROJECTS_DIR, destino, "hilos", fil);
   if (fs.existsSync(dest)) return { ok: false, reason: "ya_existe_en_destino" };
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   // La ficha de origen se lee antes de mover para no perder la fila si algo falla a medio camino.
-  const fp = fichaPath(project);
+  const fp = fichaPath(proj);
   const md = read(fp) ?? "";
   const lines = md.split("\n");
-  const i = findHiloRow(lines, file);
-  const name = file.replace(/\.md$/, "");
-  let row = i >= 0 ? lines[i] : `| ${name} | — | (movido desde ${project}) | [hilos/${file}](hilos/${file}) |`;
+  const i = findHiloRow(lines, fil);
+  const name = fil.replace(/\.md$/, "");
+  let row = i >= 0 ? lines[i] : `| ${name} | — | (movido desde ${proj}) | [hilos/${fil}](hilos/${fil}) |`;
   if (i >= 0) {
     const c = cells(row);
-    c[2] = `${c[2] ?? ""} (desde ${project})`.trim();
-    c[3] = `[hilos/${file}](hilos/${file})`;
+    c[2] = `${c[2] ?? ""} (desde ${proj})`.trim();
+    c[3] = `[hilos/${fil}](hilos/${fil})`;
     row = `| ${c.join(" | ")} |`;
   }
   fs.renameSync(p, dest);
@@ -276,34 +326,42 @@ export function moveThread(project, file, destino, { actor = "panel" } = {}) {
     fs.writeFileSync(fp, lines.join("\n"), "utf8");
   }
   const dmd = read(dfp) ?? "";
-  if (findHiloRow(dmd.split("\n"), file) < 0) fs.writeFileSync(dfp, addHiloRow(dmd, row), "utf8");
+  if (findHiloRow(dmd.split("\n"), fil) < 0) fs.writeFileSync(dfp, addHiloRow(dmd, row), "utf8");
   recordChange({
     accion: "mover_hilo",
     actor,
     proyecto: destino,
     hilo: name,
-    detalle: `${project} → ${destino}`,
+    detalle: `${proj} → ${destino}`,
     rutas: [p, dest, fp, dfp],
-    extra: { Desde: `${project}/hilos/${file}` },
+    extra: { Desde: `${proj}/hilos/${fil}` },
   });
   return { ok: true, moved_to: dest };
 }
 
-/** Sacar un hilo: el archivo pasa a <proyecto>/.archivo/ (recuperable) y su fila sale de la tabla de la ficha. */
+/**
+ * Sacar un hilo: el archivo pasa a <proyecto>/.archivo/ (recuperable) y su fila sale de la tabla de la ficha.
+ * @param {unknown} project
+ * @param {unknown} file
+ * @param {{ actor?: string }} [opts]
+ */
 export function archiveThread(project, file, { actor = "panel" } = {}) {
   const p = hiloPath(project, file);
   if (!p) return { ok: false, reason: "no_existe" };
-  const dir = path.join(PROJECTS_DIR, project, ".archivo");
+  // hiloPath only accepts strings, so these are the same values as text.
+  const proj = str(project);
+  const fil = str(file);
+  const dir = path.join(PROJECTS_DIR, proj, ".archivo");
   fs.mkdirSync(dir, { recursive: true });
-  const dest = path.join(dir, `${file.replace(/\.md$/, "")}.${stamp()}.md`);
+  const dest = path.join(dir, `${fil.replace(/\.md$/, "")}.${stamp()}.md`);
   fs.renameSync(p, dest);
-  const fp = fichaPath(project);
+  const fp = fichaPath(proj);
   const md = read(fp);
   /** @type {string | null} */
   let row = null;
   if (md !== null) {
     const lines = md.split("\n");
-    const i = findHiloRow(lines, file);
+    const i = findHiloRow(lines, fil);
     if (i >= 0) {
       row = lines[i];
       lines.splice(i, 1);
@@ -313,17 +371,22 @@ export function archiveThread(project, file, { actor = "panel" } = {}) {
   recordChange({
     accion: "sacar_hilo",
     actor,
-    proyecto: project,
-    hilo: file.replace(/\.md$/, ""),
+    proyecto: proj,
+    hilo: fil.replace(/\.md$/, ""),
     detalle: `a ${path.basename(dir)}/${path.basename(dest)}`,
     rutas: [p, dest, fp],
   });
   return { ok: true, archived_to: dest, row };
 }
 
-/** Quita una reserva exacta (misma linea) de la seccion "En curso / reservas". */
+/**
+ * Quita una reserva exacta (misma linea) de la seccion "En curso / reservas".
+ * @param {unknown} project
+ * @param {unknown} line
+ * @param {{ actor?: string }} [opts]
+ */
 export function releaseReservation(project, line, { actor = "panel" } = {}) {
-  if (!SLUG.test(String(project ?? "")) || typeof line !== "string" || !line.trim())
+  if (typeof project !== "string" || !SLUG.test(project) || typeof line !== "string" || !line.trim())
     return { ok: false, reason: "parametros" };
   const p = fichaPath(project);
   const md = read(p);
@@ -346,7 +409,12 @@ export function releaseReservation(project, line, { actor = "panel" } = {}) {
 }
 
 // ---------- proyecto.json: etiquetas e historias de usuario ----------
+/** @param {string} project */
 const metaPath = (project) => path.join(PROJECTS_DIR, project, META_FILE);
+/**
+ * @param {string} project
+ * @param {{ etiquetas?: string[], historias?: import("./model.mjs").StoryLink[], chats?: import("./model.mjs").ChatAssignment[] }} meta
+ */
 function writeMeta(project, meta) {
   const p = metaPath(project);
   const out = { etiquetas: meta.etiquetas ?? [], historias: meta.historias ?? [], chats: meta.chats ?? [] };
@@ -354,6 +422,7 @@ function writeMeta(project, meta) {
   return p;
 }
 /** "Tracking DCH " -> "tracking-dch". Letras (con tildes), numeros, _ y -; hasta 30 caracteres. */
+/** @param {unknown} t */
 export function normalizeTag(t) {
   return String(t ?? "")
     .toLowerCase()
@@ -364,14 +433,24 @@ export function normalizeTag(t) {
     .slice(0, 30);
 }
 /** "AB#82637", "82637" o la URL del work item -> 82637. */
+/**
+ * @param {unknown} v
+ * @returns {number | null}
+ */
 export function parseWorkItemId(v) {
   const m = String(v ?? "").match(/(?:AB#|_workitems\/edit\/|^)\s*(\d{4,7})\b/i);
   return m ? Number(m[1]) : null;
 }
 
-/** Reemplaza las etiquetas del proyecto (normalizadas, sin duplicados, maximo 15). */
+/**
+ * Reemplaza las etiquetas del proyecto (normalizadas, sin duplicados, maximo 15).
+ * @param {unknown} project
+ * @param {unknown} etiquetas
+ * @param {{ actor?: string }} [opts]
+ */
 export function setTags(project, etiquetas, { actor = "panel" } = {}) {
-  if (!SLUG.test(String(project ?? "")) || !Array.isArray(etiquetas)) return { ok: false, reason: "parametros" };
+  if (typeof project !== "string" || !SLUG.test(project) || !Array.isArray(etiquetas))
+    return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const meta = readMeta(project);
   const nuevas = [...new Set(etiquetas.map(normalizeTag).filter(Boolean))].slice(0, 15);
@@ -392,10 +471,16 @@ export function setTags(project, etiquetas, { actor = "panel" } = {}) {
   return { ok: true, etiquetas: nuevas };
 }
 
-/** Vincula un work item (normalmente una User Story) al proyecto. `info` = lo leido de ADO, para el registro. */
+/**
+ * Vincula un work item (normalmente una User Story) al proyecto. `info` = lo leido de ADO, para el registro.
+ * @param {unknown} project
+ * @param {unknown} id
+ * @param {Record<string, unknown>} [info] what ADO returned (title, type...)
+ * @param {{ actor?: string }} [opts]
+ */
 export function linkStory(project, id, info = {}, { actor = "panel" } = {}) {
   const n = parseWorkItemId(id);
-  if (!SLUG.test(String(project ?? "")) || !n) return { ok: false, reason: "parametros" };
+  if (typeof project !== "string" || !SLUG.test(project) || !n) return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const meta = readMeta(project);
   if (meta.historias.some((h) => h.id === n)) return { ok: false, reason: "ya_vinculada" };
@@ -410,9 +495,14 @@ export function linkStory(project, id, info = {}, { actor = "panel" } = {}) {
   return { ok: true, id: n };
 }
 
+/**
+ * @param {unknown} project
+ * @param {unknown} id
+ * @param {{ actor?: string }} [opts]
+ */
 export function unlinkStory(project, id, { actor = "panel" } = {}) {
   const n = parseWorkItemId(id);
-  if (!SLUG.test(String(project ?? "")) || !n) return { ok: false, reason: "parametros" };
+  if (typeof project !== "string" || !SLUG.test(project) || !n) return { ok: false, reason: "parametros" };
   const meta = readMeta(project);
   if (!meta.historias.some((h) => h.id === n)) return { ok: false, reason: "no_vinculada" };
   const p = writeMeta(project, { ...meta, historias: meta.historias.filter((h) => h.id !== n) });
@@ -420,14 +510,21 @@ export function unlinkStory(project, id, { actor = "panel" } = {}) {
   return { ok: true, id: n };
 }
 
-/** Vincula varias de una vez (un solo commit). `infos` = { id: info de ADO } para el registro. */
+/**
+ * Vincula varias de una vez (un solo commit). `infos` = { id: info de ADO } para el registro.
+ * @param {unknown} project
+ * @param {unknown} ids
+ * @param {Record<string, Record<string, unknown> | undefined>} [infos]
+ * @param {{ actor?: string }} [opts]
+ */
 export function linkStories(project, ids, infos = {}, { actor = "panel" } = {}) {
-  if (!SLUG.test(String(project ?? "")) || !Array.isArray(ids)) return { ok: false, reason: "parametros" };
+  if (typeof project !== "string" || !SLUG.test(project) || !Array.isArray(ids))
+    return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const meta = readMeta(project);
-  const nuevas = [...new Set(ids.map(parseWorkItemId).filter(Boolean))]
-    .filter((n) => !meta.historias.some((h) => h.id === n))
-    .slice(0, 40);
+  // filter(Boolean) drops the nulls (and the id 0); the cast tells the checker so.
+  const parsed = /** @type {number[]} */ (ids.map(parseWorkItemId).filter(Boolean));
+  const nuevas = [...new Set(parsed)].filter((n) => !meta.historias.some((h) => h.id === n)).slice(0, 40);
   if (!nuevas.length) return { ok: true, ids: [], sin_cambios: true };
   const p = writeMeta(project, {
     ...meta,
@@ -437,7 +534,7 @@ export function linkStories(project, ids, infos = {}, { actor = "panel" } = {}) 
     accion: "vincular_historia",
     actor,
     proyecto: project,
-    detalle: nuevas.map((n) => `AB#${n}${infos[n]?.title ? ` ${oneLine(infos[n].title, 60)}` : ""}`).join(" · "),
+    detalle: nuevas.map((n) => `AB#${n}${infos[n]?.title ? ` ${oneLine(infos[n]?.title, 60)}` : ""}`).join(" · "),
     rutas: [p],
   });
   return { ok: true, ids: nuevas };
@@ -449,14 +546,14 @@ const SID = /^[0-9a-f-]{36}$/i;
 /**
  * Asigna una sesion a un proyecto (y opcionalmente a un hilo). Una sesion pertenece a un solo proyecto: si estaba
  * en otro, sale de alli en el mismo commit. Con hilo, el escribano empieza a resumirla en ese hilo.
- * @param {string} project
- * @param {string} sessionId
- * @param {string | null} [hilo]
+ * @param {unknown} project
+ * @param {unknown} sessionId
+ * @param {unknown} [hilo]
  * @param {{ actor?: string, titulo?: string }} [opts]
  */
 export function assignSession(project, sessionId, hilo = null, { actor = "panel", titulo = "" } = {}) {
   const sid = String(sessionId ?? "").toLowerCase();
-  if (!SLUG.test(String(project ?? "")) || !SID.test(sid)) return { ok: false, reason: "parametros" };
+  if (typeof project !== "string" || !SLUG.test(project) || !SID.test(sid)) return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const h = hilo ? String(hilo).trim() : null;
   if (
@@ -466,7 +563,9 @@ export function assignSession(project, sessionId, hilo = null, { actor = "panel"
         findHiloRow((read(fichaPath(project)) ?? "").split("\n"), `${h}.md`) < 0))
   )
     return { ok: false, reason: "hilo_no_existe" };
+  /** @type {string[]} */
   const rutas = [];
+  /** @type {string | null} */
   let desde = null;
   for (const [otro, a] of assignmentMap()) {
     if (otro !== sid || a.project === project) continue;
@@ -490,6 +589,10 @@ export function assignSession(project, sessionId, hilo = null, { actor = "panel"
   return { ok: true, project, hilo: h, desde };
 }
 
+/**
+ * @param {unknown} sessionId
+ * @param {{ actor?: string }} [opts]
+ */
 export function unassignSession(sessionId, { actor = "panel" } = {}) {
   const sid = String(sessionId ?? "").toLowerCase();
   const a = assignmentMap().get(sid);
@@ -507,7 +610,13 @@ export function unassignSession(sessionId, { actor = "panel" } = {}) {
   return { ok: true, project: a.project };
 }
 
-/** Escritura del escribano (ya valido el texto y que nadie lo cambio mientras resumia). */
+/**
+ * Escritura del escribano (ya valido el texto y que nadie lo cambio mientras resumia).
+ * @param {string} project
+ * @param {string} file
+ * @param {string} markdown
+ * @param {string} [detalle]
+ */
 export function writeThreadByScribe(project, file, markdown, detalle = "") {
   // Never outside <projects>/<project>/hilos/: the project and the file come from ficha.md, which a chat can edit.
   if (!SLUG.test(String(project)) || String(project).startsWith(".") || !THREAD_FILE.test(String(file)))
@@ -527,16 +636,27 @@ export function writeThreadByScribe(project, file, markdown, detalle = "") {
   });
 }
 
-/** Escritura de la ficha por el escribano («Terminar sesion»; ya valido reservas, tabla de hilos y mtime). */
+/**
+ * Escritura de la ficha por el escribano («Terminar sesion»; ya valido reservas, tabla de hilos y mtime).
+ * @param {string} project
+ * @param {string} markdown
+ * @param {string} [detalle]
+ */
 export function writeCardByScribe(project, markdown, detalle = "") {
   const p = fichaPath(project);
   fs.writeFileSync(p, markdown, "utf8");
   recordChange({ accion: "consolidar_ficha", actor: "escriba", proyecto: project, detalle, rutas: [p] });
 }
 
-/** Restaura una ficha o un hilo a su contenido en un commit (queda como un cambio nuevo, no reescribe la historia). */
+/**
+ * Restaura una ficha o un hilo a su contenido en un commit (queda como un cambio nuevo, no reescribe la historia).
+ * @param {unknown} hash
+ * @param {unknown} archivo
+ * @param {{ actor?: string }} [opts]
+ */
 export async function restoreVersion(hash, archivo, { actor = "panel" } = {}) {
-  const m = String(archivo ?? "").match(/^([\w.-]+)\/(ficha\.md|proyecto\.json|hilos\/[\w.-]+\.md)$/);
+  if (typeof archivo !== "string") return { ok: false, reason: "ruta" };
+  const m = archivo.match(/^([\w.-]+)\/(ficha\.md|proyecto\.json|hilos\/[\w.-]+\.md)$/);
   if (!m || m[1].startsWith(".")) return { ok: false, reason: "ruta" };
   if (!fs.existsSync(fichaPath(m[1]))) return { ok: false, reason: "proyecto_no_existe" };
   const text = await contentAt(hash, archivo);

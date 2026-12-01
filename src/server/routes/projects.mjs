@@ -53,33 +53,53 @@ import { annotate, forceSession, forceThread, seedSession, sessionScribeStatus }
 import { suggestAssignments } from "../../projects/suggest.mjs";
 import { collectSessions } from "../../sessions/index.mjs";
 
+/** @typedef {import("../http.mjs").Router} Router */
+/** @typedef {import("../../integrations/ado.mjs").WorkItem} WorkItem */
+/** @typedef {import("../../projects/model.mjs").Thread} Thread */
+/** @typedef {import("../../projects/model.mjs").Project} Project */
+/** @typedef {import("../../projects/model.mjs").StoryLink} StoryLink */
+/** @typedef {import("../../activity/clashes.mjs").Clash} Clash */
+/** @typedef {Omit<Thread, "markdown">} ThreadSummary A thread without its text (asked for apart, GET /api/flujos/texto). */
+/** @typedef {Omit<Project, "markdown" | "hilos" | "historias" | "us_detectadas"> & { hilos: ThreadSummary[], historias: (WorkItem & StoryLink)[], us_detectadas: WorkItem[] }} ProjectSummary One project of GET /api/flujos: no text, linked stories with their ADO info. */
+/** @typedef {Omit<import("../../projects/model.mjs").ProjectsList, "projects"> & { projects: ProjectSummary[], historial: ReturnType<typeof historyStatus>, etiquetas: string[], choques: Clash[] }} ProjectsPayload GET /api/flujos. */
+
+/** @returns {import("../../projects/model.mjs").SessionRow[]} */
 const sesiones7d = () => collectSessions({ hours: 168, includeArchived: true }).sessions;
 const SIDP = /^\/api\/flujos\/sesion\/([0-9a-f-]{36})$/i;
 const SIDT = /^\/api\/flujos\/sesion\/([0-9a-f-]{36})\/terminar$/i;
 
-/** Quita el texto completo (se pide aparte con /api/flujos/texto): de ~330 KB a ~30 KB por consulta. */
-function aligerar(data) {
-  for (const p of data.projects) {
-    delete p.markdown;
-    for (const h of p.hilos) delete h.markdown;
-  }
-  return data;
+/**
+ * Quita el texto completo (se pide aparte con /api/flujos/texto): de ~330 KB a ~30 KB por consulta. Historias:
+ * lo vinculado + titulo/tipo/estado desde la cache de ADO (lo vencido se refresca en segundo plano).
+ * @param {Project} p
+ * @returns {ProjectSummary}
+ */
+function aligerar(p) {
+  const { markdown, ...card } = p;
+  const info = workItemInfo(p.historias.map((h) => h.id));
+  return {
+    ...card,
+    hilos: p.hilos.map(({ markdown: text, ...h }) => h),
+    historias: p.historias.map((h, i) => ({ ...info[i], ...h })),
+    us_detectadas: workItemInfo(p.us_detectadas),
+  };
 }
 
+/** @param {Router} router */
 export function register(router) {
   router.get("/api/flujos", (c) => {
     const sessions = sesiones7d();
     const data = annotate(listProjects(sessions));
-    data.historial = historyStatus();
-    // Historias: lo vinculado + titulo/tipo/estado desde la cache de ADO (lo vencido se refresca en segundo plano).
-    for (const p of data.projects) {
-      const info = workItemInfo(p.historias.map((h) => h.id));
-      p.historias = p.historias.map((h, i) => ({ ...info[i], ...h }));
-      p.us_detectadas = workItemInfo(p.us_detectadas);
-    }
-    data.etiquetas = [...new Set(data.projects.flatMap((p) => p.etiquetas))].sort();
-    data.choques = detectClashes(sessions);
-    c.json(200, aligerar(data));
+    const projects = data.projects.map(aligerar);
+    /** @type {ProjectsPayload} */
+    const payload = {
+      ...data,
+      projects,
+      historial: historyStatus(),
+      etiquetas: [...new Set(projects.flatMap((p) => p.etiquetas))].sort(),
+      choques: detectClashes(sessions),
+    };
+    c.json(200, payload);
   });
   router.get("/api/flujos/texto", (c) => {
     const project = c.query.get("project") ?? "",
@@ -118,9 +138,12 @@ export function register(router) {
   router.post(
     "/api/flujos/historia/lote",
     async (c) => {
-      const ids = (Array.isArray(c.body.ids) ? c.body.ids : []).map(parseWorkItemId).filter(Boolean).slice(0, 40);
+      // filter(Boolean) drops the nulls (and the id 0); the cast tells the checker so.
+      const ids = /** @type {number[]} */ (
+        (Array.isArray(c.body.ids) ? c.body.ids : []).map(parseWorkItemId).filter(Boolean)
+      ).slice(0, 40);
       if (!ids.length) return c.json(200, { ok: false, reason: "sin_ids" });
-      const infos = Object.fromEntries(workItemInfo(ids).map((x) => [x.id, x]));
+      const infos = Object.fromEntries(workItemInfo(ids).map((x) => [String(x.id), x]));
       for (const id of ids) if (!infos[id]?.title) infos[id] = await fetchWorkItem(id); // lo que no estaba en cache
       c.json(200, linkStories(c.body.project, ids, infos));
     },
@@ -154,7 +177,8 @@ export function register(router) {
   });
   router.post("/api/flujos/asignar", (c) => {
     const sid = String(c.body.session ?? "").toLowerCase();
-    let hilo = c.body.hilo || null;
+    /** @type {string | null} */
+    let hilo = c.body.hilo ? String(c.body.hilo) : null;
     if (c.body.nuevo_hilo) {
       const r = createThread(c.body.project, c.body.nuevo_hilo, c.body.objetivo ?? "");
       if (!r.ok) return c.json(200, { ...r, paso: "crear_hilo" });
@@ -162,12 +186,15 @@ export function register(router) {
     }
     const s = sesiones7d().find((x) => x.session_id === sid);
     const r = assignSession(c.body.project, sid, hilo, { titulo: s?.title ?? "" });
-    if (r.ok && hilo && s?.transcript_path)
-      r.escriba = seedSession(sid, {
-        project: c.body.project,
-        hilo,
-        transcript: s.transcript_path,
-        reciente: !!c.body.reciente,
+    if (r.ok && hilo && s?.transcript_path && typeof c.body.project === "string")
+      return c.json(200, {
+        ...r,
+        escriba: seedSession(sid, {
+          project: c.body.project,
+          hilo,
+          transcript: s.transcript_path,
+          reciente: !!c.body.reciente,
+        }),
       });
     c.json(200, r);
   });

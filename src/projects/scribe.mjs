@@ -21,6 +21,27 @@ import { localMinute } from "../sessions/text.mjs";
 import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
 import { LIMITS, listProjects, PROJECTS_DIR } from "./model.mjs";
 
+/** @typedef {import("./model.mjs").SessionRow} SessionRow */
+/** @typedef {import("./model.mjs").ProjectsList} ProjectsList */
+/** @typedef {import("./model.mjs").ScribeRunning} ScribeRunning */
+/**
+ * What the scribe remembers of one session assigned to a thread (.escriba.json).
+ * @typedef {{ project?: string, hilo?: string, offset: number, size: number, status: string, error?: string | null,
+ *   retry_at?: number | null, last_try?: string, cost_usd?: number, passes?: number, last_tokens?: number,
+ *   result?: string, last_run?: string, chars?: number, alive?: boolean, title?: string | null, was_alive?: boolean,
+ *   released?: number, closed_at?: string, seeded?: string }} ScribeItem
+ */
+/** @typedef {{ created_at: string, last_error?: string, items: Record<string, ScribeItem> }} ScribeState */
+/**
+ * One session to summarize into one thread.
+ * @typedef {{ sid: string, s: SessionRow, project: string, hilo: string, hiloFile: string, transcript: string,
+ *   reservas: import("./model.mjs").Reservation[], hiloObj: import("./model.mjs").Thread }} ScribeJob
+ */
+/** @typedef {{ ok: true, text: string, cost: number, usage: { input_tokens?: number, cache_read_input_tokens?: number, cache_creation_input_tokens?: number } } | { ok: false, error: string }} RunResult The outcome of one `claude -p` call. */
+/** @typedef {{ ok: true, result: string, chars?: number, over?: boolean, cost?: number } | { ok: false, reason: string, error?: string, falta?: string[], chars?: number }} CardResult consolidateCard()'s outcome. */
+/** @typedef {{ on: boolean, conocida: false } | { on: boolean, conocida: true, project?: string, hilo?: string, pendiente_kb: number, al_dia: boolean, corriendo: boolean, en_cola: boolean, status: string, error: string | null, last_run: string | null, result: string | null }} SessionScribeStatus GET /api/flujos/sesion/<id>. */
+/** @typedef {{ timestamp?: string, type?: string, isSidechain?: boolean, isMeta?: boolean, message?: { content?: unknown } }} TranscriptEvent The fields of a transcript line that the scribe reads. */
+
 export const SCRIBE_ON = SCRIBE.on;
 const MODEL = SCRIBE.model;
 const CLAUDE = SCRIBE.claude;
@@ -34,11 +55,13 @@ const TICK_MS = 20_000,
   KEEP = 10;
 const BUSY_STATES = new Set(["trabajando", "necesita_input"]);
 
+/** @type {ScribeState} */
 const state = loadState();
 /** @type {{ sid: string, project: string, hilo: string, since: string } | null} */
 let running = null; // { sid, project, hilo, since }
 const forced = new Set(); // sesiones con "Guardar ahora" pendiente
 
+/** @returns {ScribeState} */
 function loadState() {
   try {
     const s = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
@@ -53,17 +76,23 @@ function saveState() {
 }
 
 // ---------- transcripcion -> texto compacto ----------
-const clip = (s, n) => {
-  s = String(s ?? "")
+/**
+ * @param {unknown} v
+ * @param {number} n
+ */
+const clip = (v, n) => {
+  const s = String(v ?? "")
     .replace(/\s+/g, " ")
     .trim();
   return s.length > n ? `${s.slice(0, n)}…` : s;
 };
+/** @param {unknown} s */
 const stripTags = (s) =>
   String(s ?? "")
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")
     .replace(/<ide_[a-z_]+>[\s\S]*?<\/ide_[a-z_]+>/g, "")
     .trim();
+/** @param {string | number} ts */
 const hhmm = (ts) => {
   const d = new Date(ts);
   return Number.isNaN(d.getTime())
@@ -71,19 +100,26 @@ const hhmm = (ts) => {
     : `${String(d.getDate()).padStart(2, "0")}-${d.toLocaleString("es", { month: "short" }).replace(".", "")} ${d.toTimeString().slice(0, 5)}`;
 };
 
+/** @param {{ name?: string, input?: Record<string, unknown> }} t */
 function toolSummary(t) {
   const i = t.input ?? {};
   const main = i.command ?? i.file_path ?? i.path ?? i.pattern ?? i.url ?? i.query ?? i.description ?? i.prompt ?? "";
   return `[${t.name}] ${clip(main, 220)}`;
 }
+/** @param {unknown} c */
 function resultText(c) {
   if (typeof c === "string") return c;
   if (Array.isArray(c)) return c.map((x) => (x?.type === "text" ? x.text : "")).join(" ");
   return "";
 }
 
-/** Una linea JSONL -> 0..n lineas de texto para el escribano. */
+/**
+ * Una linea JSONL -> 0..n lineas de texto para el escribano.
+ * @param {string} raw
+ * @returns {string[]}
+ */
 function renderLine(raw) {
+  /** @type {TranscriptEvent} */
   let o;
   try {
     o = JSON.parse(raw);
@@ -93,6 +129,7 @@ function renderLine(raw) {
   if (o.isSidechain || o.isMeta) return [];
   const ts = o.timestamp ? hhmm(o.timestamp) : "";
   const c = o.message?.content;
+  /** @type {string[]} */
   const out = [];
   if (o.type === "user") {
     if (typeof c === "string") {
@@ -117,7 +154,12 @@ function renderLine(raw) {
   return out;
 }
 
-/** Lee desde offset hasta el ultimo salto de linea completo. Corta en MAX_DELTA caracteres de texto. */
+/**
+ * Lee desde offset hasta el ultimo salto de linea completo. Corta en MAX_DELTA caracteres de texto.
+ * @param {string} file
+ * @param {number} offset
+ * @returns {{ text: string, next: number, size: number, first: string | null, last: string | null, more: boolean }}
+ */
 function readDelta(file, offset) {
   const size = fs.statSync(file).size;
   if (size <= offset) return { text: "", next: offset, size, first: null, last: null, more: false };
@@ -129,9 +171,11 @@ function readDelta(file, offset) {
     let pos = 0,
       next = offset,
       text = "",
-      first = null,
-      last = null,
       more = false;
+    /** @type {string | null} */
+    let first = null;
+    /** @type {string | null} */
+    let last = null;
     while (pos < len) {
       const nl = buf.indexOf(10, pos);
       if (nl < 0) break; // linea incompleta: se lee en la proxima pasada
@@ -164,6 +208,7 @@ function readDelta(file, offset) {
 // ---------- llamada a Haiku ----------
 const SYSTEM = `Eres el escribano de un pseudoproyecto de trabajo. Mantienes al dia la bitacora de UN hilo a partir de lo nuevo de una conversacion entre el usuario y Claude Code. Escribes en espanol, conciso, con datos literales. Nunca inventas ni deduces.`;
 
+/** @param {{ project: string, hilo: string, sid: string, transcript: string, current: string, delta: string }} args */
 function buildPrompt({ project, hilo, sid, transcript, current, delta }) {
   return `Proyecto: ${project} · Hilo: ${hilo} · Chat: ${sid.slice(0, 8)} · Transcripcion: ${transcript}
 
@@ -195,6 +240,12 @@ ${delta}
 </conversacion_nueva>`;
 }
 
+/**
+ * @param {string} prompt
+ * @param {string} [system]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<RunResult>}
+ */
 function runClaude(prompt, system = SYSTEM, timeoutMs = 180_000) {
   return new Promise((resolve) => {
     const env = Object.fromEntries(
@@ -242,6 +293,11 @@ function runClaude(prompt, system = SYSTEM, timeoutMs = 180_000) {
 }
 
 // ---------- escritura del hilo ----------
+/**
+ * @param {string} project
+ * @param {string} hiloFile
+ * @param {string} text
+ */
 function backup(project, hiloFile, text) {
   const dir = path.join(PROJECTS_DIR, project, ".escriba", hiloFile.replace(/\.md$/, ""));
   fs.mkdirSync(dir, { recursive: true });
@@ -253,6 +309,7 @@ function backup(project, hiloFile, text) {
   for (const f of old.slice(0, Math.max(0, old.length - KEEP))) fs.rmSync(path.join(dir, f), { force: true });
 }
 
+/** @param {string} t */
 function cleanOutput(t) {
   let s = t
     .trim()
@@ -264,6 +321,7 @@ function cleanOutput(t) {
   return s;
 }
 
+/** @param {ScribeJob} job */
 async function processOne(job) {
   const { sid, project, hilo, hiloFile, transcript } = job;
   const it = state.items[sid];
@@ -345,8 +403,14 @@ async function processOne(job) {
 }
 
 // ---------- ciclo ----------
+/**
+ * @param {ProjectsList} flujos
+ * @param {SessionRow[]} sessions
+ * @returns {ScribeJob[]}
+ */
 function jobsFrom(flujos, sessions) {
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
+  /** @type {ScribeJob[]} */
   const jobs = [];
   for (const p of flujos.projects)
     for (const h of p.hilos) {
@@ -380,7 +444,7 @@ export async function tick() {
     const jobs = jobsFrom(flujos, sessions);
     const createdMs = Date.parse(state.created_at);
     let changed = false;
-    /** @type {(typeof jobs)[number] | null} */
+    /** @type {ScribeJob | null} */
     let next = null;
     for (const j of jobs) {
       let size = 0;
@@ -392,7 +456,7 @@ export async function tick() {
       let it = state.items[j.sid];
       if (!it) {
         // Sesiones que ya existian al encender el escribano: se parte desde el final (su historia ya esta en el hilo).
-        const started = Date.parse(j.s.started_at ?? j.s.last_activity ?? 0);
+        const started = Date.parse(j.s.started_at ?? j.s.last_activity ?? "0");
         it = state.items[j.sid] = {
           project: j.project,
           hilo: j.hilo,
@@ -404,12 +468,12 @@ export async function tick() {
       }
       Object.assign(it, { project: j.project, hilo: j.hilo, size, alive: !!j.s.pid, title: j.s.title ?? null });
       const pending = size - it.offset;
-      const idle = (Date.now() - Date.parse(j.s.last_activity ?? 0)) / 1000;
+      const idle = (Date.now() - Date.parse(j.s.last_activity ?? "0")) / 1000;
       const ready =
         pending >= MIN_BYTES &&
         (!it.retry_at || Date.now() > it.retry_at || forced.has(j.sid)) &&
         (forced.has(j.sid) || !j.s.pid || (!BUSY_STATES.has(j.s.state) && idle >= IDLE_S));
-      if (ready && (!next || Date.parse(j.s.last_activity ?? 0) < Date.parse(next.s.last_activity ?? 0))) next = j;
+      if (ready && (!next || Date.parse(j.s.last_activity ?? "0") < Date.parse(next.s.last_activity ?? "0"))) next = j;
       // Cierre: el chat estaba vivo, ya no, y no queda nada por leer -> liberar reservas del hilo si nadie mas sigue en el.
       if (it.was_alive && !j.s.pid && pending < MIN_BYTES) {
         const otherAlive = jobs.some((o) => o.project === j.project && o.hilo === j.hilo && o.sid !== j.sid && o.s.pid);
@@ -448,7 +512,11 @@ export function startScribe() {
   setTimeout(() => tick(), 3000);
 }
 
-/** "Guardar ahora": fuerza la pasada de todas las sesiones de un hilo (sin esperar los 60 s). */
+/**
+ * "Guardar ahora": fuerza la pasada de todas las sesiones de un hilo (sin esperar los 60 s).
+ * @param {unknown} project
+ * @param {unknown} hilo
+ */
 export function forceThread(project, hilo) {
   let n = 0;
   for (const [sid, it] of Object.entries(state.items))
@@ -489,7 +557,10 @@ export function seedSession(sid, { project, hilo, transcript, reciente = false }
   return { ok: true, pendiente_kb: Math.round((size - state.items[sid].offset) / 1024) };
 }
 
-/** Fuerza la pasada de una sola sesion (boton «Guardar y cerrar» / «Terminar»). */
+/**
+ * Fuerza la pasada de una sola sesion (boton «Guardar y cerrar» / «Terminar»).
+ * @param {string} sid
+ */
 export function forceSession(sid) {
   const it = state.items[sid];
   if (!it) return { ok: false, reason: "sin_hilo" };
@@ -500,7 +571,11 @@ export function forceSession(sid) {
   return { ok: true };
 }
 
-/** Estado del escribano para una sesion: cuanto falta y si esta corriendo. */
+/**
+ * Estado del escribano para una sesion: cuanto falta y si esta corriendo.
+ * @param {string} sid
+ * @returns {SessionScribeStatus}
+ */
 export function sessionScribeStatus(sid) {
   const it = state.items[sid];
   if (!it) return { on: SCRIBE_ON, conocida: false };
@@ -529,6 +604,7 @@ export async function refresh() {
 // ---------- consolidacion de la ficha («Terminar sesion») ----------
 const FICHA_SYSTEM = `Eres el escribano de un pseudoproyecto de trabajo. Mantienes al dia la FICHA del proyecto (su estado vivo) a partir de la bitacora de un hilo recien actualizada. Escribes en espanol, conciso, con datos literales. Nunca inventas ni deduces.`;
 
+/** @param {{ project: string, hilo: string, ficha: string, hiloMd: string, fecha: string }} args */
 function buildFichaPrompt({ project, hilo, ficha, hiloMd, fecha }) {
   return `Proyecto: ${project} · Hilo recien actualizado: ${hilo} · Fecha: ${fecha}
 
@@ -550,7 +626,12 @@ ${hiloMd.trim()}
 </hilo_actualizado>`;
 }
 
-/** Texto de una seccion "## <empieza por nombre>" hasta la siguiente "## " (o null). */
+/**
+ * Texto de una seccion "## <empieza por nombre>" hasta la siguiente "## " (o null).
+ * @param {string} md
+ * @param {string} nombre
+ * @returns {{ i: number, j: number, text: string } | null}
+ */
 function seccion(md, nombre) {
   const lines = md.split("\n");
   const i = lines.findIndex(
@@ -568,6 +649,11 @@ function seccion(md, nombre) {
   while (j < lines.length && !/^##\s+/.test(lines[j])) j++;
   return { i, j, text: lines.slice(i, j).join("\n") };
 }
+/**
+ * @param {string} md
+ * @param {string} nombre
+ * @param {string | null | undefined} original
+ */
 function reponerSeccion(md, nombre, original) {
   const a = seccion(md, nombre);
   if (!a || original == null) return md;
@@ -576,13 +662,17 @@ function reponerSeccion(md, nombre, original) {
   return lines.join("\n");
 }
 
-const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const sleep = (/** @type {number} */ ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
  * Reescribe la ficha integrando el hilo indicado (Haiku, misma llamada aislada que los hilos). Salvaguardas: la
  * seccion de reservas se repone tal cual, la tabla de Hilos debe seguir teniendo todos sus hilos, no se pisa la
  * ficha si alguien la cambio mientras se resumia y se guarda copia en <proyecto>/.escriba/_ficha/.
  * Devuelve { ok, result: "escrita" | "sin_cambios", chars?, cost? } o { ok:false, reason }.
+ * @param {string} project
+ * @param {string} hiloFile
+ * @param {{ sid?: string }} [opts]
+ * @returns {Promise<CardResult>}
  */
 export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
   if (!SCRIBE_ON) return { ok: false, reason: "escriba_apagado" };
@@ -594,7 +684,12 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
   const hilo = hiloFile.replace(/\.md$/, "");
   running = { sid: sid || "ficha", project, hilo: `${hilo} → ficha`, since: new Date().toISOString() };
   try {
-    let ficha, hiloMd, mtime0;
+    /** @type {string} */
+    let ficha;
+    /** @type {string} */
+    let hiloMd;
+    /** @type {number} */
+    let mtime0;
     try {
       ficha = fs.readFileSync(fichaPath, "utf8").replace(/\r/g, "");
       mtime0 = fs.statSync(fichaPath).mtimeMs;
@@ -607,7 +702,7 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
       return { ok: false, reason: "sin_hilo" };
     }
     const fecha = localMinute(); // the machine's time zone, like every other date the panel writes
-    const limpiar = (t) => {
+    const limpiar = (/** @type {string} */ t) => {
       const s = t
         .trim()
         .replace(/^```(?:markdown|md)?\s*\n/, "")
@@ -666,7 +761,11 @@ export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
   }
 }
 
-/** Agrega a cada hilo el estado del escribano (para la vista Proyectos). */
+/**
+ * Agrega a cada hilo el estado del escribano (para la vista Proyectos).
+ * @param {ProjectsList} flujos
+ * @returns {ProjectsList}
+ */
 export function annotate(flujos) {
   for (const p of flujos.projects)
     for (const h of p.hilos) {

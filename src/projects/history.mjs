@@ -37,6 +37,7 @@ const IGNORE = [
 ].join("\n");
 const BASE = ["-c", "core.quotepath=off", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
 
+/** @param {string} p */
 const rel = (p) => path.relative(PROJECTS_DIR, p).split(path.sep).join("/");
 
 /**
@@ -72,7 +73,11 @@ function gitSync(args, { input, allowFail = false } = {}) {
   }
 }
 
-/** git asincrono (lecturas). */
+/**
+ * git asincrono (lecturas).
+ * @param {string[]} args
+ * @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>}
+ */
 function git(args) {
   return new Promise((resolve) => {
     execFile(
@@ -84,6 +89,7 @@ function git(args) {
   });
 }
 
+/** @param {Record<string, unknown>} entry */
 function journal(entry) {
   try {
     const dir = path.join(PROJECTS_DIR, ".historial");
@@ -189,10 +195,12 @@ export function recordChange({
 /** Commitea lo que cambio en flujos/ sin pasar por recordChange(): ediciones de chats o a mano. */
 export function sweepExternalEdits() {
   if (!HISTORY_ON || !estado.ready) return Promise.resolve([]);
+  /** @type {string[]} */
   const out = [];
   try {
     // -z: "XY ruta\0"; en renombres/copias la ruta de origen viene como entrada siguiente, sin estado.
     const toks = gitSync(["status", "--porcelain", "-uall", "-z"]).split("\0");
+    /** @type {string[]} */
     const files = [];
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
@@ -203,14 +211,16 @@ export function sweepExternalEdits() {
         i++;
       }
     }
+    /** @type {Map<string, string[]>} */
     const byProj = new Map();
     for (const f of files.filter(Boolean)) {
       const proj = f.includes("/") ? f.split("/")[0] : "(raiz)";
-      if (!byProj.has(proj)) byProj.set(proj, []);
-      byProj.get(proj).push(f);
+      const list = byProj.get(proj) ?? [];
+      list.push(f);
+      byProj.set(proj, list);
     }
     for (const [proj, fs_] of byProj) {
-      const hilos = [...new Set(fs_.map((f) => f.match(/\/hilos\/([^/]+)\.md$/)?.[1]).filter(Boolean))];
+      const hilos = [...new Set(fs_.map((f) => f.match(/\/hilos\/([^/]+)\.md$/)?.[1]).filter((h) => h !== undefined))];
       const fichas = fs_.some((f) => f.endsWith("/ficha.md"));
       const que =
         [fichas && "ficha", hilos.length && `hilo${hilos.length > 1 ? "s" : ""} ${hilos.join(", ")}`]
@@ -292,7 +302,7 @@ async function logRaw(extra, n) {
  * Commits que tocan un proyecto, un archivo (ficha o hilo) o todo flujos/.
  * Un hilo se sigue a traves de sus movimientos con el trailer "Desde:" que deja mover_hilo (no con la deteccion
  * de renombres de git, que confunde hilos nuevos hechos desde la misma plantilla).
- * @param {{ proyecto?: string | null, archivo?: string | null, limit?: number | string }} [opts]
+ * @param {{ proyecto?: string | null, archivo?: string | null, limit?: number | string | null }} [opts]
  */
 export async function listHistory({ proyecto = null, archivo = null, limit = 60 } = {}) {
   if (!HISTORY_ON || !fs.existsSync(path.join(PROJECTS_DIR, ".git"))) return { on: false, items: [] };
@@ -336,12 +346,22 @@ export async function listHistory({ proyecto = null, archivo = null, limit = 60 
 }
 
 const HASH = /^[0-9a-f]{7,40}$/i;
+/**
+ * A plain relative path inside the projects folder (no "..", not absolute).
+ * @param {unknown} p
+ * @returns {p is string}
+ */
 const SAFE_REL = (p) =>
   typeof p === "string" && p.length < 300 && !p.includes("..") && !path.isAbsolute(p) && /^[\w.\-/ ]+$/.test(p);
 
-/** Diff de un commit (opcional: de un archivo). Recortado a 200 KB. */
+/**
+ * Diff de un commit (opcional: de un archivo). Recortado a 200 KB.
+ * @param {unknown} hash
+ * @param {string | null} [archivo]
+ * @returns {Promise<{ ok: false, reason: string } | { ok: true, text: string }>}
+ */
 export async function diffCommit(hash, archivo = null) {
-  if (!HASH.test(String(hash ?? ""))) return { ok: false, reason: "hash" };
+  if (typeof hash !== "string" || !HASH.test(hash)) return { ok: false, reason: "hash" };
   if (archivo && !SAFE_REL(archivo)) return { ok: false, reason: "ruta" };
   const args = ["show", "--format=%h %an %aI%n%s%n%n%b", "-M", "--stat", "--patch", hash];
   if (archivo) args.push("--", archivo);
@@ -350,9 +370,14 @@ export async function diffCommit(hash, archivo = null) {
   return { ok: true, text: r.stdout.length > 200_000 ? `${r.stdout.slice(0, 200_000)}\n… (recortado)` : r.stdout };
 }
 
-/** Contenido de un archivo en un commit (para restaurar). */
+/**
+ * Contenido de un archivo en un commit (para restaurar).
+ * @param {unknown} hash
+ * @param {unknown} archivo
+ * @returns {Promise<string | null>}
+ */
 export async function contentAt(hash, archivo) {
-  if (!HASH.test(String(hash ?? "")) || !SAFE_REL(archivo)) return null;
+  if (typeof hash !== "string" || !HASH.test(hash) || !SAFE_REL(archivo)) return null;
   const r = await git(["show", `${hash}:${archivo}`]);
   return r.ok ? r.stdout : null;
 }
