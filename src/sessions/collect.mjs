@@ -1,0 +1,173 @@
+/**
+ * Unified session list: joins the live registry, hook rows, meta rows, VS Code unread marks and
+ * transcript summaries into one row per session; also conflicts, openUrl, ago and the daily summary.
+ */
+import path from "node:path";
+import { ADO_ORG, CONFLICT_HOURS, STALE_HOURS } from "../config.mjs";
+import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
+import { clip, ms, nowIso } from "./text.mjs";
+import { readHookRows, readMetaRows } from "./db.mjs";
+import { readLiveRegistry } from "./registry.mjs";
+import { readVscodeUnread } from "./vscode-state.mjs";
+import { findTranscript, recentTranscripts, scanWrites, summarizeTranscript } from "./transcript.mjs";
+import { deriveState, rank, waitingText } from "./state.mjs";
+import { assetsOf, mergeWrites } from "./assets.mjs";
+
+function repoFromCwd(cwd) {
+  if (!cwd) return null;
+  const root = rootOf(cwd);
+  if (!root) return path.basename(cwd);
+  const rel = path.relative(root, path.resolve(cwd));
+  return rel ? rel.split(path.sep)[0] : path.basename(cwd);
+}
+
+/** Enlace que abre la conversacion en la extension de VS Code (handler /open de anthropic.claude-code). */
+export const openUrl = (id) => `vscode://anthropic.claude-code/open?session=${encodeURIComponent(id)}`;
+
+/** Lista unificada de sesiones. `hours`: ventana para incluir sesiones cerradas recientes. */
+export function collectSessions({ hours = 12, includeArchived = false, staleHours = STALE_HOURS, conflictHours = CONFLICT_HOURS, only = null } = {}) {
+  const live = readLiveRegistry();
+  const hooks = readHookRows();
+  const metas = readMetaRows();
+  const unread = readVscodeUnread();
+  // only: solo esas sesiones, sin importar su antiguedad (abrir un chat viejo en el panel).
+  const ids = new Set(only ?? [...live.keys()]);
+  const hint = new Map();
+  if (!only) {
+    for (const t of recentTranscripts(hours)) { ids.add(t.sessionId); hint.set(t.sessionId, t.path); }
+    const recentLimit = Date.now() - hours * 3600e3;
+    for (const [id, h] of hooks) if (ms(h.last_event_at) >= recentLimit) ids.add(id);
+  }
+
+  // Sin raices configuradas, se aprenden de los cwd (padre de cada raiz git) antes de nombrar repos.
+  for (const l of live.values()) learnFromCwd(l.cwd);
+  for (const h of hooks.values()) learnFromCwd(h.cwd);
+
+  const rows = [];
+  for (const id of ids) {
+    const l = live.get(id) ?? null;
+    const h = hooks.get(id) ?? null;
+    const cwd = l?.cwd ?? h?.cwd ?? null;
+    const tp = findTranscript(id, cwd, hint.get(id) ?? h?.transcript_path);
+    const tr = tp ? summarizeTranscript(tp) : null;
+    if (!l?.alive && !tr?.first_prompt && !tr?.last_prompt && !h?.first_prompt) continue; // ruido: sesiones vacias ya cerradas
+    const lastActivity = [tr?.last_activity, h?.last_event_at, l?.status_at]
+      .filter(Boolean).sort((a, b) => ms(b) - ms(a))[0] ?? tr?.transcript_mtime ?? null;
+    const state = deriveState(l, h, tr, lastActivity, staleHours);
+    const realCwd = tr?.cwd ?? cwd;
+    learnFromCwd(realCwd);   // tambien de las transcripciones (no solo de los procesos vivos)
+    const m = metas.get(id) ?? null;
+    // Archivar es "no me la muestres hasta que pase algo nuevo".
+    const archived = !!m?.archived_at && ms(lastActivity) <= ms(m.archived_at) + 5000;
+    rows.push({
+      session_id: id,
+      short_id: id.slice(0, 8),
+      state,
+      title: m?.custom_title ?? tr?.title ?? clip(tr?.first_prompt ?? h?.first_prompt, 70) ?? "(sin título)",
+      auto_title: tr?.title ?? null,
+      pinned: !!m?.pinned,
+      archived,
+      // Terminó y no la viste: marca de la extension, salvo que la marcaras vista en el panel
+      // despues de su ultima respuesta (el panel no puede borrar la marca de VS Code).
+      unseen: unread.ids.has(id) && state !== "trabajando" && state !== "cerrada" &&
+        ms(tr?.last_assistant_at ?? lastActivity) > ms(m?.seen_at),
+      finished_at: tr?.last_assistant_at ?? null,
+      note: m?.note ?? null,
+      note_kind: m?.note_kind ?? null,
+      auto_accept: !!m?.auto_accept,
+      edited_files: tr?.edited_files ?? [],
+      assets: assetsOf(mergeWrites(tr?.written ?? [], tp ? scanWrites(tp) : [])),
+      work_items: ADO_ORG ? (tr?.work_items ?? []).map((n) => ({ id: n, url: `${ADO_ORG}/_workitems/edit/${n}` })) : [],
+      prs: tr?.prs ?? [],
+      context_pct: tr?.context_pct ?? null,
+      todos: tr?.todos ?? [],
+      last_action: tr?.last_action ?? null,
+      conflicts: [],
+      workspace: repoFromCwd(realCwd),
+      cwd: realCwd ?? null,
+      repos: tr?.repos ?? [],
+      git_branch: tr?.git_branch ?? null,
+      first_prompt: clip(tr?.first_prompt ?? h?.first_prompt ?? tr?.last_prompt, 400),
+      last_prompt: clip(tr?.last_prompt ?? h?.last_prompt, 400),
+      last_response: clip(h?.last_summary && ms(h.last_event_at) >= ms(tr?.last_activity) ? h.last_summary : tr?.last_response, 600),
+      needs_input_detail: state === "necesita_input" ? waitingText(l, h, tr) : null,
+      asks_question: state === "esperando" || state === "en_pausa" ? !!tr?.asks_question : false,
+      open_url: openUrl(id),
+      turn_started_at: state === "trabajando" ? h?.turn_started_at ?? l?.status_at ?? null : null,
+      last_turn_secs: h?.last_turn_secs ?? null,
+      last_activity: lastActivity,
+      started_at: l?.started_at ?? h?.started_at ?? null,
+      pid: l?.alive ? l.pid : null,
+      entrypoint: l?.entrypoint ?? null,
+      model: tr?.model ?? null,
+      transcript_mb: tr?.size_mb ?? null,
+      transcript_path: tp ?? null,
+      hooks_active: !!h,
+    });
+  }
+  markConflicts(rows, conflictHours);
+  const visible = includeArchived ? rows : rows.filter((r) => !r.archived);
+  visible.sort((a, b) => (Number(b.pinned) - Number(a.pinned)) || (rank(a) - rank(b)) ||
+    (ms(b.finished_at ?? b.last_activity) - ms(a.finished_at ?? a.last_activity)));
+  return {
+    generated_at: nowIso(), hours, archived_count: rows.length - visible.length,
+    unread_source: unread.available, unseen_count: visible.filter((r) => r.unseen).length, sessions: visible,
+  };
+}
+
+/** Fila de una sesion cualquiera (aunque sea vieja o este archivada), con el mismo formato que /api/sesiones. */
+export function sessionRow(sessionId) {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error("session_id inválido");
+  return collectSessions({ only: [sessionId.toLowerCase()], includeArchived: true }).sessions[0] ?? null;
+}
+
+
+/**
+ * Dos sesiones vivas que editaron el mismo archivo en las ultimas CONFLICT_HOURS horas:
+ * riesgo de pisarse cambios (o de que una trabaje sobre una version vieja).
+ */
+function markConflicts(rows, conflictHours = CONFLICT_HOURS) {
+  const limit = Date.now() - conflictHours * 3600e3;
+  const byFile = new Map();
+  for (const r of rows) {
+    if (r.state === "cerrada") continue;
+    for (const f of r.edited_files) {
+      if (f.at && ms(f.at) < limit) continue;
+      if (!byFile.has(f.file)) byFile.set(f.file, []);
+      byFile.get(f.file).push(r);
+    }
+  }
+  for (const [file, rs] of byFile) {
+    if (rs.length < 2) continue;
+    for (const r of rs) {
+      r.conflicts.push({
+        file: shortPath(file),
+        with: rs.filter((o) => o !== r).map((o) => ({ short_id: o.short_id, title: o.title, open_url: o.open_url })),
+      });
+    }
+  }
+}
+
+/** Sesiones con actividad hoy, agrupadas por repo: base del resumen del dia. */
+export function dailySummary() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const { sessions } = collectSessions({ hours: 24, includeArchived: true });
+  const today = sessions.filter((s) => ms(s.last_activity) >= start.getTime());
+  const groups = new Map();
+  for (const s of today) {
+    const key = s.repos[0] ?? s.workspace ?? "otros";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(s);
+  }
+  return { date: start.toISOString().slice(0, 10), total: today.length, groups: [...groups.entries()] };
+}
+
+export function ago(iso) {
+  if (!iso) return "—";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 86400) return `${(s / 3600).toFixed(1)} h`;
+  return `${Math.round(s / 86400)} d`;
+}
