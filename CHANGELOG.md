@@ -6,6 +6,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- The CLI marks "(esta sesión)" with `CLAUDE_CODE_SESSION_ID`, the variable Claude Code really exposes
+  (`CLAUDE_SESSION_ID` was never set); the old name is still read as a fallback (upstream 0c4c0b8).
 - The Day view showed no sessions, tokens or cost for a day more than a week back (it only collected the last 168
   hours, without a word): it covers any day and reads only the transcripts that can hold that day.
 - A generated HTML page written straight into a repository or workspace root made every `.json`, `.yml`, `.md`, `.txt`
@@ -71,6 +73,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Changed
 
+- `scripts/restart-vscode.ps1` uses the same logic as the button, adds `-Mostrar`, and no longer restarts when a
+  healthy window exists (it looked at `MainWindowHandle` only, which does not see hidden windows). "Traer al frente"
+  never touches a healthy window and does not use `AttachThreadInput`: forcing the front on a VS Code that was
+  already in front left it invisible and ended as a ghost (known issues, hypothesis 3) (upstream 0c4c0b8).
 - Layered layout with English file names: `src/server`, `src/sessions` (the old 906-line core split by concern),
   `src/activity`, `src/projects`, `src/automation`, `src/integrations`, `src/cli`, `src/web` (front end), tests per
   area; exported backend identifiers in English. HTTP API, JSON payloads and on-disk formats unchanged.
@@ -84,6 +90,17 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **VS Code** button in the top bar: diagnoses a minimized, hidden, off-screen, other-desktop or "ghost" VS Code and
+  offers "Traer al frente" or "Reiniciar VS Code" (with confirmation and a warning for the sessions that are working).
+  `src/automation/vscode-rescue.mjs` + `powershell/vscode-rescue.ps1`; routes `GET /api/vscode`,
+  `POST /api/vscode/mostrar` and `POST /api/vscode/reiniciar`. Show and restart join the single UI queue (they never
+  race an approval or a send) and refuse with `keyboard_disabled` when the keyboard is off (upstream 0c4c0b8).
+- Agent CLI: `claude-sessions choques | proyectos | ficha | vscode | terminar | ayuda`, all with `--json` and exit
+  codes 0/1/2/3. The command with no subcommand is still the session summary (upstream 0c4c0b8).
+- `choques <ruta>` (and `otras` in `GET /api/choques?ruta=&excluir=`): warns when **one** other open session already
+  edited that path or repo, without waiting for two (`whoEdits` in `src/activity/clashes.mjs`); also for repos outside
+  the workspace roots (upstream 0c4c0b8).
+- `skill/SKILL.md` so Claude chats use the CLI (upstream 0c4c0b8).
 - `locale` setting (`config.json` or `PANEL_LOCALE`, a BCP 47 tag, default `es-CL`): the format of every number and
   date in the page, the CLI and the conversation view, validated at start (an unsupported tag falls back to `es-CL`).
 - Full TypeScript `strict` mode on both type-check projects (noImplicitAny included): every value typed through

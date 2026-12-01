@@ -33,8 +33,9 @@ src/
   server/
     main.mjs                  entry point: HTTP server, Host check, background loops
     http.mjs                  responses, size-limited body, write token, minimal router
-    routes/page.mjs           HTML, web assets (/static/js, /static/css), /ver, /health, /api/config, /api/diagnostico
-    routes/sessions.mjs       sessions, activity, search, git, permissions, VS Code actions, auto-accept
+    routes/page.mjs           HTML, web assets (/static/js, /static/css), /ver, /health, /api/config, /api/diagnostico,
+                              the VS Code rescue (/api/vscode)
+    routes/sessions.mjs       sessions, activity, search, git, clashes, permissions, VS Code actions, auto-accept
     routes/projects.mjs       projects (card + threads), scribe, history, opening chats
   sessions/                   index.mjs is the public API; the rest are internal
     registry.mjs              live registry (~/.claude/sessions/<pid>.json); never reads *.key
@@ -54,7 +55,10 @@ src/
   projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish
   automation/                 everything that touches VS Code's UI
     windows.mjs               which VS Code window owns a session, from storage.json and workspace files (pure)
-    ui-worker.mjs             client of the PowerShell worker: one queue, timeouts, restart
+    ui-worker.mjs             client of the PowerShell worker: one queue (runExclusive, shared by every UI action),
+                              timeouts, restart
+    vscode-rescue.mjs         diagnose, bring to front and restart a hidden or "ghost" VS Code; show and restart join the
+                              UI queue and refuse with the keyboard off
     actions.mjs               reveal, respond, send, close, locate, snapshot
     auto-accept.mjs           automatic approval of permission prompts (state machine + wiring)
     open-chat.mjs             vscode:// links: session links through actions, new chats through Code.exe
@@ -62,9 +66,13 @@ src/
     reveal.mjs                open the folder of a file a session mentions
     powershell/VsCodeUi.psm1  UI Automation over every VS Code window (the only UI code)
     powershell/worker.ps1     the worker: JSON requests on stdin, replies on stdout
+    powershell/vscode-rescue.ps1  window state, show and restart of VS Code (one JSON line; run per call, in the queue)
   integrations/               exec.mjs (az / gh without a shell), git.mjs (status and PR), ado.mjs (work items)
-  cli/sessions.mjs            terminal summary (npm run sessions)
+  cli/                        claude-sessions, the CLI for people and agents (npm run sessions)
+    sessions.mjs              entry and usage; args.mjs (flags, `out`, `fail`, exit codes), summary.mjs (the session
+                              summary), commands.mjs (choques, proyectos, ficha, vscode, terminar)
   web/                        the front end: index.html, css/app.css, js/*.js
+skill/SKILL.md                skill that teaches Claude chats to use the claude-sessions CLI
 scripts/                      bootstrap, run_local, panel, shortcut, smoke, check, vscode-ui, restart-vscode, dev/test-vm
 test/                         per area: sessions/, projects/, automation/, activity/, web/, shared/
 ClaudeSessionPanel.cmd        double-click launcher

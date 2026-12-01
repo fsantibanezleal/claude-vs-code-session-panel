@@ -7,13 +7,23 @@ tareas siguen corriendo muchos `Code.exe`. Abrir VS Code de nuevo no muestra nin
 se queda con el «candado» de instancia única. El panel sigue mostrando las sesiones (sus procesos `claude` siguen
 vivos), pero enviar o aprobar falla con `title_mismatch` o `no_vscode`.
 
-**Cómo salir.**
+**Cómo salir.** Botón **VS Code** de la barra del panel. Diagnostica el caso (minimizado, oculto, fuera de pantalla,
+en otro escritorio virtual o «fantasma») y ofrece:
+
+- **Traer al frente**: hace visibles, restaura y mete en pantalla las ventanas de VS Code. No corta nada.
+- **Reiniciar VS Code**: cierra todos los `Code.exe` y lo abre de nuevo. Avisa qué sesiones están trabajando (su turno
+  se corta) y pide confirmar.
+
+Sin el panel:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\restart-vscode.ps1
+powershell -ExecutionPolicy Bypass -File scripts\restart-vscode.ps1            # reiniciar
+powershell -ExecutionPolicy Bypass -File scripts\restart-vscode.ps1 -Mostrar   # solo traer al frente
+node src\cli\sessions.mjs vscode estado                                         # diagnostico
 ```
 
-Cierra todos los `Code.exe` **solo si ninguno tiene ventana** y vuelve a abrir VS Code. Las conversaciones de Claude
+Reiniciar cierra todos los `Code.exe` **solo si no hay una ventana sana** (visible, en pantalla y sin minimizar;
+`-Force` lo hace igual) y vuelve a abrir VS Code. Las conversaciones de Claude
 Code se retoman desde su historial. Equivale a forzar el cierre de la tarea en el Administrador de tareas.
 
 **Qué se sabe (medido el 2026-11-26 en una VM con Windows 11 limpio).**
@@ -36,12 +46,20 @@ Además, los enlaces repetidos abrieron varias pestañas «Claude Code» vacías
 
 1. Un fallo de VS Code o de Electron (proceso de render o GPU), independiente del panel.
 2. La ráfaga de `Code.exe` lanzados por enlaces `vscode://` mientras la instancia principal está ocupada.
+3. **Forzar el frente sobre VS Code** (`AttachThreadInput` + `BringWindowToTop` + `ShowWindow(SW_SHOW)` +
+   `SetForegroundWindow`). Dato del 2026-11-29: la primera versión de «Traer al frente» hizo eso sobre un VS Code que
+   **ya estaba al frente y sano**; 400 ms después su ventana daba `IsWindowVisible = false` y minutos más tarde VS Code
+   no tenía ventana (`no_vscode` en el registro de la automatización) y hubo que reiniciarlo. El proceso de
+   automatización del panel usa el mismo truco para enfocar la ventana de una sesión
+   (`Focus` en `src/automation/powershell/VsCodeUi.psm1`). Un solo caso: no confirma la causa, pero la vuelve la
+   sospecha principal. Desde entonces «Traer al frente» no toca una ventana sana y no usa `AttachThreadInput`.
 
 **Mitigaciones aplicadas.**
 
 - Los scripts del panel lanzan como máximo 3 enlaces `vscode://` por acción (antes, uno por segundo sin límite).
 - `panel.ps1 -Action Install` (e `Init`) crea el atajo `Ctrl+Alt+Shift+F9 → claude-vscode.focus` que necesita el envío.
-- `scripts/restart-vscode.ps1` para salir del estado fantasma sin abrir el Administrador de tareas.
+- El botón **VS Code** del panel y `scripts/restart-vscode.ps1` para salir del estado fantasma sin abrir el
+  Administrador de tareas.
 
 **Si vuelve a pasar,** anota la hora y guarda la carpeta más reciente de `%APPDATA%\Code\logs` (sobre todo `main.log`
 y `window*/renderer.log`), y también `%TEMP%\monitor-aprobar.log`. Con eso se puede confirmar o descartar la hipótesis 2.
