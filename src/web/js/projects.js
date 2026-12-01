@@ -5,6 +5,7 @@
 
 import { CFG } from "./config.js";
 import { icon } from "./icons.js";
+import { lru } from "./lru.js";
 import { renderMarkdown } from "./markdown.js";
 import { api, copy, editarHilo, moverHilo, nuevoHilo, nuevoProyecto, prompts, sacarHilo } from "./projects-dialogs.js";
 import { mountHistorial } from "./projects-history.js";
@@ -60,8 +61,7 @@ async function load(force = false) {
 }
 
 // Texto de fichas e hilos: /api/flujos ya no lo trae (se pide al abrirlo y se guarda por fecha de modificación).
-/** @type {Map<string, { mtime: string | null, text: string }>} */
-const textos = new Map(); // "slug|archivo" -> { mtime, text }
+const textos = /** @type {ReturnType<typeof lru<string, { mtime: string | null, text: string }>>} */ (lru(200)); // "slug|archivo" -> { mtime, text }
 /** @param {string} slug @param {string | null} file */
 const tkey = (slug, file) => `${slug}|${file ?? ""}`;
 /** @param {string} slug @param {string | null} file @param {string | null} mtime @returns {string | null} */

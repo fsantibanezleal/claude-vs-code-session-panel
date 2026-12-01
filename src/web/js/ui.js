@@ -5,6 +5,7 @@ import { outcomeText } from "./auto-accept.js";
 import { LOCALE } from "./config.js";
 import { getDraft } from "./drafts.js";
 import { icon, STATE_ICON } from "./icons.js";
+import { lru } from "./lru.js";
 import { renderMarkdown } from "./markdown.js";
 import { spBarHtml } from "./session-project.js";
 import { projectColor, STATE_LABEL, settings } from "./store.js";
@@ -380,8 +381,7 @@ function gitBox(r) {
 }
 
 // ---------- Detalle (bandeja y panel lateral) ----------
-/** @type {Map<string, SessionDetail>} */
-const detailCache = new Map();
+const detailCache = /** @type {ReturnType<typeof lru<string, SessionDetail>>} */ (lru(200));
 /** @param {string} ico @param {string} label @param {string | number} value @param {string} [cls] */
 const stat = (ico, label, value, cls = "") =>
   `<div><dt>${icon(ico)}${label}</dt><dd class="${cls}" title="${esc(String(value).replace(/<[^>]+>/g, ""))}">${value}</dd></div>`;
@@ -417,7 +417,7 @@ export function setReading(on) {
 }
 /** @param {string} act @param {string} ico @param {string} label @param {string} key @param {string} [extra] */
 const ibtn = (act, ico, label, key, extra = "") =>
-  `<button class="btn ghost icon" data-act="${act}" title="${label}${key ? ` (${key})` : ""}" aria-label="${label}" ${extra}>${icon(ico)}</button>`;
+  `<button class="btn ghost icon" data-act="${esc(act)}" title="${esc(label)}${key ? ` (${esc(key)})` : ""}" aria-label="${esc(label)}" ${extra}>${icon(ico)}</button>`;
 
 /** @param {SessionRow | undefined} r @param {HTMLElement} host */
 export function renderDetail(r, host) {
@@ -688,7 +688,6 @@ async function loadTimeline(r, el, stick = true) {
       el.innerHTML = `<div class="muted">No se pudo leer la conversación.</div>`;
       return;
     }
-    if (detailCache.size > 20) detailCache.clear();
     detailCache.set(key, fresh);
     d = fresh;
   }
