@@ -6,19 +6,19 @@
  *                              un chat o tu a mano en el editor) · sistema (inicial, mantenimiento).
  *   Mensaje:  "<accion>: <proyecto>[/<hilo>]" + detalle + trailers Accion/Proyecto/Hilo/Actor.
  *
- * registrar() se llama justo despues de escribir y hace el commit EN EL MISMO MOMENTO (sincrono, ~0,1-0,3 s):
- * asi dos cambios seguidos nunca quedan mezclados en un commit con el actor equivocado. barrerExternos() corre
+ * recordChange() se llama justo despues de escribir y hace el commit EN EL MISMO MOMENTO (sincrono, ~0,1-0,3 s):
+ * asi dos cambios seguidos nunca quedan mezclados en un commit con el actor equivocado. sweepExternalEdits() corre
  * cada minuto y commitea lo que nadie registro, agrupado por proyecto, como actor "chat". Ademas cada accion va a
  * .historial/AAAA-MM.jsonl (fuera de git), por si git falla.
  *
  * Tolerante a fallos: si git no esta o falla (p. ej. OneDrive bloqueo un archivo), la escritura ya ocurrio; queda
  * anotado en el journal y el siguiente barrido lo commitea (como "chat", con el journal como respaldo del actor).
- * Las lecturas (historial, diff, contenidoEn) son asincronas y no toman el indice.
+ * Las lecturas (listHistory, diff, contentAt) son asincronas y no toman el indice.
  */
 import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { FLUJOS_DIR, HISTORIAL_ON } from "../config.mjs";
+import { PROJECTS_DIR, HISTORY_ON } from "../config.mjs";
 
 const ACTORES = new Set(["panel", "escriba", "chat", "sistema"]);
 const IGNORE = [
@@ -27,12 +27,12 @@ const IGNORE = [
 ].join("\n");
 const BASE = ["-c", "core.quotepath=off", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
 
-const rel = (p) => path.relative(FLUJOS_DIR, p).split(path.sep).join("/");
+const rel = (p) => path.relative(PROJECTS_DIR, p).split(path.sep).join("/");
 
 /** git sincrono (escrituras). Devuelve stdout o lanza con el stderr. */
 function gitSync(args, { input, allowFail = false } = {}) {
   try {
-    return execFileSync("git", ["-C", FLUJOS_DIR, ...BASE, ...args],
+    return execFileSync("git", ["-C", PROJECTS_DIR, ...BASE, ...args],
       { input, encoding: "utf8", windowsHide: true, timeout: 30_000, maxBuffer: 8 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] });
   } catch (e) {
     if (allowFail) return null;
@@ -43,23 +43,23 @@ function gitSync(args, { input, allowFail = false } = {}) {
 /** git asincrono (lecturas). */
 function git(args) {
   return new Promise((resolve) => {
-    execFile("git", ["-C", FLUJOS_DIR, ...BASE, ...args], { windowsHide: true, maxBuffer: 8 * 1024 * 1024, timeout: 30_000 },
+    execFile("git", ["-C", PROJECTS_DIR, ...BASE, ...args], { windowsHide: true, maxBuffer: 8 * 1024 * 1024, timeout: 30_000 },
       (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout), stderr: String(stderr) }));
   });
 }
 
 function journal(entry) {
   try {
-    const dir = path.join(FLUJOS_DIR, ".historial");
+    const dir = path.join(PROJECTS_DIR, ".historial");
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(path.join(dir, `${new Date().toISOString().slice(0, 7)}.jsonl`), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
   } catch {}
 }
 
-let estado = { on: HISTORIAL_ON, ready: false, error: null, last_commit: null };
-export const estadoHistorial = () => ({ ...estado });
+let estado = { on: HISTORY_ON, ready: false, error: null, last_commit: null };
+export const historyStatus = () => ({ ...estado });
 /** Compatibilidad: las escrituras ya son sincronas, no hay cola que esperar. */
-export const esperarHistorial = () => Promise.resolve();
+export const waitForHistory = () => Promise.resolve();
 
 function commitPaths(paths, { accion, actor, proyecto, hilo, detalle, subject, extra = {} }) {
   gitSync(["add", "-A", "--", ...paths]);
@@ -77,15 +77,15 @@ function commitPaths(paths, { accion, actor, proyecto, hilo, detalle, subject, e
 }
 
 /** Crea el repo si falta (con .gitignore e identidad local, sin usar la del usuario) y hace el commit inicial. */
-export function iniciarHistorial(mensaje = "inicial: historial de flujos") {
-  if (!HISTORIAL_ON) return Promise.resolve(estado);
+export function initHistory(mensaje = "inicial: historial de flujos") {
+  if (!HISTORY_ON) return Promise.resolve(estado);
   try {
-    fs.mkdirSync(FLUJOS_DIR, { recursive: true });
-    if (!fs.existsSync(path.join(FLUJOS_DIR, ".git"))) {
+    fs.mkdirSync(PROJECTS_DIR, { recursive: true });
+    if (!fs.existsSync(path.join(PROJECTS_DIR, ".git"))) {
       gitSync(["init", "-q", "-b", "main"]);
       journal({ accion: "git_init", actor: "sistema" });
     }
-    const gi = path.join(FLUJOS_DIR, ".gitignore");
+    const gi = path.join(PROJECTS_DIR, ".gitignore");
     if (!fs.existsSync(gi)) fs.writeFileSync(gi, IGNORE, "utf8");
     else {   // repos creados antes: agregar las entradas nuevas sin tocar las existentes
       const cur = fs.readFileSync(gi, "utf8").replace(/\r/g, "").split("\n");
@@ -106,17 +106,17 @@ export function iniciarHistorial(mensaje = "inicial: historial de flujos") {
  * Registra (y commitea) un cambio ya escrito en disco. rutas: absolutas o relativas a flujos/ (archivos o carpetas).
  * Devuelve el hash corto, o null si no hubo cambios o git fallo.
  */
-export function registrar({ accion, actor = "panel", proyecto = null, hilo = null, detalle = "", rutas = [], extra = {} }) {
+export function recordChange({ accion, actor = "panel", proyecto = null, hilo = null, detalle = "", rutas = [], extra = {} }) {
   const paths = (rutas.length ? rutas : [proyecto ?? "."]).map((p) => (path.isAbsolute(p) ? rel(p) : p) || ".");
   journal({ accion, actor, proyecto, hilo, detalle: String(detalle).slice(0, 500), rutas: paths });
-  if (!HISTORIAL_ON || !estado.ready) return null;
+  if (!HISTORY_ON || !estado.ready) return null;
   try { return commitPaths(paths, { accion, actor, proyecto, hilo, detalle, extra }); }
   catch (e) { estado.error = e.message; journal({ accion: "commit_error", actor: "sistema", detalle: e.message, rutas: paths }); return null; }
 }
 
-/** Commitea lo que cambio en flujos/ sin pasar por registrar(): ediciones de chats o a mano. */
-export function barrerExternos() {
-  if (!HISTORIAL_ON || !estado.ready) return Promise.resolve([]);
+/** Commitea lo que cambio en flujos/ sin pasar por recordChange(): ediciones de chats o a mano. */
+export function sweepExternalEdits() {
+  if (!HISTORY_ON || !estado.ready) return Promise.resolve([]);
   const out = [];
   try {
     // -z: "XY ruta\0"; en renombres/copias la ruta de origen viene como entrada siguiente, sin estado.
@@ -147,10 +147,10 @@ export function barrerExternos() {
 }
 
 let timer = null;
-export function startHistorial({ everyMs = 60_000 } = {}) {
-  if (!HISTORIAL_ON || timer) return;
-  iniciarHistorial().then(() => barrerExternos());
-  timer = setInterval(() => { barrerExternos(); }, everyMs);
+export function startHistory({ everyMs = 60_000 } = {}) {
+  if (!HISTORY_ON || timer) return;
+  initHistory().then(() => sweepExternalEdits());
+  timer = setInterval(() => { sweepExternalEdits(); }, everyMs);
   timer.unref?.();
 }
 
@@ -176,8 +176,8 @@ async function logRaw(extra, n) {
  * Un hilo se sigue a traves de sus movimientos con el trailer "Desde:" que deja mover_hilo (no con la deteccion
  * de renombres de git, que confunde hilos nuevos hechos desde la misma plantilla).
  */
-export async function historial({ proyecto = null, archivo = null, limit = 60 } = {}) {
-  if (!HISTORIAL_ON || !fs.existsSync(path.join(FLUJOS_DIR, ".git"))) return { on: false, items: [] };
+export async function listHistory({ proyecto = null, archivo = null, limit = 60 } = {}) {
+  if (!HISTORY_ON || !fs.existsSync(path.join(PROJECTS_DIR, ".git"))) return { on: false, items: [] };
   const n = Math.max(1, Math.min(500, Number(limit) || 60));
   if (!archivo) {
     const r = await logRaw(proyecto ? ["--", `${proyecto}/`] : [], n);
@@ -219,7 +219,7 @@ export async function diffCommit(hash, archivo = null) {
 }
 
 /** Contenido de un archivo en un commit (para restaurar). */
-export async function contenidoEn(hash, archivo) {
+export async function contentAt(hash, archivo) {
   if (!HASH.test(String(hash ?? "")) || !SAFE_REL(archivo)) return null;
   const r = await git(["show", `${hash}:${archivo}`], { allowFail: true });
   return r.ok ? r.stdout : null;

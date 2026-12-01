@@ -92,14 +92,14 @@ export const DATA_DIR = path.resolve(pick(resolvePath(env("DATA_DIR")), resolveP
 export const DB_PATH = path.resolve(pick(resolvePath(env("DB")), resolvePath(file.database), path.join(DATA_DIR, "panel.db")));
 
 // ---------- projects (project card + threads, with git history) ----------
-export const FLUJOS_DIR = path.resolve(pick(resolvePath(env("PROJECTS_DIR")), resolvePath(file.projectsDir), path.join(DATA_DIR, "projects")));
-export const FLUJOS_TOOLS = path.resolve(pick(resolvePath(env("TOOLS_DIR")), path.join(APP_ROOT, "tools")));
-export const HISTORIAL_ON = pick(envBool(env("PROJECTS_GIT")), file.projectsHistory, true);
+export const PROJECTS_DIR = path.resolve(pick(resolvePath(env("PROJECTS_DIR")), resolvePath(file.projectsDir), path.join(DATA_DIR, "projects")));
+export const TOOLS_DIR = path.resolve(pick(resolvePath(env("TOOLS_DIR")), path.join(APP_ROOT, "tools")));
+export const HISTORY_ON = pick(envBool(env("PROJECTS_GIT")), file.projectsHistory, true);
 export const LIMITS = { ficha: 4500, hilo: 5500, ...(file.limits ?? {}) };
-export const RESERVA_VENCE_H = Number(pick(file.reservationHours, 24));
+export const RESERVATION_HOURS = Number(pick(file.reservationHours, 24));
 
 /** Attachments sent from the panel to a chat: kept out of synced folders and deleted after `dias` days. */
-export const ADJUNTOS = {
+export const ATTACHMENTS = {
   dir: path.resolve(pick(resolvePath(env("ATTACHMENTS_DIR")), resolvePath(file.attachmentsDir), path.join(DATA_DIR, "attachments"))),
   maxBytes: 25 * 1024 * 1024,
   dias: 30,
@@ -133,7 +133,7 @@ function findClaude() {
   return null;
 }
 const defaultClaude = findClaude() ?? "claude";
-export const ESCRIBA = {
+export const SCRIBE = {
   on: pick(envBool(env("SCRIBE")), scribe.enabled, true),
   model: String(pick(env("SCRIBE_MODEL"), scribe.model, "haiku")),
   claude: pick(resolvePath(env("CLAUDE_EXE")), resolvePath(scribe.claudeExe), defaultClaude),
@@ -159,7 +159,7 @@ export const VSCODE = {
 };
 
 // Keyboard / UI Automation on existing tabs (send text, approve permissions, auto-accept). Windows only.
-export const TECLADO_ON = IS_WIN && pick(envBool(env("KEYBOARD")), file.keyboard, true);
+export const KEYBOARD_ON = IS_WIN && pick(envBool(env("KEYBOARD")), file.keyboard, true);
 
 // ---------- optional integrations ----------
 const ado = sub("azureDevOps");
@@ -177,9 +177,9 @@ export const PERMISSION_WAIT_S = Number(pick(envNum(env("PERMISSION_WAIT_S")), f
 /** What the front end needs (embedded in the HTML, no secrets). */
 export function publicConfig() {
   return {
-    perfil: PROFILE, vscode_label: VSCODE.label, flujos_dir: FLUJOS_DIR, limits: LIMITS,
-    brief_migracion: path.join(FLUJOS_TOOLS, "MIGRATION_BRIEF.md"), extractor: path.join(FLUJOS_TOOLS, "extract-transcript.cjs"),
-    historial: HISTORIAL_ON, escriba: ESCRIBA.on, teclado: TECLADO_ON,
+    perfil: PROFILE, vscode_label: VSCODE.label, flujos_dir: PROJECTS_DIR, limits: LIMITS,
+    brief_migracion: path.join(TOOLS_DIR, "MIGRATION_BRIEF.md"), extractor: path.join(TOOLS_DIR, "extract-transcript.cjs"),
+    historial: HISTORY_ON, escriba: SCRIBE.on, teclado: KEYBOARD_ON,
     // A separate VS Code instance cannot receive vscode:// links from the browser: route them through the server.
     links_via_server: !!VSCODE.userDataDir, ado: !!ADO_ORG, tags: TAGS,
   };
@@ -190,8 +190,8 @@ export function describeConfig() {
   return {
     config_file: CONFIG_FILE, config_file_found: fs.existsSync(CONFIG_FILE), profile: PROFILE, port: PORT,
     claude_home: CLAUDE_HOME, workspace_roots: WORKSPACE_ROOTS, data_dir: DATA_DIR, database: DB_PATH,
-    projects_dir: FLUJOS_DIR, scribe: ESCRIBA.on ? ESCRIBA.model : false,
-    scribe_cli: ESCRIBA.claude, scribe_cli_found: ESCRIBA.claude !== "claude" && fs.existsSync(ESCRIBA.claude), keyboard: TECLADO_ON,
+    projects_dir: PROJECTS_DIR, scribe: SCRIBE.on ? SCRIBE.model : false,
+    scribe_cli: SCRIBE.claude, scribe_cli_found: SCRIBE.claude !== "claude" && fs.existsSync(SCRIBE.claude), keyboard: KEYBOARD_ON,
     azure_devops: ADO_ORG, github: GITHUB_ON, vscode: VSCODE.exe,
   };
 }

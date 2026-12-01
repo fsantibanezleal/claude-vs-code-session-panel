@@ -23,15 +23,15 @@
  * Normalmente se levanta con scripts/panel.ps1.
  */
 import http from "node:http";
-import { CONFIG_FILE, ESCRIBA, PROFILE, PORT, FLUJOS_DIR, VERSION, WORKSPACE_ROOTS, ADO_ORG } from "../config.mjs";import { openSessionsDb } from "../sessions/index.mjs";
+import { CONFIG_FILE, SCRIBE, PROFILE, PORT, PROJECTS_DIR, VERSION, WORKSPACE_ROOTS, ADO_ORG } from "../config.mjs";import { openSessionsDb } from "../sessions/index.mjs";
 import { setMode } from "../automation/permissions.mjs";
 import { createRouter, createToken, send } from "./http.mjs";
 import * as rutasPanel from "./routes/page.mjs";
 import * as rutasSesiones from "./routes/sessions.mjs";
 import * as rutasFlujos from "./routes/projects.mjs";
 import { startAutoAccept } from "../automation/actions.mjs";
-import { startEscriba } from "../projects/scribe.mjs";
-import { startHistorial } from "../projects/history.mjs";
+import { startScribe } from "../projects/scribe.mjs";
+import { startHistory } from "../projects/history.mjs";
 
 // Crea las tablas una vez al arrancar: las lecturas posteriores son de solo lectura.
 openSessionsDb().close();
@@ -65,9 +65,9 @@ process.on("unhandledRejection", (e) => console.error(`[${new Date().toISOString
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(`[${new Date().toISOString()}] Claude session panel v${VERSION} (${PROFILE}) en http://127.0.0.1:${PORT}/`);
-  console.log(`  config: ${CONFIG_FILE} · proyectos: ${FLUJOS_DIR} · escribano: ${ESCRIBA.on ? ESCRIBA.model : "apagado"}`);
+  console.log(`  config: ${CONFIG_FILE} · proyectos: ${PROJECTS_DIR} · escribano: ${SCRIBE.on ? SCRIBE.model : "apagado"}`);
   console.log(`  raices de trabajo: ${WORKSPACE_ROOTS.length ? WORKSPACE_ROOTS.join(", ") : "(automaticas)"} · Azure DevOps: ${ADO_ORG ?? "apagado"}`);
-  startHistorial();    // flujos/ en git: commit por cambio + barrido de ediciones externas cada minuto
-  startEscriba();      // mantiene hilos/*.md desde las transcripciones
+  startHistory();    // flujos/ en git: commit por cambio + barrido de ediciones externas cada minuto
+  startScribe();      // mantiene hilos/*.md desde las transcripciones
   startAutoAccept();   // solo perfil real
 });

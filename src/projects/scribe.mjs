@@ -8,22 +8,22 @@
  * cuando ya no queda ningun chat vivo en el.
  *
  * Estado: <flujos>/.escriba.json  ·  Copias previas: <flujos>/<proyecto>/.escriba/<hilo>/<fecha>.md (ultimas 10)
- * Cada escritura queda ademas en el historial git de flujos/ con actor "escriba" (cambios.writeHiloEscriba).
- * Configuracion: config.ESCRIBA (PANEL_SCRIBE=0 o scribe.enabled=false lo apaga; scribe.model, scribe.claudeExe, scribe.cwd).
+ * Cada escritura queda ademas en el historial git de flujos/ con actor "escriba" (changes.writeThreadByScribe).
+ * Configuracion: config.SCRIBE (PANEL_SCRIBE=0 o scribe.enabled=false lo apaga; scribe.model, scribe.claudeExe, scribe.cwd).
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ESCRIBA } from "../config.mjs";
+import { SCRIBE } from "../config.mjs";
 import { collectSessions } from "../sessions/index.mjs";
-import { FLUJOS_DIR, LIMITS, listFlujos } from "./model.mjs";
-import { releaseReserva, writeFichaEscriba, writeHiloEscriba } from "./changes.mjs";
+import { PROJECTS_DIR, LIMITS, listProjects } from "./model.mjs";
+import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
 
-export const ESCRIBA_ON = ESCRIBA.on;
-const MODEL = ESCRIBA.model;
-const CLAUDE = ESCRIBA.claude;
-const CWD = ESCRIBA.cwd;      // carpeta vacia: no hay CLAUDE.md de proyecto
-const STATE_FILE = path.join(FLUJOS_DIR, ".escriba.json");
+export const SCRIBE_ON = SCRIBE.on;
+const MODEL = SCRIBE.model;
+const CLAUDE = SCRIBE.claude;
+const CWD = SCRIBE.cwd;      // carpeta vacia: no hay CLAUDE.md de proyecto
+const STATE_FILE = path.join(PROJECTS_DIR, ".escriba.json");
 const TICK_MS = 20_000, IDLE_S = 60, MIN_BYTES = 400, MAX_DELTA = 60_000, BACKOFF_MS = 5 * 60_000, KEEP = 10;
 const BUSY_STATES = new Set(["trabajando", "necesita_input"]);
 
@@ -165,7 +165,7 @@ function runClaude(prompt, system = SYSTEM, timeoutMs = 180_000) {
 
 // ---------- escritura del hilo ----------
 function backup(project, hiloFile, text) {
-  const dir = path.join(FLUJOS_DIR, project, ".escriba", hiloFile.replace(/\.md$/, ""));
+  const dir = path.join(PROJECTS_DIR, project, ".escriba", hiloFile.replace(/\.md$/, ""));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.md`), text, "utf8");
   const old = fs.readdirSync(dir).filter((f) => f.endsWith(".md")).sort();
@@ -182,7 +182,7 @@ function cleanOutput(t) {
 async function processOne(job) {
   const { sid, project, hilo, hiloFile, transcript } = job;
   const it = state.items[sid];
-  const hiloPath = path.join(FLUJOS_DIR, project, "hilos", hiloFile);
+  const hiloPath = path.join(PROJECTS_DIR, project, "hilos", hiloFile);
   running = { sid, project, hilo, since: new Date().toISOString() };
   try {
     const d = readDelta(transcript, it.offset);
@@ -208,7 +208,7 @@ async function processOne(job) {
     let mtime1 = 0; try { mtime1 = fs.statSync(hiloPath).mtimeMs; } catch {}
     if (mtime1 !== mtime0) { it.status = "reintento"; it.error = "el hilo cambio mientras se resumia"; return; }   // otro escritor: se rehace
     if (current) backup(project, hiloFile, current);
-    writeHiloEscriba(project, hiloFile, md + "\n", `chat ${sid.slice(0, 8)} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`);
+    writeThreadByScribe(project, hiloFile, md + "\n", `chat ${sid.slice(0, 8)} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`);
     Object.assign(it, { offset: d.next, size: d.size, status: "ok", result: md.length > LIMITS.hilo ? "escrito_largo" : "escrito",
       error: null, retry_at: null, last_run: new Date().toISOString(), chars: md.length });
   } finally {
@@ -235,11 +235,11 @@ function jobsFrom(flujos, sessions) {
 
 let ticking = false;
 export async function tick() {
-  if (!ESCRIBA_ON || ticking || running) return;
+  if (!SCRIBE_ON || ticking || running) return;
   ticking = true;
   try {
     const sessions = collectSessions({ hours: 168, includeArchived: true }).sessions;
-    const flujos = listFlujos(sessions);
+    const flujos = listProjects(sessions);
     const jobs = jobsFrom(flujos, sessions);
     const createdMs = Date.parse(state.created_at);
     let changed = false, next = null;
@@ -263,7 +263,7 @@ export async function tick() {
         const otherAlive = jobs.some((o) => o.project === j.project && o.hilo === j.hilo && o.sid !== j.sid && o.s.pid);
         if (!otherAlive) {
           const mine = j.reservas.filter((r) => r.hilo === j.hilo);
-          for (const r of mine) releaseReserva(j.project, r.raw, { actor: "escriba" });
+          for (const r of mine) releaseReservation(j.project, r.raw, { actor: "escriba" });
           it.released = mine.length; it.closed_at = new Date().toISOString();
         }
         it.was_alive = false; changed = true;
@@ -276,15 +276,15 @@ export async function tick() {
   } finally { ticking = false; }
 }
 
-export function startEscriba() {
-  if (!ESCRIBA_ON) return;
+export function startScribe() {
+  if (!SCRIBE_ON) return;
   fs.mkdirSync(CWD, { recursive: true });
   setInterval(() => { tick(); }, TICK_MS).unref?.();
   setTimeout(() => tick(), 3000);
 }
 
 /** "Guardar ahora": fuerza la pasada de todas las sesiones de un hilo (sin esperar los 60 s). */
-export function forceHilo(project, hilo) {
+export function forceThread(project, hilo) {
   let n = 0;
   for (const [sid, it] of Object.entries(state.items)) if (it.project === project && it.hilo === hilo) { forced.add(sid); n++; }
   setTimeout(() => tick(), 200);
@@ -292,23 +292,23 @@ export function forceHilo(project, hilo) {
 }
 
 /** Bytes de transcripcion que se resumen al asignar una sesion con «incluir lo reciente» (~2 a 4 pasadas). */
-export const TRAMO_RECIENTE = 1_500_000;
+export const RECENT_SPAN_BYTES = 1_500_000;
 
 /**
  * Prepara una sesion recien asignada a un hilo. reciente=false: solo lo que venga desde ahora.
- * reciente=true: tambien el ultimo tramo de lo ya conversado (TRAMO_RECIENTE bytes). Si ya estaba en el estado,
+ * reciente=true: tambien el ultimo tramo de lo ya conversado (RECENT_SPAN_BYTES bytes). Si ya estaba en el estado,
  * se conserva lo avanzado (no se resume dos veces).
  */
-export function sembrar(sid, { project, hilo, transcript, reciente = false } = {}) {
+export function seedSession(sid, { project, hilo, transcript, reciente = false } = {}) {
   if (!sid || !transcript || state.items[sid]) return { ok: true, ya: !!state.items[sid] };
   let size = 0; try { size = fs.statSync(transcript).size; } catch { return { ok: false, reason: "sin_transcripcion" }; }
-  state.items[sid] = { project, hilo, offset: reciente ? Math.max(0, size - TRAMO_RECIENTE) : size, size, status: "nuevo", seeded: reciente ? "reciente" : "desde_ahora" };
+  state.items[sid] = { project, hilo, offset: reciente ? Math.max(0, size - RECENT_SPAN_BYTES) : size, size, status: "nuevo", seeded: reciente ? "reciente" : "desde_ahora" };
   saveState();
   return { ok: true, pendiente_kb: Math.round((size - state.items[sid].offset) / 1024) };
 }
 
 /** Fuerza la pasada de una sola sesion (boton «Guardar y cerrar» / «Terminar»). */
-export function forceSesion(sid) {
+export function forceSession(sid) {
   const it = state.items[sid];
   if (!it) return { ok: false, reason: "sin_hilo" };
   // Con menos de MIN_BYTES pendientes el tick nunca la procesa: no dejarla «en cola» para siempre.
@@ -319,17 +319,17 @@ export function forceSesion(sid) {
 }
 
 /** Estado del escribano para una sesion: cuanto falta y si esta corriendo. */
-export function estadoSesion(sid) {
+export function sessionScribeStatus(sid) {
   const it = state.items[sid];
-  if (!it) return { on: ESCRIBA_ON, conocida: false };
+  if (!it) return { on: SCRIBE_ON, conocida: false };
   const pend = Math.max(0, (it.size ?? 0) - (it.offset ?? 0));
-  return { on: ESCRIBA_ON, conocida: true, project: it.project, hilo: it.hilo, pendiente_kb: Math.round(pend / 1024),
+  return { on: SCRIBE_ON, conocida: true, project: it.project, hilo: it.hilo, pendiente_kb: Math.round(pend / 1024),
     al_dia: pend < MIN_BYTES, corriendo: running?.sid === sid, en_cola: forced.has(sid), status: it.status, error: it.error ?? null,
     last_run: it.last_run ?? null, result: it.result ?? null };
 }
 
 /** Relee los tamaños de las transcripciones (para «Terminar»: lo ultimo que se dijo debe entrar en la pasada). */
-export async function refrescar() { await tick(); }
+export async function refresh() { await tick(); }
 
 // ---------- consolidacion de la ficha («Terminar sesion») ----------
 const FICHA_SYSTEM = `Eres el escribano de un pseudoproyecto de trabajo. Mantienes al dia la FICHA del proyecto (su estado vivo) a partir de la bitacora de un hilo recien actualizada. Escribes en espanol, conciso, con datos literales. Nunca inventas ni deduces.`;
@@ -379,10 +379,10 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
  * ficha si alguien la cambio mientras se resumia y se guarda copia en <proyecto>/.escriba/_ficha/.
  * Devuelve { ok, result: "escrita" | "sin_cambios", chars?, cost? } o { ok:false, reason }.
  */
-export async function consolidarFicha(project, hiloFile, { sid = "" } = {}) {
-  if (!ESCRIBA_ON) return { ok: false, reason: "escriba_apagado" };
-  const fichaPath = path.join(FLUJOS_DIR, project, "ficha.md");
-  const hiloPath = path.join(FLUJOS_DIR, project, "hilos", hiloFile);
+export async function consolidateCard(project, hiloFile, { sid = "" } = {}) {
+  if (!SCRIBE_ON) return { ok: false, reason: "escriba_apagado" };
+  const fichaPath = path.join(PROJECTS_DIR, project, "ficha.md");
+  const hiloPath = path.join(PROJECTS_DIR, project, "hilos", hiloFile);
   const t0 = Date.now();
   while ((running || ticking) && Date.now() - t0 < 240_000) await sleep(500);
   if (running || ticking) return { ok: false, reason: "escriba_ocupado" };
@@ -406,7 +406,7 @@ export async function consolidarFicha(project, hiloFile, { sid = "" } = {}) {
     }
     if (!md.startsWith("# ") || md.length < 400) return { ok: false, reason: "respuesta_no_valida", error: clip(out, 160) };
     if (md.length > LIMITS.ficha * 1.25) return { ok: false, reason: "demasiado_larga", chars: md.length };
-    // Reservas: siempre las originales (las libera releaseReserva, no el modelo).
+    // Reservas: siempre las originales (las libera releaseReservation, no el modelo).
     const res0 = seccion(ficha, "en curso");
     if (res0) md = reponerSeccion(md, "en curso", res0.text);
     // Tabla de hilos: no puede perder filas.
@@ -420,7 +420,7 @@ export async function consolidarFicha(project, hiloFile, { sid = "" } = {}) {
     let mtime1 = 0; try { mtime1 = fs.statSync(fichaPath).mtimeMs; } catch {}
     if (mtime1 !== mtime0) return { ok: false, reason: "ficha_cambio" };
     backup(project, "_ficha.md", ficha);
-    writeFichaEscriba(project, md + "\n", `desde hilo ${hilo}${sid ? ` · chat ${sid.slice(0, 8)}` : ""} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`);
+    writeCardByScribe(project, md + "\n", `desde hilo ${hilo}${sid ? ` · chat ${sid.slice(0, 8)}` : ""} · ${md.length} caracteres · US$ ${r.cost.toFixed(4)}`);
     return { ok: true, result: "escrita", chars: md.length, over: md.length > LIMITS.ficha, cost: r.cost };
   } finally {
     running = null;
@@ -435,12 +435,12 @@ export function annotate(flujos) {
     const last = items.map((it) => it.last_run).filter(Boolean).sort().at(-1) ?? null;
     const err = items.find((it) => it.status === "error");
     h.escriba = {
-      on: ESCRIBA_ON, last_run: last, pending_kb: Math.round(pending / 1024), sessions: items.length,
+      on: SCRIBE_ON, last_run: last, pending_kb: Math.round(pending / 1024), sessions: items.length,
       running: running?.project === p.slug && running?.hilo === h.name,
       error: err?.error ?? null, cost_usd: Math.round(items.reduce((a, it) => a + (it.cost_usd ?? 0), 0) * 1e4) / 1e4,
       passes: items.reduce((a, it) => a + (it.passes ?? 0), 0), forced: items.some((it) => forced.has(it.sid)),
     };
   }
-  flujos.escriba = { on: ESCRIBA_ON, model: MODEL, running };
+  flujos.escriba = { on: SCRIBE_ON, model: MODEL, running };
   return flujos;
 }

@@ -1,7 +1,7 @@
 /**
  * Teclado sobre pestanas de VS Code ya abiertas: enviar texto (enviar.ps1), responder dialogos de permiso
  * (aprobar.ps1) y la aceptacion automatica por sesion. Todo pasa por una sola cola: dos acciones simultaneas
- * pelearian por el foco y el portapapeles. Desactivado fuera de Windows o con config.keyboard = false (config.TECLADO_ON).
+ * pelearian por el foco y el portapapeles. Desactivado fuera de Windows o con config.keyboard = false (config.KEYBOARD_ON).
  */
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import { TECLADO_ON } from "../config.mjs";
+import { KEYBOARD_ON } from "../config.mjs";
 import { collectSessions, pendingRequest } from "../sessions/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -46,7 +46,7 @@ async function runPs(script, payload, timeout = 20000) {
 /** Pega y envia texto en la pestana abierta de una sesion (la extension ignora ?prompt= si la pestana existe). */
 export function sendToSession(id, text) {
   return serial(async () => {
-    if (!TECLADO_ON) return { ok: false, reason: "keyboard_disabled" };
+    if (!KEYBOARD_ON) return { ok: false, reason: "keyboard_disabled" };
     const t = String(text ?? "").trim();
     if (!t) return { ok: false, reason: "no_text" };
     if (t.length > 20000) return { ok: false, reason: "too_long" };
@@ -65,7 +65,7 @@ export function sendToSession(id, text) {
  */
 export function closeSession(id) {
   return serial(async () => {
-    if (!TECLADO_ON) return { ok: false, reason: "keyboard_disabled" };
+    if (!KEYBOARD_ON) return { ok: false, reason: "keyboard_disabled" };
     const { s, error } = liveVsSession(id);
     if (error) return { ok: false, reason: error };
     const out = await runPs("close-tab.ps1", { titles: [s.title, s.auto_title].filter(Boolean), session: id, open_url: s.open_url }, 25000);
@@ -78,7 +78,7 @@ const VALID_KEY = /^([1-9]|esc|enter|tab|down|up|space|[a-z])$/;
 /** Responde el dialogo de permiso/pregunta: enfoca la pestana, verifica el titulo y pulsa (no salta politicas). */
 export function pressKeys(id, { keys, options } = {}) {
   return serial(async () => {
-    if (!TECLADO_ON) return { ok: false, reason: "keyboard_disabled" };
+    if (!KEYBOARD_ON) return { ok: false, reason: "keyboard_disabled" };
     const opts = Array.isArray(options) ? options.map((o) => String(o)).filter((o) => o.trim()).slice(0, 8) : [];
     const ks = (Array.isArray(keys) ? keys : []).map((k) => String(k).toLowerCase()).filter((k) => VALID_KEY.test(k)).slice(0, 4);
     if (!ks.length && !opts.length) return { ok: false, reason: "no_keys" };
@@ -121,6 +121,6 @@ async function autoAcceptTick() {
 }
 
 export function startAutoAccept() {
-  if (!TECLADO_ON) return;
+  if (!KEYBOARD_ON) return;
   setInterval(() => { autoAcceptTick().catch(() => {}); }, 3500);
 }

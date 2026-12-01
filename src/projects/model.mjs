@@ -1,14 +1,14 @@
 /**
  * Pseudoproyectos — lectura. flujos/<proyecto>/ficha.md + hilos/*.md, cruzados con las sesiones de Claude Code.
  * Las escrituras estan en cambios.mjs (todas pasan por el historial en git).
- * Formato de reserva: "- [AAAA-MM-DD HH:MM] hilo · repo/ruta · motivo". Vence a las RESERVA_VENCE_H horas.
+ * Formato de reserva: "- [AAAA-MM-DD HH:MM] hilo · repo/ruta · motivo". Vence a las RESERVATION_HOURS horas.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { CLAUDE_HOME, FLUJOS_DIR, LIMITS, RESERVA_VENCE_H as STALE_H } from "../config.mjs";
+import { CLAUDE_HOME, PROJECTS_DIR, LIMITS, RESERVATION_HOURS as STALE_H } from "../config.mjs";
 import { openUrl, summarizeTranscript } from "../sessions/index.mjs";
 
-export { FLUJOS_DIR, LIMITS };
+export { PROJECTS_DIR, LIMITS };
 export const SLUG = /^[\w.-]+$/;
 
 export const read = (p) => { try { return fs.readFileSync(p, "utf8").replace(/\r/g, ""); } catch { return null; } };
@@ -55,7 +55,7 @@ function parseHilosTable(lines) {
 export const META_FILE = "proyecto.json";
 export function readMeta(slug) {
   let m = {};
-  try { m = JSON.parse(fs.readFileSync(path.join(FLUJOS_DIR, slug, META_FILE), "utf8")); } catch {}
+  try { m = JSON.parse(fs.readFileSync(path.join(PROJECTS_DIR, slug, META_FILE), "utf8")); } catch {}
   const etiquetas = Array.isArray(m.etiquetas) ? m.etiquetas.filter((t) => typeof t === "string") : [];
   const historias = Array.isArray(m.historias) ? m.historias.filter((h) => Number.isInteger(h?.id)) : [];
   // Sesiones asignadas a mano desde el panel (una sesion pertenece a un solo proyecto).
@@ -94,8 +94,8 @@ function sesionArchivada(prefix) {
 }
 
 /** sesion (minuscula) -> { project, hilo } de todas las asignaciones hechas en el panel. */
-export function mapaAsignadas(slugs) {
-  if (!slugs) { try { slugs = fs.readdirSync(FLUJOS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name); } catch { slugs = []; } }
+export function assignmentMap(slugs) {
+  if (!slugs) { try { slugs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name); } catch { slugs = []; } }
   const map = new Map();
   for (const slug of slugs) for (const c of readMeta(slug).chats) map.set(c.id.toLowerCase(), { project: slug, hilo: c.hilo ?? null, asignada: c.asignada ?? null });
   return map;
@@ -108,13 +108,13 @@ function sessionInfo(prefix, sessions) {
   return { session_id: s.session_id, title: s.title, state: s.state, alive: !!s.pid, open_url: s.open_url, last_activity: s.last_activity };
 }
 
-export function listFlujos(sessions = []) {
+export function listProjects(sessions = []) {
   let dirs = [];
-  try { dirs = fs.readdirSync(FLUJOS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && SLUG.test(d.name) && !d.name.startsWith(".")); } catch {}
+  try { dirs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory() && SLUG.test(d.name) && !d.name.startsWith(".")); } catch {}
   const projects = [];
-  const asignadas = mapaAsignadas(dirs.map((d) => d.name));
+  const asignadas = assignmentMap(dirs.map((d) => d.name));
   for (const d of dirs) {
-    const base = path.join(FLUJOS_DIR, d.name);
+    const base = path.join(PROJECTS_DIR, d.name);
     const ficha = read(path.join(base, "ficha.md"));
     if (ficha === null) continue;
     const secs = sections(ficha);
@@ -183,5 +183,5 @@ export function listFlujos(sessions = []) {
   }
   projects.sort((a, b) => (b.reservas.filter((r) => !r.stale).length - a.reservas.filter((r) => !r.stale).length)
     || Date.parse(b.ficha_mtime ?? 0) - Date.parse(a.ficha_mtime ?? 0));
-  return { dir: FLUJOS_DIR, limits: LIMITS, stale_hours: STALE_H, projects, generated_at: new Date().toISOString() };
+  return { dir: PROJECTS_DIR, limits: LIMITS, stale_hours: STALE_H, projects, generated_at: new Date().toISOString() };
 }

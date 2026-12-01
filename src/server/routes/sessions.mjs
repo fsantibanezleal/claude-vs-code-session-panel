@@ -10,7 +10,7 @@
  *   GET  /api/sesiones/<id>/pendiente  que espera + clasificacion
  *   POST /api/sesiones/<id>/meta       { pinned?, archived?, note?, custom_title?, seen?, auto_accept? }
  *   POST /api/sesiones/<id>/enviar     { text }          (teclado.mjs; desactivado si config.keyboard = false)
- *   POST /api/sesiones/<id>/adjunto?name=  (cuerpo binario, 25 MB) → { path } en ADJUNTOS.dir (adjuntos.mjs)
+ *   POST /api/sesiones/<id>/adjunto?name=  (cuerpo binario, 25 MB) → { path } en ATTACHMENTS.dir (attachments.mjs)
  *   POST /api/sesiones/<id>/cerrar     (teclado.mjs: enfoca su pestaña, verifica el titulo y pulsa Ctrl+F4)
  *   GET  /api/choques?ruta=&horas=     sesiones abiertas que tocan el mismo archivo o repo (choques.mjs)
  *   POST /api/sesiones/<id>/responder { keys | options } (teclado.mjs; desactivado si config.keyboard = false)
@@ -26,10 +26,10 @@ import { dailyMarkdown } from "../../activity/daily.mjs";
 import { WAIT_SECS, assessRisk, decide, getHookSeen, getMode, listRequests, setMode } from "../../automation/permissions.mjs";
 import { num } from "../http.mjs";
 import { closeSession, pressKeys, sendToSession } from "../../automation/actions.mjs";
-import { detectarChoques, marcarRepos } from "../../activity/clashes.mjs";
-import { guardarAdjunto } from "../../sessions/attachments.mjs";
+import { detectClashes, markRepos } from "../../activity/clashes.mjs";
+import { saveAttachment } from "../../sessions/attachments.mjs";
 import { buscarArchivo, revelar } from "../../automation/reveal.mjs";
-import { ADJUNTOS } from "../../config.mjs";
+import { ATTACHMENTS } from "../../config.mjs";
 
 const SID = "([0-9a-f-]{36})";
 const sid = (suffix) => new RegExp(`^\\/api\\/sesiones\\/${SID}\\/${suffix}$`, "i");
@@ -42,11 +42,11 @@ export function register(router) {
       staleHours: num(c.query.get("pausa_h"), undefined, 0.25, 168),
       conflictHours: num(c.query.get("conflicto_h"), undefined, 1, 168),
     });
-    marcarRepos(data.sessions, detectarChoques(data.sessions));
+    markRepos(data.sessions, detectClashes(data.sessions));
     c.json(200, data);
   });
   // Chequeo previo de un chat antes de editar (regla 2): ¿hay otra sesion abierta tocando ese repo o archivo?
-  router.get("/api/choques", (c) => c.json(200, { choques: detectarChoques(collectSessions({ hours: 48 }).sessions,
+  router.get("/api/choques", (c) => c.json(200, { choques: detectClashes(collectSessions({ hours: 48 }).sessions,
     { ruta: c.query.get("ruta"), horas: num(c.query.get("horas"), undefined, 1, 72) }) }));
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
   router.get("/api/actividad", (c) => {
@@ -79,7 +79,7 @@ export function register(router) {
   // Fila de cualquier sesion (aunque sea vieja): para abrir su conversacion en el panel desde Proyectos.
   router.get(sid("fila"), (c) => {
     const row = sessionRow(c.params[0]);
-    if (row) marcarRepos([row], []);
+    if (row) markRepos([row], []);
     c.json(row ? 200 : 404, row ?? { error: "Sesión no encontrada" });
   });
   router.get(sid("pendiente"), (c) => {
@@ -89,8 +89,8 @@ export function register(router) {
   });
   router.post(sid("meta"), (c) => c.json(200, setSessionMeta(c.params[0], c.body)));
   router.post(sid("enviar"), async (c) => c.json(200, await sendToSession(c.params[0], String(c.body.text ?? ""))), { limit: 64 * 1024 });
-  router.post(sid("adjunto"), (c) => c.json(200, guardarAdjunto(c.params[0], c.query.get("name"), c.body)),
-    { limit: ADJUNTOS.maxBytes, raw: true });
+  router.post(sid("adjunto"), (c) => c.json(200, saveAttachment(c.params[0], c.query.get("name"), c.body)),
+    { limit: ATTACHMENTS.maxBytes, raw: true });
   // Abrir la carpeta de un archivo que la sesion menciona (lo ubica por nombre en sus documentos o su transcripcion).
   router.post(sid("revelar"), (c) => {
     const p = buscarArchivo(c.params[0], c.body.nombre);

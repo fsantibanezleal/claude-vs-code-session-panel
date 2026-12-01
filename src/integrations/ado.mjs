@@ -7,11 +7,11 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { ADO_ORG, FLUJOS_DIR } from "../config.mjs";
+import { ADO_ORG, PROJECTS_DIR } from "../config.mjs";
 import { azJson } from "./exec.mjs";
 
 export { ADO_ORG };
-const CACHE = path.join(FLUJOS_DIR, ".ado.json");
+const CACHE = path.join(PROJECTS_DIR, ".ado.json");
 const TTL_MS = 6 * 3600 * 1000;
 const ERR_RETRY_MS = 10 * 60 * 1000;
 
@@ -20,7 +20,7 @@ const cola = new Set();
 let corriendo = false;
 let lector = null;   // inyectable en pruebas: async (id) => { type, title, state, assigned }
 
-export const urlDe = (id) => (ADO_ORG ? `${ADO_ORG}/_workitems/edit/${id}` : null);
+export const workItemUrl = (id) => (ADO_ORG ? `${ADO_ORG}/_workitems/edit/${id}` : null);
 
 function cargar() {
   if (cache) return cache;
@@ -32,7 +32,7 @@ function guardar() {
 }
 
 /** Cambia el lector de ADO (pruebas). */
-export function setLector(fn) { lector = fn; cache = {}; }
+export function setReader(fn) { lector = fn; cache = {}; }
 
 async function leerAdo(id) {
   if (lector) return lector(id);
@@ -47,15 +47,15 @@ async function leerAdo(id) {
 }
 
 /** Lee un work item ahora (al vincularlo) y actualiza la cache. Nunca lanza: devuelve { error } si falla. */
-export async function consultar(id) {
+export async function fetchWorkItem(id) {
   cargar();
   try {
-    const info = { id, ...(await leerAdo(id)), url: urlDe(id), at: new Date().toISOString() };
+    const info = { id, ...(await leerAdo(id)), url: workItemUrl(id), at: new Date().toISOString() };
     cache[id] = info;
     guardar();
     return info;
   } catch (e) {
-    const prev = cache[id] ?? { id, url: urlDe(id) };
+    const prev = cache[id] ?? { id, url: workItemUrl(id) };
     cache[id] = { ...prev, error: String(e.message ?? e).slice(0, 300), error_at: new Date().toISOString() };
     guardar();
     return cache[id];
@@ -75,15 +75,15 @@ async function bombear() {
     while (cola.size) {
       const id = cola.values().next().value;
       cola.delete(id);
-      await consultar(id);
+      await fetchWorkItem(id);
     }
   } finally { corriendo = false; }
 }
 
 /** Info conocida de cada id (desde la cache) y encola el refresco de lo vencido. */
-export function infoDe(ids) {
+export function workItemInfo(ids) {
   cargar();
-  const out = ids.map((id) => cache[id] ?? { id, url: urlDe(id) });
+  const out = ids.map((id) => cache[id] ?? { id, url: workItemUrl(id) });
   if (!ADO_ORG && !lector) return out;   // integracion apagada: nada que refrescar
   for (const id of ids) if (vencido(cache[id])) cola.add(id);
   if (cola.size) bombear();

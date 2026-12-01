@@ -9,7 +9,7 @@
  *   +1  palabra del titulo del proyecto en el titulo o primer mensaje de la sesion (maximo 3)
  */
 import path from "node:path";
-import { DEPRIORITIZED_REPOS, FLUJOS_DIR, STOPWORDS } from "../config.mjs";
+import { DEPRIORITIZED_REPOS, PROJECTS_DIR, STOPWORDS } from "../config.mjs";
 import { locate } from "../sessions/workspace.mjs";
 import { abIds, norm } from "./model.mjs";
 
@@ -19,7 +19,7 @@ const VACIAS = new Set(["proyecto", "sesion", "sesiones", "datos", "claude", "va
 const palabras = (s) => new Set([...norm(String(s ?? "")).matchAll(PALABRA)].map((m) => m[0]).filter((w) => !VACIAS.has(w)));
 // Repos de control (config.deprioritizedRepos): los citan casi todas las fichas, no distinguen proyectos.
 const GENERICOS = DEPRIORITIZED_REPOS;
-const FLUJOS_LOW = path.resolve(FLUJOS_DIR).toLowerCase() + path.sep;
+const FLUJOS_LOW = path.resolve(PROJECTS_DIR).toLowerCase() + path.sep;
 /** Carpetas de 2 niveles que la sesion edito dentro de un repo ("src/server", "databricks/pipeline"). */
 function carpetasEditadas(s) {
   const out = new Set();
@@ -70,9 +70,9 @@ function puntuar(s, f) {
 
 /**
  * Para cada sesion: { project, hilo, via } si ya pertenece a un proyecto (asignada, lo nombra o cita su US),
- * o { sugerencias: [...] } si no. `flujos` = listFlujos(sessions).
+ * o { sugerencias: [...] } si no. `flujos` = listProjects(sessions).
  */
-export function asignaciones(sessions, flujos) {
+export function suggestAssignments(sessions, flujos) {
   const out = {};
   const dueno = new Map();
   for (const p of flujos.projects) for (const c of p.chats ?? []) {

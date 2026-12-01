@@ -9,19 +9,19 @@
  * Solo lectura: usa edited_files de cada sesion (lo que Claude escribio con Edit/Write segun su transcripcion).
  */
 import path from "node:path";
-import { FLUJOS_DIR } from "../config.mjs";
+import { PROJECTS_DIR } from "../config.mjs";
 import { locate } from "../sessions/workspace.mjs";
 
-export const CHOQUE_HORAS = 12;
+export const CLASH_HOURS = 12;
 
 /** Ruta absoluta -> { repo, rel } si esta bajo alguna raiz de trabajo (config.workspaceRoots o aprendidas). */
-export function repoDe(file) {
+export function repoOf(file) {
   if (!file) return null;
   const r = locate(String(file));
   return r ? { repo: r.repo, rel: r.rel } : null;
 }
 
-const FLUJOS_LOW = path.resolve(FLUJOS_DIR).toLowerCase() + path.sep;
+const FLUJOS_LOW = path.resolve(PROJECTS_DIR).toLowerCase() + path.sep;
 /** La carpeta de proyectos la escriben todas las sesiones a proposito (reservas, hilos): no genera choques. */
 const enFlujos = (file) => path.resolve(String(file)).toLowerCase().startsWith(FLUJOS_LOW);
 
@@ -32,7 +32,7 @@ const resumen = (s, archivos) => ({ session_id: s.session_id, title: s.title, st
  * Lista de choques. `ruta` (opcional) filtra los que tocan ese repo o archivo (para el chequeo previo de un chat).
  * La carpeta de proyectos (config.projectsDir) no cuenta: la escriben todos a proposito (reservas, hilos).
  */
-export function detectarChoques(sessions, { horas = CHOQUE_HORAS, ruta = null } = {}) {
+export function detectClashes(sessions, { horas = CLASH_HOURS, ruta = null } = {}) {
   const limite = Date.now() - horas * 3600e3;
   const porRepo = new Map(), porArchivo = new Map();
   for (const s of sessions) {
@@ -42,7 +42,7 @@ export function detectarChoques(sessions, { horas = CHOQUE_HORAS, ruta = null } 
       if (!e.file || enFlujos(e.file)) continue;
       // Same file = clash even outside the workspace roots (sessions started in the home folder teach no root:
       // found on a clean VM). Outside the roots it is named "<folder>/<file>" and there is no repo-level clash.
-      const located = repoDe(e.file);
+      const located = repoOf(e.file);
       const r = located ?? { repo: path.basename(path.dirname(e.file)), rel: path.basename(e.file) };
       const k = e.file.toLowerCase().replace(/\\/g, "/");
       if (!porArchivo.has(k)) porArchivo.set(k, { file: `${r.repo}/${r.rel}`, sesiones: new Map() });
@@ -79,7 +79,7 @@ function tocaRuta(c, ruta) {
 }
 
 /** Agrega a cada sesion sus choques de repo (los de archivo ya vienen en s.conflicts desde core). */
-export function marcarRepos(sessions, choques) {
+export function markRepos(sessions, choques) {
   for (const s of sessions) s.repo_choques = [];
   const byId = new Map(sessions.map((s) => [s.session_id, s]));
   for (const c of choques) {
