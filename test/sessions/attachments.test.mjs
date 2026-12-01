@@ -9,7 +9,7 @@ const SID = "0123abcd-0000-4000-8000-00000000abcd";
 
 test("adjuntos: guarda dentro de la carpeta de la sesion, sin escaparse", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "adj-"));
-  const r = saveAttachment(SID, "..\..\evil.png", Buffer.from("x"), { dir });
+  const r = saveAttachment(SID, "..\\..\\evil.png", Buffer.from("x"), { dir });
   assert.equal(r.ok, true);
   assert.equal(path.dirname(r.path), path.join(dir, SID));
   assert.match(path.basename(r.path), /^\d{8}-\d{6}_evil\.png$/);
