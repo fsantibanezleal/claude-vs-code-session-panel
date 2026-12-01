@@ -18,9 +18,46 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * The details of an uncaught exception in a DevTools event.
+ * @typedef {{ url?: string, lineNumber?: number, text?: string, exception?: { description?: string } }} ExceptionDetails
+ */
+
+/**
+ * The params of a DevTools protocol event; which fields are set depends on the event.
+ * @typedef {object} CdpEvent
+ * @property {ExceptionDetails} [exceptionDetails] Runtime.exceptionThrown
+ * @property {string} [type] Runtime.consoleAPICalled: error, assert, log...
+ * @property {{ value?: unknown, description?: string }[]} [args] Runtime.consoleAPICalled
+ * @property {{ level?: string, source?: string, text?: string, url?: string }} [entry] Log.entryAdded
+ * @property {string} [requestId] Network events
+ * @property {{ url: string }} [request] Network.requestWillBeSent
+ * @property {boolean} [canceled] Network.loadingFailed
+ * @property {string} [errorText] Network.loadingFailed
+ * @property {{ status: number, url: string }} [response] Network.responseReceived
+ */
+
+/**
+ * The result of a DevTools command; Runtime.evaluate puts its value in result.value.
+ * @typedef {{ result?: { value?: unknown }, [key: string]: unknown }} CdpReply
+ */
+
+/**
+ * A DevTools protocol session over a WebSocket.
+ * @typedef {object} CdpSession
+ * @property {(method: string, params?: Record<string, unknown>) => Promise<CdpReply>} send
+ * @property {(method: string, fn: (params: CdpEvent) => void) => void} on
+ * @property {(method: string, ms: number) => Promise<CdpEvent>} once resolves with the first such event, or rejects after `ms`
+ * @property {() => void} close
+ */
+
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
 /** First Chromium-based browser found: PANEL_BROWSER, then Chrome, then Edge (per-machine and per-user installs). */
+/**
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string | null}
+ */
 export function findBrowser(env = process.env) {
   const candidates = [
     env.PANEL_BROWSER,
@@ -32,12 +69,19 @@ export function findBrowser(env = process.env) {
   return candidates.find((p) => fs.existsSync(p)) ?? null;
 }
 
+/**
+ * @param {string} wsUrl
+ * @returns {Promise<CdpSession>}
+ */
 function connect(wsUrl) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(wsUrl);
     let nextId = 0;
+    /** @type {Map<number, { resolve: (reply: CdpReply) => void, reject: (e: Error) => void }>} */
     const pending = new Map();
+    /** @type {Map<string, ((params: CdpEvent) => void)[]>} */
     const handlers = new Map();
+    /** @type {CdpSession["on"]} */
     const on = (method, fn) => handlers.set(method, [...(handlers.get(method) ?? []), fn]);
     ws.onmessage = (ev) => {
       const m = JSON.parse(String(ev.data));
@@ -55,26 +99,33 @@ function connect(wsUrl) {
     ws.onopen = () =>
       resolve({
         send: (method, params = {}) =>
-          new Promise((res, rej) => {
-            const id = ++nextId;
-            pending.set(id, { resolve: res, reject: rej });
-            ws.send(JSON.stringify({ id, method, params }));
-          }),
+          /** @type {Promise<CdpReply>} */ (
+            new Promise((res, rej) => {
+              const id = ++nextId;
+              pending.set(id, { resolve: res, reject: rej });
+              ws.send(JSON.stringify({ id, method, params }));
+            })
+          ),
         on,
         once: (method, ms) =>
-          new Promise((res, rej) => {
-            const timer = setTimeout(() => rej(new Error(`timeout waiting for ${method}`)), ms);
-            on(method, (p) => {
-              clearTimeout(timer);
-              res(p);
-            });
-          }),
+          /** @type {Promise<CdpEvent>} */ (
+            new Promise((res, rej) => {
+              const timer = setTimeout(() => rej(new Error(`timeout waiting for ${method}`)), ms);
+              on(method, (p) => {
+                clearTimeout(timer);
+                res(p);
+              });
+            })
+          ),
         close: () => ws.close(),
       });
   });
 }
 
-/** Stops every process whose command line contains `profileDir` (only this run uses that path); Windows only. */
+/**
+ * Stops every process whose command line contains `profileDir` (only this run uses that path); Windows only.
+ * @param {string} profileDir
+ */
 function stopByProfile(profileDir) {
   if (process.platform !== "win32") return;
   const needle = profileDir.replace(/'/g, "''");
@@ -88,11 +139,17 @@ function stopByProfile(profileDir) {
   });
 }
 
-const describe = (d) => {
+const describe = (/** @type {ExceptionDetails | undefined} */ d) => {
   const where = d?.url ? ` (${d.url.replace(/^https?:\/\/[^/]+/, "")}:${(d.lineNumber ?? 0) + 1})` : "";
   return `${d?.exception?.description ?? d?.text ?? "exception"}${where}`.split("\n")[0];
 };
 
+/**
+ * Loads `url` in a throwaway headless browser and reports what went wrong on the page.
+ * @param {string} url
+ * @param {{ exe: string, profileDir: string, evaluate?: string, settleMs?: number, timeoutMs?: number }} opts
+ * @returns {Promise<{ problems: { exceptions: string[], console: string[], failed: string[], http: string[] }, facts: unknown }>}
+ */
 export async function loadInBrowser(url, { exe, profileDir, evaluate = "null", settleMs = 6000, timeoutMs = 30_000 }) {
   fs.mkdirSync(profileDir, { recursive: true });
   const proc = spawn(
@@ -129,22 +186,23 @@ export async function loadInBrowser(url, { exe, profileDir, evaluate = "null", s
     const page = await connect(target.webSocketDebuggerUrl);
     /** @type {{ exceptions: string[], console: string[], failed: string[], http: string[] }} */
     const problems = { exceptions: [], console: [], failed: [], http: [] };
+    /** @type {Map<string, string>} */
     const urls = new Map();
     page.on("Runtime.exceptionThrown", (p) => problems.exceptions.push(describe(p.exceptionDetails)));
     page.on("Runtime.consoleAPICalled", (p) => {
       if (p.type === "error" || p.type === "assert")
-        problems.console.push(p.args.map((a) => a.value ?? a.description ?? "").join(" "));
+        problems.console.push((p.args ?? []).map((a) => a.value ?? a.description ?? "").join(" "));
     });
     page.on("Log.entryAdded", (p) => {
-      if (p.entry.level === "error")
+      if (p.entry?.level === "error")
         problems.console.push(`${p.entry.source}: ${p.entry.text} ${p.entry.url ?? ""}`.trim());
     });
-    page.on("Network.requestWillBeSent", (p) => urls.set(p.requestId, p.request.url));
+    page.on("Network.requestWillBeSent", (p) => urls.set(p.requestId ?? "", p.request?.url ?? ""));
     page.on("Network.loadingFailed", (p) => {
-      if (!p.canceled) problems.failed.push(`${p.errorText} ${urls.get(p.requestId) ?? ""}`.trim());
+      if (!p.canceled) problems.failed.push(`${p.errorText} ${urls.get(p.requestId ?? "") ?? ""}`.trim());
     });
     page.on("Network.responseReceived", (p) => {
-      if (p.response.status >= 400) problems.http.push(`${p.response.status} ${p.response.url}`);
+      if (p.response && p.response.status >= 400) problems.http.push(`${p.response.status} ${p.response.url}`);
     });
     for (const domain of ["Runtime", "Log", "Network", "Page"]) await page.send(`${domain}.enable`);
     const loaded = page.once("Page.loadEventFired", timeoutMs);

@@ -44,6 +44,7 @@ if (!file) {
   console.error(`no encontrada: ${id}`);
   process.exit(2);
 }
+/** @param {string} s */
 const strip = (s) =>
   s
     .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "")

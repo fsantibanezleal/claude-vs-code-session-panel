@@ -71,7 +71,7 @@ function writeFixture() {
   const slug = path.resolve(workDir).replace(/[^A-Za-z0-9]/g, "-");
   const dir = path.join(claudeHome, "projects", slug);
   fs.mkdirSync(dir, { recursive: true });
-  const at = (agoMs) => new Date(now - agoMs).toISOString();
+  const at = (/** @type {number} */ agoMs) => new Date(now - agoMs).toISOString();
   const base = { sessionId: sid, cwd: workDir, isSidechain: false };
   const lines = [
     {
@@ -98,7 +98,9 @@ function writeFixture() {
 }
 
 // ---------- isolated environment ----------
+/** @returns {NodeJS.ProcessEnv} */
 function isolatedEnv() {
+  /** @type {NodeJS.ProcessEnv} */
   const env = {};
   for (const [k, v] of Object.entries(process.env)) {
     if (/^PANEL_/i.test(k) || /^(ADO_ORG_URL|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)$/i.test(k)) continue;
@@ -130,8 +132,12 @@ const freePort = () =>
 
 /**
  * @typedef {{ method?: string, url?: string, headers?: Record<string, string>, body?: string | null, host?: string | null }} Req
+ * The fields of the JSON answers the probes read; every one is optional because a probe also checks error answers.
+ * @typedef {{ escriba?: boolean, teclado?: boolean, claude_home?: string, data_dir?: string,
+ *   sessions?: { session_id: string }[], turns?: unknown[], note?: string, available?: boolean, all?: boolean,
+ *   ok?: boolean, reason?: string }} ResponseJson
  * @typedef {{ status: number, ms: number, headers?: import("node:http").IncomingHttpHeaders, type?: string, text?: string,
- *   json?: any, error?: string }} Res
+ *   json?: ResponseJson | null, error?: string }} Res
  * @param {number} port @param {Req} [opts] @returns {Promise<Res>}
  */
 function request(port, { method = "GET", url = "/", headers = {}, body = null, host = null } = {}) {
@@ -151,6 +157,7 @@ function request(port, { method = "GET", url = "/", headers = {}, body = null, h
         },
       },
       (res) => {
+        /** @type {Buffer[]} */
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
@@ -181,8 +188,13 @@ function request(port, { method = "GET", url = "/", headers = {}, body = null, h
   });
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * @param {number} port
+ * @param {import("node:child_process").ChildProcess} child
+ * @returns {Promise<boolean>}
+ */
 async function waitForHealth(port, child) {
   const until = Date.now() + BOOT_TIMEOUT_MS;
   while (Date.now() < until) {
@@ -216,7 +228,14 @@ function staticFiles() {
 }
 
 // ---------- probes ----------
+/** @type {{ name: string, ok: boolean, status: number | string, ms: number | string, why: string }[]} */
 const results = [];
+/**
+ * Records one probe result: `verdict` is true for a pass, else why it failed (any other value is a failure).
+ * @param {string} name
+ * @param {{ status?: number | string, ms?: number | string } | null | undefined} r
+ * @param {unknown} verdict
+ */
 function record(name, r, verdict) {
   const ok = verdict === true;
   results.push({
@@ -224,11 +243,16 @@ function record(name, r, verdict) {
     ok,
     status: r?.status ?? "-",
     ms: r?.ms ?? "-",
-    why: ok ? "" : verdict || "unexpected response",
+    why: ok ? "" : String(verdict || "unexpected response"),
   });
 }
-const isJson = (r) => r.status === 200 && r.json !== null;
+/**
+ * @param {Res} r
+ * @returns {r is Res & { json: ResponseJson }}
+ */
+const isJson = (r) => r.status === 200 && r.json !== null && r.json !== undefined;
 
+/** @param {number} port */
 async function probe(port) {
   // Page and token.
   const health = await request(port, { url: "/health" });
@@ -277,8 +301,8 @@ async function probe(port) {
     "GET /api/diagnostico points at the isolated folders",
     diag,
     (isJson(diag) &&
-      path.resolve(diag.json.claude_home) === path.resolve(claudeHome) &&
-      path.resolve(diag.json.data_dir) === path.resolve(dataDir)) ||
+      path.resolve(diag.json.claude_home ?? "") === path.resolve(claudeHome) &&
+      path.resolve(diag.json.data_dir ?? "") === path.resolve(dataDir)) ||
       `claude_home=${diag.json?.claude_home} data_dir=${diag.json?.data_dir}`,
   );
 
@@ -469,6 +493,7 @@ async function probe(port) {
   );
 }
 
+/** @param {NodeJS.ProcessEnv} env */
 function runCli(env) {
   const r = spawnSync(process.execPath, [path.join(ROOT, "src", "cli", "sessions.mjs"), "--json"], {
     cwd: ROOT,
@@ -498,6 +523,7 @@ const FACTS = `(() => ({
   title: document.title,
 }))()`;
 
+/** @param {number} port */
 async function frontEndProbe(port) {
   const name = "front end runs in a headless browser";
   const exe = findBrowser();
@@ -521,8 +547,9 @@ async function frontEndProbe(port) {
     return;
   }
   const at = { status: "-", ms: Date.now() - t0 };
-  const { problems: p, facts: f } = out;
-  const list = (xs) => xs.slice(0, 4).join(" | ");
+  const { problems: p } = out;
+  const f = /** @type {{ session?: boolean, topbar?: boolean } | null} */ (out.facts);
+  const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
   record("front end: no uncaught exception (every module loads)", at, p.exceptions.length === 0 || list(p.exceptions));
   record("front end: no console error", at, p.console.length === 0 || list(p.console));
   record(

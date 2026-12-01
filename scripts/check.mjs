@@ -14,6 +14,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** @param {...string} a */
 const git = (...a) => execFileSync("git", ["-C", ROOT, ...a], { encoding: "utf8" });
 let files;
 try {
