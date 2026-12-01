@@ -30,7 +30,19 @@ export const ASSET_TYPES = {
   txt: "texto",
 };
 // Nunca se ofrecen ni se sirven archivos con pinta de secreto, aunque esten en la lista.
-export const SECRET_RE = /(^|[\\/])(\.env[^\\/]*|[^\\/]*(secret|token|credential|password|\.pem|\.key|\.pfx)[^\\/]*)$/i;
+// Names that usually hold secrets (never previewed): .env*, anything with secret, token, credential, password, api key
+// or a key/certificate extension, app settings with connection strings, package-manager and network credentials, SSH
+// private keys, kube configs, password databases, and anything inside a folder named secret(s).
+export const SECRET_RE = new RegExp(
+  [
+    String.raw`(^|[\\/])\.env[^\\/]*$`,
+    String.raw`(^|[\\/])[^\\/]*(secret|token|credential|password|passwd|api[-_]?key|\.pem|\.key|\.pfx|\.p12|\.jks|\.keystore|\.kdbx)[^\\/]*$`,
+    String.raw`(^|[\\/])(appsettings[^\\/]*|local\.settings\.json|[^\\/]*settings\.local[^\\/]*)$`,
+    String.raw`(^|[\\/])(\.npmrc|\.pypirc|\.netrc|\.git-credentials|kubeconfig[^\\/]*|id_(rsa|dsa|ecdsa|ed25519)[^\\/]*)$`,
+    String.raw`(^|[\\/])secrets?[\\/]`,
+  ].join("|"),
+  "i",
+);
 
 /** La cola trae hora y menciones; el escaneo completo, lo que quedo atras. Gana la cola. */
 export function mergeWrites(tail, full) {

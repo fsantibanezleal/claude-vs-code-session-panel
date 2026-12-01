@@ -269,10 +269,24 @@ test("SECRET_RE: blocks secret-looking names, allows ordinary documents", () => 
     "a/b/id.key",
     "my-password.txt",
     "app/credentials.yml",
+    "api/appsettings.Production.json",
+    "fn/local.settings.json",
+    ".claude/settings.local.json",
+    "home/.npmrc",
+    "C:\\u\\.ssh\\id_ed25519",
+    "ops/kubeconfig-prod",
+    "deploy/secrets/db.json",
+    "svc/api_key.txt",
   ]) {
     assert.equal(S.SECRET_RE.test(f), true, f);
   }
-  for (const f of ["report.md", "C:\\x\\notes\\plan.html", "docs/diagram.svg"])
+  for (const f of [
+    "report.md",
+    "C:\\x\\notes\\plan.html",
+    "docs/diagram.svg",
+    "docs/settings.md",
+    "notes/keynote-plan.md",
+  ])
     assert.equal(S.SECRET_RE.test(f), false, f);
   assert.equal(S.ASSET_TYPES.md, "markdown");
 });
