@@ -13,6 +13,25 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   deliverable (the rule the sibling-deliverables listing already used).
 - Dates the panel writes used the UTC day (card and thread dates, story links, the daily summary) or a fixed
   `America/Santiago` time (the scribe's consolidation stamp): all use the machine's local time.
+- Smaller review findings (2026-11-30, closed 2026-12-01):
+  - A session id was never validated where it enters (registry, transcript names) and went unescaped into a button
+    title: non-UUID ids are dropped and every value the button helper places is escaped.
+  - A project color pasted through settings import reached `style="..."`: only `#rrggbb` is accepted, on import and on
+    read.
+  - Any `vscode:` URL in chat text became a link: only `vscode://anthropic.claude-code/` and `vscode://file/`.
+  - 20 000 leading `>` crashed the conversation view and long runs of `**` took seconds: quotes nest at most 6 deep and
+    bold is bounded.
+  - A generated `.md` could make the panel request `/api/...` or `//host/...`: only relative links resolve, under the
+    document's folder.
+  - "Terminar sesión" archived the session even when its tab did not close: it archives only after a confirmed close
+    (or when no tab was open).
+  - A registry file left by a dead session read as alive while Windows reused its PID: liveness also compares the
+    process creation time Claude Code records (`procStart`), checked in the background and never on a request path.
+  - A projects-history commit could take files staged by an earlier failed commit, under the wrong author, and a global
+    `commit.gpgsign` made it fail: it commits only its own paths, unsigned.
+  - Caches grew for the life of the server and the page: all capped. A VS Code state file vanishing between two calls
+    threw. A character split across an 8 MB read became U+FFFD. An edit on a Windows path was labelled with the whole
+    path.
 - Found by typing every value: a JSON `null` (or number or string) request body made a handler throw a 500 (it is an
   empty body now); a `proyecto.json` holding `null` broke the whole project list; a non-string project, file,
   destination, tags or history hash in a request reached `path.join` or git and threw (it answers `ok: false`); the
