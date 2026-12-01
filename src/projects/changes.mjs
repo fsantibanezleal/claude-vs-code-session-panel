@@ -82,6 +82,13 @@ function registerHiloRow(project, name, estado = "Nuevo") {
 
 // ---------------------------------------------------------------------------------------------------------
 
+/**
+ * @param {string} slug
+ * @param {string} title
+ * @param {string} [objetivo]
+ * @param {string[]} [semillas] ids de sesiones semilla
+ * @param {{ actor?: string, etiquetas?: unknown }} [opts]
+ */
 export function createProject(slug, title, objetivo = "", semillas = [], { actor = "panel", etiquetas = [] } = {}) {
   const s = String(slug ?? "")
     .trim()
@@ -278,6 +285,7 @@ export function archiveThread(project, file, { actor = "panel" } = {}) {
   fs.renameSync(p, dest);
   const fp = fichaPath(project);
   const md = read(fp);
+  /** @type {string | null} */
   let row = null;
   if (md !== null) {
     const lines = md.split("\n");
@@ -427,6 +435,10 @@ const SID = /^[0-9a-f-]{36}$/i;
 /**
  * Asigna una sesion a un proyecto (y opcionalmente a un hilo). Una sesion pertenece a un solo proyecto: si estaba
  * en otro, sale de alli en el mismo commit. Con hilo, el escribano empieza a resumirla en ese hilo.
+ * @param {string} project
+ * @param {string} sessionId
+ * @param {string | null} [hilo]
+ * @param {{ actor?: string, titulo?: string }} [opts]
  */
 export function assignSession(project, sessionId, hilo = null, { actor = "panel", titulo = "" } = {}) {
   const sid = String(sessionId ?? "").toLowerCase();
@@ -437,7 +449,7 @@ export function assignSession(project, sessionId, hilo = null, { actor = "panel"
     h &&
     ((!HNAME.test(h) && !/^[\w.-]+$/.test(h)) ||
       (!fs.existsSync(path.join(PROJECTS_DIR, project, "hilos", `${h}.md`)) &&
-        findHiloRow(read(fichaPath(project)).split("\n"), `${h}.md`) < 0))
+        findHiloRow((read(fichaPath(project)) ?? "").split("\n"), `${h}.md`) < 0))
   )
     return { ok: false, reason: "hilo_no_existe" };
   const rutas = [];

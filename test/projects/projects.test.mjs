@@ -125,6 +125,7 @@ test("escribano y reservas: actor escriba", async () => {
 test("restaurar: vuelve a una version anterior como cambio nuevo", async () => {
   const h = await H.listHistory({ archivo: "proy_b/hilos/hilo-uno.md" });
   const editado = h.items.find((x) => x.accion === "editar_hilo");
+  assert.ok(editado);
   // En ese commit el hilo vivia en proy_a: restaurarlo ahi lo recrea y vuelve a poner su fila en la tabla.
   const r = await C.restoreVersion(editado.hash, "proy_a/hilos/hilo-uno.md");
   assert.equal(r.ok, true);
@@ -132,6 +133,7 @@ test("restaurar: vuelve a una version anterior como cambio nuevo", async () => {
   assert.equal((await C.restoreVersion(editado.hash, "proy_b/hilos/no-existe.md")).reason, "no_esta_en_ese_commit");
   assert.equal((await C.restoreVersion(editado.hash, "../etc/passwd")).reason, "ruta");
   const mov = h.items.find((x) => x.accion === "mover_hilo");
+  assert.ok(mov);
   const ok = await C.restoreVersion(mov.hash, "proy_b/hilos/hilo-uno.md");
   assert.equal(ok.ok, true);
   await H.waitForHistory();
@@ -207,7 +209,9 @@ test("ado: cache con lector inyectado; un error no rompe", async () => {
     return { type: "User Story", title: `US ${id}`, state: "Active" };
   });
   assert.equal((await A.fetchWorkItem(1)).title, "US 1");
-  assert.match((await A.fetchWorkItem(2)).error, /az sin sesion/);
+  const fallido = await A.fetchWorkItem(2);
+  assert.ok(fallido.error);
+  assert.match(fallido.error, /az sin sesion/);
   assert.equal(A.workItemInfo([1])[0].state, "Active");
   assert.match(fs.readFileSync(path.join(DIR, ".gitignore"), "utf8"), /\.ado\.json/);
 });
@@ -298,7 +302,7 @@ test("choques: mismo archivo (sesiones no cerradas) y mismo repo (sesiones vivas
     { session_id: "3", state: "en_pausa", pid: 3, edited_files: [{ file: f("app_api/b.py"), at: now }] },
     { session_id: "4", state: "cerrada", pid: null, edited_files: [{ file: f("app_api/a.py"), at: now }] },
   ];
-  assert.equal(repoOf(f("app_api/a.py")).repo, "app_api");
+  assert.equal(repoOf(f("app_api/a.py"))?.repo, "app_api");
   const c = detectClashes(S);
   assert.deepEqual(
     c.map((x) => [x.nivel, x.repo, x.sesiones.length]),
@@ -340,4 +344,13 @@ test("sesion origen: la sesion que la tabla de hilos cita es chat del proyecto (
     [["pipeline", "origen", "bloqueo"]],
   );
   H.sweepExternalEdits();
+});
+
+test("asignar sesion: una ficha que existe pero no se puede leer da hilo_no_existe, no una excepcion", () => {
+  const SID = "00000000-0000-4000-8000-0000000000dd";
+  assert.equal(C.createProject("proy_u", "Proyecto U").ok, true);
+  const f = path.join(DIR, "proy_u", "ficha.md");
+  fs.rmSync(f);
+  fs.mkdirSync(f); // existsSync(ficha) es true pero leerla falla (EISDIR): read() devuelve null
+  assert.equal(C.assignSession("proy_u", SID, "frente-x").reason, "hilo_no_existe");
 });
