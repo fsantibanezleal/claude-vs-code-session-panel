@@ -5,12 +5,20 @@ import { icon } from "./icons.js";
 import { api } from "./projects-dialogs.js";
 import { ago, esc, toast } from "./ui.js";
 
+/** @typedef {import("./project-types.js").HistoryItem} HistoryItem */
+/** @typedef {import("./project-types.js").HistorialReply} HistorialReply */
+/** @typedef {import("./project-types.js").DiffReply} DiffReply */
+/** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {{ items: HistoryItem[], at: number, error: string | null }} HistEntry */
+
+/** @type {Record<string, { label: string, cls: string, ico: string }>} */
 const ACTOR = {
   panel: { label: "tú (panel)", cls: "trabajando", ico: "hand" },
   escriba: { label: "escribano", cls: "esperando", ico: "rotate" },
   chat: { label: "chat / editor", cls: "q", ico: "message" },
   sistema: { label: "sistema", cls: "cerrada", ico: "settings" },
 };
+/** @type {Record<string, string>} */
 const ACCION = {
   inicial: "estado inicial",
   crear_proyecto: "creó el proyecto",
@@ -24,35 +32,47 @@ const ACCION = {
   restaurar: "restauró una versión",
 };
 
+/** @type {Map<string, HistEntry>} */
 const cache = new Map(); // clave -> { items, at, error }
+/** @type {Map<string, string>} */
 const diffs = new Map(); // hash|file -> texto
+/** @type {string | null} */
 let sel = null; // hash elegido
 
+/** @param {string} project @param {string | null} file */
 const key = (project, file) => `${project}|${file ?? ""}`;
+/** @param {string} project @param {string | null} file */
 async function fetchHist(project, file) {
   const q = new URLSearchParams(file ? { file } : { project });
+  /** @type {HistorialReply} */
   const r = await fetch(`/api/flujos/historial?${q}`, { cache: "no-store" })
     .then((x) => x.json())
-    .catch((e) => ({ items: [], error: String(e) }));
+    .catch((e) => ({ on: true, items: [], error: String(e) }));
   cache.set(key(project, file), {
     items: r.items ?? [],
     at: Date.now(),
     error: r.error ?? (r.on === false ? "El historial en git está apagado o aún no se inicia." : null),
   });
 }
+/** @param {string} hash @param {string | null} file @returns {Promise<string>} */
 async function fetchDiff(hash, file) {
   const k = `${hash}|${file ?? ""}`;
-  if (!diffs.has(k)) {
+  let text = diffs.get(k);
+  if (text === undefined) {
     const q = new URLSearchParams({ hash, ...(file ? { file } : {}) });
+    /** @type {DiffReply} */
     const r = await fetch(`/api/flujos/historial/diff?${q}`, { cache: "no-store" })
       .then((x) => x.json())
-      .catch(() => ({ ok: false }));
-    diffs.set(k, r.ok ? r.text : `No se pudo leer el diff (${r.reason ?? "error"}).`);
+      .catch(() => ({ ok: false, reason: "error" }));
+    text = r.ok ? r.text : `No se pudo leer el diff (${r.reason ?? "error"}).`;
+    diffs.set(k, text);
   }
-  return diffs.get(k);
+  return text;
 }
 
+/** @param {{ estado: string, path: string }} f */
 const restorable = (f) => f.estado !== "D" && /^[\w.-]+\/(ficha\.md|hilos\/[\w.-]+\.md)$/.test(f.path);
+/** @param {string} t */
 const diffHtml = (t) =>
   t
     .split("\n")
@@ -73,6 +93,7 @@ const diffHtml = (t) =>
     })
     .join("\n");
 
+/** @param {HistEntry | undefined} h @param {string | null} file */
 function listHtml(h, file) {
   if (!h) return `<div class="muted">Cargando historial…</div>`;
   if (h.error && !h.items.length) return `<div class="muted">${esc(h.error)}</div>`;
@@ -80,7 +101,7 @@ function listHtml(h, file) {
   return h.items
     .map((c) => {
       const a = ACTOR[c.actor] ?? { label: c.actor, cls: "cerrada", ico: "note" };
-      const que = ACCION[c.accion] ?? c.accion ?? c.asunto;
+      const que = ACCION[c.accion ?? ""] ?? c.accion ?? c.asunto;
       const files = c.archivos.filter((f) => !f.path.startsWith(".") && !f.path.includes("/.escriba/"));
       return `<div class="pjh-item ${sel === c.hash ? "on" : ""}" data-hhash="${esc(c.hash)}">
       <div class="pjh-l1"><span class="pill ${a.cls}">${icon(a.ico, { size: 12 })}${esc(a.label)}</span>
@@ -91,9 +112,7 @@ function listHtml(h, file) {
         sel === c.hash
           ? `<div class="pjh-files">${files
               .map(
-                (
-                  f,
-                ) => `<span class="pjh-f"><span class="mono small">${esc(f.estado)} ${esc(f.path)}</span>
+                (f) => `<span class="pjh-f"><span class="mono small">${esc(f.estado)} ${esc(f.path)}</span>
           ${restorable(f) ? `<button class="btn ghost" data-hrestore="${esc(f.path)}" data-hh="${esc(c.hash)}" title="Dejar este archivo como quedó en este cambio (se registra como un cambio nuevo)">${icon("rotate", { size: 12 })}Restaurar esta versión</button>` : ""}</span>`,
               )
               .join("")}</div>
@@ -108,6 +127,7 @@ function listHtml(h, file) {
 /**
  * Monta el historial en el contenedor. file = "proyecto/hilos/x.md" para filtrar por un hilo (lo sigue aunque
  * se haya movido), o null para todo el proyecto. onRestored se llama tras restaurar.
+ * @param {HTMLElement} el @param {string} project @param {string | null} file @param {() => void} [onRestored]
  */
 export function mountHistorial(el, project, file, onRestored) {
   const k = key(project, file);
@@ -118,25 +138,27 @@ export function mountHistorial(el, project, file, onRestored) {
         ${file ? `<button class="btn ghost" data-hall>Ver todo el proyecto</button>` : ""}
         <button class="btn ghost icon" data-hreload title="Recargar">${icon("rotate")}</button></div>
       <div class="pjh-list">${listHtml(h, file)}</div>`;
-    const pre = el.querySelector("[data-hdiff]");
+    const pre = /** @type {HTMLElement | null} */ (el.querySelector("[data-hdiff]"));
     if (pre && sel) {
       const t = await fetchDiff(sel, null);
       if (pre.isConnected) pre.innerHTML = diffHtml(t);
     }
   };
   el.onclick = async (e) => {
-    const rs = e.target.closest("[data-hrestore]");
+    const t = /** @type {Tgt} */ (e.target);
+    const rs = t.closest("[data-hrestore]");
     if (rs) {
       e.stopPropagation();
+      const archivo = rs.dataset.hrestore ?? "";
       if (
         !window.confirm(
-          `¿Restaurar ${rs.dataset.hrestore} a como quedó en ${rs.dataset.hh}?\n\nLa versión actual no se pierde: queda en el historial y el restaurar se registra como un cambio nuevo.`,
+          `¿Restaurar ${archivo} a como quedó en ${rs.dataset.hh}?\n\nLa versión actual no se pierde: queda en el historial y el restaurar se registra como un cambio nuevo.`,
         )
       )
         return;
-      const r = await api("/api/flujos/restaurar", { hash: rs.dataset.hh, file: rs.dataset.hrestore });
+      const r = await api("/api/flujos/restaurar", { hash: rs.dataset.hh, file: archivo });
       toast(
-        r.ok ? `Restaurado ${rs.dataset.hrestore.split("/").pop()}` : `No se pudo restaurar (${r.reason ?? "error"})`,
+        r.ok ? `Restaurado ${archivo.split("/").pop()}` : `No se pudo restaurar (${r.reason ?? "error"})`,
         r.ok ? "check" : "alert",
       );
       if (r.ok) {
@@ -149,18 +171,18 @@ export function mountHistorial(el, project, file, onRestored) {
       }
       return;
     }
-    if (e.target.closest("[data-hreload]")) {
+    if (t.closest("[data-hreload]")) {
       await fetchHist(project, file);
       paint();
       return;
     }
-    if (e.target.closest("[data-hall]")) {
+    if (t.closest("[data-hall]")) {
       el.dispatchEvent(new CustomEvent("historial-todo", { bubbles: true }));
       return;
     }
-    const it = e.target.closest("[data-hhash]");
-    if (it && !e.target.closest(".pjh-files, .pjh-diff")) {
-      sel = sel === it.dataset.hhash ? null : it.dataset.hhash;
+    const it = t.closest("[data-hhash]");
+    if (it && !t.closest(".pjh-files, .pjh-diff")) {
+      sel = sel === it.dataset.hhash ? null : (it.dataset.hhash ?? null);
       paint();
     }
   };
