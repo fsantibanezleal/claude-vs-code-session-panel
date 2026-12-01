@@ -51,34 +51,36 @@ export function createProcStartCheck({
   enabled = process.platform === "win32",
 } = {}) {
   /**
-   * pid -> when it was asked and what came back (null: no process; undefined: the query failed, so unknown).
-   * @type {Map<number, { at: number, start: string | null | undefined }>}
+   * pid -> when it was asked, for which registry procStart, and what came back (null: no process; undefined: the query
+   * failed, so unknown). An answer only judges the procStart it was asked for: a registry file rewritten by a new
+   * process that got the same pid carries another procStart and is asked again, never judged by the old answer.
+   * @type {Map<number, { at: number, for: string, start: string | null | undefined }>}
    */
   const known = new Map();
-  /** @type {Set<number>} */
-  const wanted = new Set();
+  /** pid -> the procStart to check it against. @type {Map<number, string>} */
+  const wanted = new Map();
   /** @type {Promise<void> | null} */
   let inFlight = null;
 
   async function drain() {
     await Promise.resolve(); // let the caller's synchronous loop add every pid first: one batch
     while (wanted.size) {
-      const pids = [...wanted];
+      const batch = [...wanted];
       wanted.clear();
       /** @type {Map<number, string> | null} */
       let found = null;
       try {
-        found = await query(pids);
+        found = await query(batch.map(([p]) => p));
       } catch {}
       const at = now();
-      for (const p of pids) known.set(p, { at, start: found ? (found.get(p) ?? null) : undefined });
+      for (const [p, ps] of batch) known.set(p, { at, for: ps, start: found ? (found.get(p) ?? null) : undefined });
     }
     inFlight = null;
   }
 
-  /** @param {number} pid */
-  function ask(pid) {
-    wanted.add(pid);
+  /** @param {number} pid @param {string} procStart */
+  function ask(pid, procStart) {
+    wanted.set(pid, procStart);
     if (!inFlight) inFlight = drain();
   }
 
@@ -91,9 +93,10 @@ export function createProcStartCheck({
     verdict(pid, procStart) {
       if (!enabled || !pid || !procStart) return true;
       const k = known.get(pid);
-      if (!k || now() - k.at >= ttlMs) ask(pid);
-      if (!k || k.start === undefined) return true;
-      return k.start === procStart;
+      const mine = k && k.for === procStart ? k : null;
+      if (!mine || now() - mine.at >= ttlMs) ask(pid, procStart);
+      if (!mine || mine.start === undefined) return true;
+      return mine.start === procStart;
     },
     /** Resolves when no background query is running (for tests). */
     async settled() {

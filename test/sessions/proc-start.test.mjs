@@ -47,6 +47,25 @@ test("an unknown pair is alive before its check, then a mismatch is dead and a m
   assert.deepEqual(calls[0]?.sort(), [10, 11]);
 });
 
+test("a registry entry rewritten for a new process on the same pid is alive at once, then checked again", async () => {
+  // The cached creation time described the process that held the pid before; a new Claude Code process that got the
+  // same pid writes a new procStart, and must not read as closed until the cached answer expires.
+  /** @type {Record<number, string>} */
+  const table = { 20: MATCH };
+  const { check, calls } = fake(table);
+  check.verdict(20, MATCH);
+  await check.settled();
+  assert.equal(check.verdict(20, MATCH), true);
+  table[20] = OTHER; // the old process ended; a new one holds pid 20 and its registry file says OTHER
+  assert.equal(check.verdict(20, OTHER), true, "a procStart not checked yet is not judged by another's answer");
+  await check.settled();
+  assert.equal(check.verdict(20, OTHER), true);
+  assert.equal(check.verdict(20, MATCH), true, "the stale entry is asked again rather than judged dead at once");
+  await check.settled();
+  assert.equal(check.verdict(20, MATCH), false, "and is dead once its own check is in");
+  assert.equal(calls.length, 3);
+});
+
 test("a pid with no process is dead after the check", async () => {
   const { check } = fake({});
   check.verdict(12, MATCH);
