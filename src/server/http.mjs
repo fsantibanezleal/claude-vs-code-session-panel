@@ -24,8 +24,11 @@ export function readBody(req, limit = 8192, raw = false) {
     req.on("data", (c) => {
       size += c.length;
       if (size > limit) {
+        // Stop reading and let the router answer 413; it closes the connection once that answer is written. Destroying
+        // the request here (as before) reset the socket, so the client never saw the 413.
+        req.removeAllListeners("data");
+        req.pause();
         reject(Object.assign(new Error("cuerpo demasiado grande"), { status: 413 }));
-        req.destroy();
         return;
       }
       chunks.push(c);
@@ -88,6 +91,10 @@ export function createRouter({ token }) {
           body = r.raw ? await readBody(req, r.limit, true) : JSON.parse((await readBody(req, r.limit)) || "{}");
         } catch (e) {
           const status = Number(errorField(e, "status") ?? 400);
+          if (status === 413) {
+            res.setHeader("connection", "close");
+            res.once("finish", () => req.destroy()); // the rest of the body is never read
+          }
           json(res, status, { ok: false, reason: status === 413 ? "demasiado_grande" : "json_invalido" });
           return true;
         }

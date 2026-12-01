@@ -402,7 +402,7 @@ async function probe(port) {
     [
       "POST over the body limit is refused",
       { method: "POST", url: metaUrl, headers: auth, body: JSON.stringify({ note: "x".repeat(20_000) }) },
-      (r) => r.status === 413 || r.error === "ECONNRESET" || r.error === "EPIPE",
+      (r) => r.status === 413,
     ],
     ["static path traversal is not served", { url: "/static/..%2Fconfig.mjs" }, (r) => r.status === 404],
     ["/ver refuses a file no session generated", { url: "/ver/C:/Windows/win.ini" }, (r) => r.status === 404],
