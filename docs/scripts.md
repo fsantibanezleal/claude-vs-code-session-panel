@@ -62,15 +62,38 @@ powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 [-Port N] [-Confi
 
 If the panel already answers on that port, `run_local.ps1` says so and exits.
 
+## Quality gates
+
+The dev tools are dev-only dependencies with exact versions in `package-lock.json` (`npm ci` installs them; nothing is
+added at runtime): Biome 2.6.9 (lint and format for JavaScript, JSON, CSS and Markdown), TypeScript 7.0.2 (type check
+of the plain JavaScript through JSDoc, `checkJs`, nothing emitted) with `@types/node` 22.20.7, and PSScriptAnalyzer 1.25.0
+for PowerShell (installed per user: `Install-Module PSScriptAnalyzer -Scope CurrentUser`). The reasons and the
+measurements behind the choice are in the project's research note of 2026-12-01.
+
+| Command             | What it checks                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`      | `biome check .`: lint rules (recommended preset) and formatting, no writes. Exceptions with their reasons are in `biome.jsonc`. |
+| `npm run format`    | `biome check --write .`: formats and applies the safe fixes.                                                                    |
+| `npm run typecheck` | `tsc -p tsconfig.json` (server, scripts, tests: Node types) and `tsc -p src/web/tsconfig.json` (front end: DOM types).          |
+| `npm run lint:ps`   | `scripts/lint-ps.ps1`: PSScriptAnalyzer on every `.ps1` and `.psm1` with `PSScriptAnalyzerSettings.psd1`.                       |
+| `npm test`          | Unit tests (`node --test`), per area under `test/`.                                                                             |
+| `npm run check`     | Syntax of every module; no e-mails, personal paths, tokens or locally forbidden words in tracked files.                         |
+| `npm run smoke`     | End-to-end gate (below), including the page in a headless browser.                                                              |
+| `npm run verify`    | All of the above, in that order.                                                                                                |
+
+Type strictness grows step by step: `tsconfig.json` enforces strictFunctionTypes, strictBindCallApply, noImplicitThis,
+useUnknownInCatchVariables, noImplicitReturns and noFallthroughCasesInSwitch; strictNullChecks and noImplicitAny come
+next. Caught values go through `src/errors.mjs` (`errorMessage`, `errorField`): a `catch` can receive anything that was
+thrown.
+
 ## Before a push
 
 ```powershell
-npm test
-npm run check
-npm run smoke
+npm run verify
 ```
 
-CI runs the same three steps on Windows with Node 22 and 24, plus a parse of every `.ps1` and `.psm1`.
+CI runs the same gates on Windows with Node 22 and 24 (it installs PSScriptAnalyzer on the runner), plus a parse of
+every `.ps1` and `.psm1`.
 
 ## What the smoke gate covers
 
@@ -96,8 +119,15 @@ It then checks:
    (404), a traversal project slug (400 on read, refused on create, nothing written outside the data folder), a
    non-UUID session id (404), a wrong method (405), an unknown path (404), a 5000-character search, a non-`vscode://`
    URL to `/api/abrir` (refused), send with the keyboard off (refused), reveal of a missing file (refused);
-6. no 500 and no request over the 10 s timeout across all probes;
-7. `node src/cli/sessions.mjs --json` lists the fixture session.
+6. no 500 and no request over the 10 s timeout across all probes; the page sends a content security policy that
+   forbids remote images (`img-src 'self' data: blob:`);
+7. `node src/cli/sessions.mjs --json` lists the fixture session;
+8. the front end as a browser runs it (`scripts/lib/browser-check.mjs`): Chrome or Edge (or `PANEL_BROWSER`) headless
+   with a throwaway profile, driven through the DevTools protocol with Node's built-in WebSocket. Any uncaught
+   exception (a module that fails to load included), console error, failed request or HTTP error fails the gate, and
+   the fixture session and the top bar must render. The browser is closed and every process carrying its unique
+   profile path is stopped; a profile a closing browser still holds (a managed Edge can keep it locked for a while)
+   is swept by a later run.
 
 `node scripts/smoke.mjs --keep` keeps the temporary folder for inspection. The UI worker protocol (start, ping,
 non-ASCII round trip, ordering, timeout and restart) is covered by `test/automation/ui-worker.test.mjs`.

@@ -6,6 +6,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- Chat text could make the panel fetch a remote image (an `<img>` rendered on display, a way to send data to any
+  host): remote images are links now and the page forbids remote images (`img-src 'self' data: blob:`).
+- A link whose label is inline code rendered as "undefined" in the conversation view.
+- A permission request whose summary was missing could make its database insert throw (`undefined` is not a SQLite value).
+- Findings of the new checkers fixed rather than silenced: 18 buttons without `type`, callbacks returning values from
+  `forEach`, `isNaN` on dates, dead code, an option passed to a function that ignores it, checks of a field that is
+  never returned, a script function that shadowed the Hyper-V `Stop-VM` cmdlet, empty catch blocks.
+
 - Approving, answering, sending, closing and opening from the panel created new, empty chats when VS Code had more than
   one window: the scripts saw only one window (`Get-Process` MainWindowHandle) and fell back to a
   `vscode://...open?session=` link, which VS Code hands to the last active window. Sessions are now found by their tab in
@@ -28,6 +36,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- Quality gates as dev-only tools locked in `package-lock.json`: Biome 2.6.9 (`npm run lint`, `npm run format`),
+  TypeScript 7.0.2 `checkJs` for the server and the front end (`npm run typecheck`), PSScriptAnalyzer 1.25.0
+  (`npm run lint:ps`), `npm run verify` for all gates; CI runs them.
+- The smoke gate loads the page in a headless browser through the DevTools protocol (no dependency) and fails on any
+  exception, console error, failed request or HTTP error.
+- `src/errors.mjs`: caught values are read safely (a thrown string or null no longer breaks error reporting).
 - `ClaudeSessionPanel.cmd` (double-click launcher) and `scripts/shortcut.ps1` (Desktop and Start menu shortcuts).
 - Global auto-accept switch (`POST /api/autoaccept`), outcomes (`GET /api/autoaccept`), session reveal
   (`POST /api/sesiones/<id>/abrir`), read-only `GET /api/sesiones/<id>/ubicacion` and `GET /api/automation/snapshot`,
