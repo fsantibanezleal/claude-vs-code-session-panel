@@ -9,7 +9,7 @@
 
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object Text.UTF8Encoding($false)
-try { [Console]::OutputEncoding = $utf8; [Console]::InputEncoding = $utf8 } catch { }
+try { [Console]::OutputEncoding = $utf8; [Console]::InputEncoding = $utf8 } catch { Write-Verbose "worker: $($_.Exception.Message)" }
 
 function Write-Reply($Object) {
     [Console]::Out.WriteLine('@panel ' + ($Object | ConvertTo-Json -Compress -Depth 8))

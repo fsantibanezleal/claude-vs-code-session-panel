@@ -70,7 +70,7 @@ try {
     $url = "http://127.0.0.1:$effectivePort/"
 
     $running = $false
-    try { $running = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "$($url)health").Content -eq "ok") } catch { }
+    try { $running = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "$($url)health").Content -eq "ok") } catch { Write-Verbose "run_local: $($_.Exception.Message)" }
     if ($running) {
         Write-Host "The panel is already running at $url (stop it with scripts\panel.ps1 -Action Stop to run it here)." -ForegroundColor Yellow
         if ($Open) { Start-Process $url }
@@ -82,11 +82,11 @@ try {
 
     if ($Open) {
         # Bounded wait (15 s) in a job that dies with this terminal; opens the browser once /health answers.
-        $job = Start-Job -ArgumentList $url -ScriptBlock {
-            param($u)
+        $job = Start-Job -ScriptBlock {
+            $u = $using:url
             for ($i = 0; $i -lt 60; $i++) {
                 Start-Sleep -Milliseconds 250
-                try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "$($u)health").Content -eq "ok") { Start-Process $u; return } } catch { }
+                try { if ((Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 "$($u)health").Content -eq "ok") { Start-Process $u; return } } catch { Write-Verbose "run_local: $($_.Exception.Message)" }
             }
         }
     }

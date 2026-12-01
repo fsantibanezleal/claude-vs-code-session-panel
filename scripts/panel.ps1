@@ -90,6 +90,8 @@ function Invoke-LogRotation([string]$file) {
 }
 
 function Start-Panel {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Internal helper of a command-line script: the -Action argument is the explicit request.')]
+    param()
     $existing = Get-ListenerPid
     if ($existing) { Write-Host ("  el panel ya estaba arriba en {0} (PID {1})" -f $url, $existing) -ForegroundColor Yellow; return }
     if (-not (Test-Path -LiteralPath $server)) { throw "Falta $server." }
@@ -111,6 +113,8 @@ function Start-Panel {
 }
 
 function Stop-Panel {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Internal helper of a command-line script: the -Action argument is the explicit request.')]
+    param()
     $listenerPid = Get-ListenerPid
     if (-not $listenerPid) { Write-Host "  el panel no estaba corriendo" -ForegroundColor DarkGray; return }
     if ($listenerPid -lt 0) { Write-Host "  el panel responde pero no se pudo identificar su proceso; detenlo desde el Administrador de tareas" -ForegroundColor Yellow; return }

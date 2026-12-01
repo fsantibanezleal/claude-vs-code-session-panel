@@ -13,7 +13,7 @@ if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
 }
 Import-Module PSScriptAnalyzer
 $settings = Join-Path $root "PSScriptAnalyzerSettings.psd1"
-$files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Include *.ps1, *.psm1 | Where-Object { $_.FullName -notmatch '[\\/]node_modules[\\/]' })
+$files = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in ".ps1", ".psm1" -and $_.FullName -notmatch '[\\/]node_modules[\\/]' })
 $findings = @($files | ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Settings $settings })
 foreach ($f in $findings) {
     $rel = $f.ScriptPath.Substring($root.Length + 1)

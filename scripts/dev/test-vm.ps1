@@ -14,6 +14,8 @@
 # Evaluation Center, or the normal multi-edition ISO (installs -Edition, Pro by default, unactivated). The guest user
 # and its password are printed at the end of Create.
 
+# The parameters are used inside the functions below, where the analyzer does not follow them.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Used inside the functions of this script.')]
 param(
     [ValidateSet("Create", "Start", "Snapshot", "Reset", "Status", "Delete")]
     [string]$Action = "Status",
@@ -52,11 +54,15 @@ function Get-VmState {
     $line = $info | Where-Object { $_ -like 'VMState=*' } | Select-Object -First 1
     if ($line) { return $line.Split("=")[1].Trim('"') } return "missing"
 }
-function Stop-Vm {
+function Stop-TestVm {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Development script that builds a throwaway VM on request.')]
+    param()
     if ((Get-VmState) -eq "running") { & $vbox controlvm $Name poweroff 2>$null | Out-Null; Start-Sleep -Seconds 3 }
 }
 
 function New-TestVm {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Development script that builds a throwaway VM on request.')]
+    param()
     if (-not $Iso -or -not (Test-Path -LiteralPath $Iso)) { throw "Pass -Iso with the Windows 11 ISO path." }
     if (Test-Vm) { throw "A VM named '$Name' already exists. Use -Action Delete first or another -Name." }
 
@@ -134,7 +140,7 @@ switch ($Action) {
         Write-Host "  snapshot '$snapName' saved (VM powered off; use -Action Start or Reset)" -ForegroundColor Green
     }
     "Reset"    {
-        Stop-Vm
+        Stop-TestVm
         Invoke-VBox snapshot $Name restore $snapName | Out-Null
         Invoke-VBox startvm $Name --type gui | Out-Null
         Write-Host "  back to '$snapName' and started" -ForegroundColor Green
@@ -145,7 +151,7 @@ switch ($Action) {
         & $vbox snapshot $Name list 2>$null
     }
     "Delete"   {
-        if (Test-Vm) { Stop-Vm; Invoke-VBox unregistervm $Name --delete | Out-Null }
+        if (Test-Vm) { Stop-TestVm; Invoke-VBox unregistervm $Name --delete | Out-Null }
         # A disk left by an interrupted Create is registered but not attached: unregistervm does not remove it.
         $vmDir = Join-Path $BaseFolder $Name
         $disk = Join-Path $vmDir "$Name.vdi"

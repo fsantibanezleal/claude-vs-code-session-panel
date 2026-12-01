@@ -86,7 +86,10 @@ $script:NoRe = '^(\d+\s*[:\.\)]?\s*)?(No|Deny|Reject|Cancel)\b'
 $script:SubmitRe = '(^|\s)Submit answers\s*$|Enviar respuestas'
 $script:SessionRe = '^[0-9a-fA-F-]{36}$'
 
-function New-Result([bool]$Ok, [string]$Reason, [hashtable]$Extra = @{}) {
+# A pure constructor of the result dictionary: it changes no state, so ShouldProcess does not apply.
+function New-Result {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Pure constructor: builds and returns a dictionary.')]
+    param([bool]$Ok, [string]$Reason, [hashtable]$Extra = @{})
     $o = [ordered]@{ ok = $Ok; reason = $Reason }
     foreach ($k in $Extra.Keys) { $o[$k] = $Extra[$k] }
     return $o
@@ -167,7 +170,7 @@ function Test-Actionable($El) {
                          [System.Windows.Automation.TogglePattern]::Pattern) {
             if ($El.TryGetCurrentPattern($pat, [ref]$p)) { return $true }
         }
-    } catch { }
+    } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     return $false
 }
 
@@ -179,12 +182,12 @@ function Invoke-UiElement($El, [IntPtr]$Hwnd, [switch]$ForceClick) {
         $p = $null
         try {
             if ($cur.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) {
-                try { ([System.Windows.Automation.InvokePattern]$p).Invoke(); return 'invoke' } catch { }
+                try { ([System.Windows.Automation.InvokePattern]$p).Invoke(); return 'invoke' } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
             }
             if ($cur.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) {
-                try { ([System.Windows.Automation.SelectionItemPattern]$p).Select(); return 'select' } catch { }
+                try { ([System.Windows.Automation.SelectionItemPattern]$p).Select(); return 'select' } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
             }
-        } catch { }
+        } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
         try { $cur = $script:WALK.GetParent($cur) } catch { $cur = $null }
     }
     if (-not (Test-Visible $El)) { return $null }   # never click something off screen
@@ -198,12 +201,12 @@ function Invoke-UiElement($El, [IntPtr]$Hwnd, [switch]$ForceClick) {
 
 function Test-TabSelected($Tab) {
     $p = $null
-    try { if ($Tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { return [bool]$p.Current.IsSelected } } catch { }
+    try { if ($Tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { return [bool]$p.Current.IsSelected } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     return $false
 }
 
 function Get-TabCloseButton($Tab) {
-    try { foreach ($b in $Tab.FindAll($script:TS::Descendants, $script:BTN_COND)) { if ($b.Current.Name -match '^(Close|Cerrar)\b') { return $b } } } catch { }
+    try { foreach ($b in $Tab.FindAll($script:TS::Descendants, $script:BTN_COND)) { if ($b.Current.Name -match '^(Close|Cerrar)\b') { return $b } } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     return $null
 }
 
@@ -232,7 +235,7 @@ function Get-SelectedSiblingTab($Tab) {
         $parent = $script:WALK.GetParent($Tab)
         if ($null -eq $parent) { return $null }
         foreach ($s in $parent.FindAll($script:TS::Children, $script:TAB_COND)) { if (Test-TabSelected $s) { return $s } }
-    } catch { }
+    } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     return $null
 }
 
@@ -240,9 +243,9 @@ function Get-SelectedSiblingTab($Tab) {
 function Select-UiTab($Tab, [IntPtr]$Hwnd, [switch]$NoClick) {
     if (Test-TabSelected $Tab) { return $true }
     $p = $null
-    try { if ($Tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() } } catch { }
+    try { if ($Tab.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p)) { $p.Select() } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     for ($i = 0; $i -lt 6; $i++) { if (Test-TabSelected $Tab) { return $true }; Start-Sleep -Milliseconds 100 }
-    try { if ($Tab.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() } } catch { }
+    try { if ($Tab.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke() } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     for ($i = 0; $i -lt 6; $i++) { if (Test-TabSelected $Tab) { return $true }; Start-Sleep -Milliseconds 100 }
     if ($NoClick) { return $false }
     [void](Invoke-UiElement $Tab $Hwnd -ForceClick)
@@ -335,7 +338,7 @@ function Restore-PreviousTab($View) {
 # Horizontal span of the editor group that holds a tab (its tab strip); $null without a tab.
 function Get-GroupSpan($Tab) {
     if ($null -eq $Tab) { return $null }
-    try { $strip = $script:WALK.GetParent($Tab); $r = $strip.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 0) { return @($r.Left, $r.Right) } } catch { }
+    try { $strip = $script:WALK.GetParent($Tab); $r = $strip.Current.BoundingRectangle; if (-not $r.IsEmpty -and $r.Width -gt 0) { return @($r.Left, $r.Right) } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     return $null
 }
 
@@ -510,7 +513,7 @@ function Send-SessionText($A) {
     $waitSent = { param([int]$ms) $u = (Get-Date).AddMilliseconds($ms); while ((Get-Date) -lt $u) { if (& $sent) { return $true }; Start-Sleep -Milliseconds 200 }; return $false }
 
     $saved = $null
-    try { $saved = Get-Clipboard -Raw -ErrorAction SilentlyContinue } catch { }
+    try { $saved = Get-Clipboard -Raw -ErrorAction SilentlyContinue } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     try {
         Set-Clipboard -Value $text
         Start-Sleep -Milliseconds $(if ($v.via -eq 'active') { 150 } else { 700 })
@@ -529,7 +532,7 @@ function Send-SessionText($A) {
     } finally {
         # Give the user their clipboard back (text only; anything else was not readable as text anyway).
         Start-Sleep -Milliseconds 200
-        try { if ($null -ne $saved) { Set-Clipboard -Value $saved } } catch { }
+        try { if ($null -ne $saved) { Set-Clipboard -Value $saved } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
     }
 }
 
@@ -627,7 +630,7 @@ function Get-VsCodeSnapshot($A) {
         $root = if ($w.Iconic) { $null } else { Get-UiRoot $w.Hwnd }
         $tabs = @()
         if ($root) {
-            try { foreach ($t in $root.FindAll($script:TS::Descendants, $script:TAB_COND)) { if (Get-TabCloseButton $t) { $tabs += [ordered]@{ name = $t.Current.Name; selected = (Test-TabSelected $t) } } } } catch { }
+            try { foreach ($t in $root.FindAll($script:TS::Descendants, $script:TAB_COND)) { if (Get-TabCloseButton $t) { $tabs += [ordered]@{ name = $t.Current.Name; selected = (Test-TabSelected $t) } } } } catch { Write-Verbose "VsCodeUi: $($_.Exception.Message)" }
         }
         $dlg = if ($root) { Find-YesNoDialog $root $null } else { $null }
         $out += [ordered]@{ title = $w.Title; minimized = [bool]$w.Iconic; foreground = ([PanelWin32]::GetForegroundWindow() -eq $w.Hwnd);

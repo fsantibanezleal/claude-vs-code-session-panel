@@ -57,8 +57,8 @@ function Invoke-Native([string]$exe, [string[]]$arguments) {
     } finally { $ErrorActionPreference = $prev }
 }
 
-function Get-ConfigPath {
-    if ($Config) { return [IO.Path]::GetFullPath($Config) }
+function Get-ConfigPath([string]$Explicit) {
+    if ($Explicit) { return [IO.Path]::GetFullPath($Explicit) }
     if ($env:PANEL_CONFIG) { return [IO.Path]::GetFullPath($env:PANEL_CONFIG) }
     return (Join-Path $env:APPDATA "claude-session-panel\config.json")
 }
@@ -175,7 +175,7 @@ else {
 
 # ---------- config.json ----------
 Write-Host "Configuration" -ForegroundColor Cyan
-$configFile = Get-ConfigPath
+$configFile = Get-ConfigPath $Config
 if (Test-Path -LiteralPath $configFile) {
     try { $null = Get-Content -LiteralPath $configFile -Raw -Encoding UTF8 | ConvertFrom-Json }
     catch { Write-Check MISS "config.json" ("{0} is not valid JSON: {1}" -f $configFile, $_.Exception.Message); exit 1 }
