@@ -272,14 +272,16 @@
  */
 
 /**
- * One finish job (src/projects/finish.mjs finishSession and finishStatus): hilo, then ficha, then close the tab.
+ * One finish job (src/projects/finish.mjs finishSession and finishStatus): close the tab first, then save (hilo and ficha, or the conversation straight into the ficha).
  * @typedef {object} FinishJob
  * @property {true} ok
  * @property {boolean} [ya] a job for the session was already running
  * @property {string} sid
- * @property {string} project
- * @property {string} hilo
- * @property {string} hiloFile
+ * @property {"hilo" | "ficha" | "cerrar"} modo "hilo" (project and thread), "ficha" (project, no thread), "cerrar" (no project)
+ * @property {string | null} project
+ * @property {string | null} hilo
+ * @property {string | null} hiloFile
+ * @property {string | null} transcript
  * @property {boolean} live
  * @property {boolean} cerrar
  * @property {"inicio" | "hilo" | "ficha" | "cerrar" | "listo" | "error"} paso
@@ -294,8 +296,8 @@
 
 /**
  * POST /api/flujos/sesion/terminar and GET /api/flujos/sesion/<id>/terminar: the job, or why there is none
- * (finishSession: "session_invalida", "not_found", "sin_proyecto", "sin_hilo", "hilo_no_existe"; finishStatus:
- * "sin_proceso").
+ * (finishSession: "session_invalida", "not_found", "sin_proyecto" when only saving a session with no project;
+ * finishStatus: "sin_proceso").
  * @typedef {FinishJob | Failure} FinishReply
  */
 

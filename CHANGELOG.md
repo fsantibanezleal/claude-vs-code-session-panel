@@ -76,6 +76,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   area; exported backend identifiers in English. HTTP API, JSON payloads and on-disk formats unchanged.
 - One long-lived UI Automation worker (`src/automation/powershell/worker.ps1` + `VsCodeUi.psm1`) replaces the four
   scripts that each spawned PowerShell and recompiled C# per click; one queue, per-request timeout and restart.
+- "Terminar" closes the VS Code tab at once and saves in the background: the scribe summarizes the thread and then
+  consolidates the project card. A project's main session (no thread) goes straight into the card, a session with no
+  project only closes. A failed save leaves the session closed, shows the error and "Terminar" can be repeated (it only
+  saves). The session is archived only after a confirmed close. The card change is committed as `consolidar_ficha`
+  (upstream 17e6b00).
 
 ### Added
 

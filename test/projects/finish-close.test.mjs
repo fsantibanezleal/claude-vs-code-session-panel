@@ -20,9 +20,11 @@ const SID = "aaaaaaaa-0000-4000-8000-000000000031";
  */
 const job = (live) => ({
   sid: SID,
+  modo: "hilo",
   project: "p",
   hilo: "h",
   hiloFile: "h.md",
+  transcript: null,
   live,
   cerrar: true,
   paso: "ficha",

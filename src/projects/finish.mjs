@@ -1,10 +1,17 @@
 /**
- * «Terminar sesion»: cuando la persona da por terminada una conversacion, desde el panel:
- *   1. hilo   — el escribano resume en hilos/<hilo>.md todo lo que falte de la transcripcion (pasadas forzadas).
- *   2. ficha  — el escribano integra ese hilo en ficha.md (consolidateCard: reservas intactas, sin perder hilos).
- *   3. cerrar — cierra la pestaña en VS Code (cerrar_pestana.ps1, UI Automation) y archiva la sesion en el panel.
- * Corre en el servidor (sigue aunque se recargue el panel). Si el paso 1 o 2 falla, NO se cierra nada.
- * Estado por sesion en memoria: GET /api/flujos/sesion/<id>/terminar.
+ * «Terminar sesion»: la persona da por terminada una conversacion desde el panel.
+ * Orden (decidido por el usuario el 2026-11-27): PRIMERO se cierra, despues se guarda.
+ *   1. cerrar — cierra la pestaña en VS Code (cerrar_pestana.ps1, UI Automation) y archiva la sesion en el panel, pero
+ *               solo si el cierre se confirmo o no habia pestaña viva (hallazgo L6). Lo que sigue sale de la
+ *               transcripcion, que queda en disco.
+ *   2. guardar, segun la sesion:
+ *        modo "hilo"   (tiene proyecto + hilo): el escribano resume lo pendiente en hilos/<hilo>.md y luego integra
+ *                      ese hilo en ficha.md.
+ *        modo "ficha"  (proyecto sin hilo, la sesion principal): el escribano integra lo reciente de la conversacion
+ *                      directamente en ficha.md.
+ *        modo "cerrar" (sin proyecto): solo se cierra y archiva; no hay donde guardar.
+ * Si el guardado falla, la sesion ya quedo cerrada: el error se muestra y «Terminar» se puede repetir (solo guarda;
+ * el escribano recuerda lo avanzado). Corre en el servidor; estado en memoria: GET /api/flujos/sesion/<id>/terminar.
  */
 
 import { closeSession } from "../automation/actions.mjs";
@@ -16,12 +23,14 @@ import { suggestAssignments } from "./suggest.mjs";
 
 /**
  * The state of one close-out (GET /api/flujos/sesion/<id>/terminar): where it is, what each step returned.
- * @typedef {{ sid: string, project: string, hilo: string, hiloFile: string, live: boolean, cerrar: boolean, paso: string,
- *   detalle: string | null, inicio: string, fin: string | null, error: string | null, hilo_result?: string | null,
- *   ficha_result?: import("./scribe.mjs").CardResult, cerrar_result?: unknown, archivada?: boolean }} FinishJob
+ * modo: "hilo" (project and thread), "ficha" (project, no thread) or "cerrar" (no project).
+ * @typedef {{ sid: string, modo: "hilo" | "ficha" | "cerrar", project: string | null, hilo: string | null, hiloFile: string | null,
+ *   transcript: string | null, live: boolean, cerrar: boolean, paso: string, detalle: string | null, inicio: string,
+ *   fin: string | null, error: string | null, hilo_result?: string | null, ficha_result?: import("./scribe.mjs").CardResult,
+ *   cerrar_result?: unknown, archivada?: boolean }} FinishJob
  */
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
-/** @typedef {{ ok: false, error: string, project?: string, s?: SessionRow } | { ok: true, s: SessionRow, project: string, hilo: string, hiloFile: string, live: boolean }} Resolved */
+/** @typedef {{ ok: false, error: string } | { ok: true, modo: FinishJob["modo"], live: boolean, transcript: string | null, project: string | null, hilo: string | null, hiloFile: string | null }} Resolved */
 
 /** @type {Map<string, FinishJob>} */
 const jobs = new Map(); // sid -> estado
@@ -36,21 +45,15 @@ function resolver(sid) {
   const sessions = collectSessions({ hours: 168, includeArchived: true }).sessions;
   const s = sessions.find((x) => x.session_id === sid);
   if (!s) return { ok: false, error: "not_found" };
+  const live = !!s.pid && s.entrypoint === "claude-vscode";
+  const base = { ok: /** @type {const} */ (true), live, transcript: s.transcript_path ?? null };
   const flujos = listProjects(sessions);
   const a = suggestAssignments(sessions, flujos)[sid];
-  if (!a?.project) return { ok: false, error: "sin_proyecto", s };
-  if (!a.hilo) return { ok: false, error: "sin_hilo", s, project: a.project };
+  if (!a?.project) return { ...base, modo: "cerrar", project: null, hilo: null, hiloFile: null };
   const p = flujos.projects.find((x) => x.slug === a.project);
-  const h = p?.hilos.find((x) => x.name === a.hilo);
-  if (!h?.file) return { ok: false, error: "hilo_no_existe", s, project: a.project };
-  return {
-    ok: true,
-    s,
-    project: a.project,
-    hilo: a.hilo,
-    hiloFile: h.file,
-    live: !!s.pid && s.entrypoint === "claude-vscode",
-  };
+  const h = a.hilo ? p?.hilos.find((x) => x.name === a.hilo) : null;
+  if (h?.file) return { ...base, modo: "hilo", project: a.project, hilo: a.hilo, hiloFile: h.file };
+  return { ...base, modo: "ficha", project: a.project, hilo: null, hiloFile: null };
 }
 
 /** @param {FinishJob} job */
@@ -79,7 +82,7 @@ async function pasoHilo(job) {
     } else job.detalle = "esperando que el escribano registre la sesión";
     await sleep(3000);
   }
-  throw new Error("el escribano tardó más de 8 min; no se cerró nada");
+  throw new Error("el escribano tardó más de 8 min en el hilo");
 }
 
 /**
@@ -107,20 +110,43 @@ export async function closeAndArchive(job, deps = { closeSession, setSessionMeta
   } catch {}
 }
 
-/** @param {FinishJob} job */
-async function correr(job) {
+/** @param {{ reason: string, error?: string, falta?: string[] }} f */
+const fallaFicha = (f) =>
+  `la ficha no se actualizó (${f.reason}${f.error ? `: ${f.error}` : ""}${f.falta ? `: ${f.falta.join(", ")}` : ""})`;
+
+/**
+ * @typedef {{ closeSession: (sid: string) => Promise<{ ok: boolean }>, setSessionMeta: (sid: string, meta: { archived: boolean }) => unknown,
+ *   saveThread: (job: FinishJob) => Promise<void>,
+ *   consolidateCard: (project: string, hiloFile: string | null, opts: { sid: string, transcript?: string | null }) => Promise<import("./scribe.mjs").CardResult> }} FinishDeps
+ */
+
+/** @type {FinishDeps} */
+const realDeps = { closeSession, setSessionMeta, saveThread: pasoHilo, consolidateCard };
+
+/**
+ * Runs one close-out: close first, then save. A failed close does not stop the save (the tab can be closed by hand);
+ * a failed save leaves the session closed and the error on the job.
+ * @param {FinishJob} job
+ * @param {FinishDeps} [deps]
+ */
+export async function runFinish(job, deps = realDeps) {
   try {
-    job.paso = "hilo";
-    await pasoHilo(job);
-    job.paso = "ficha";
-    job.detalle = "actualizando la ficha";
-    const f = await consolidateCard(job.project, job.hiloFile, { sid: job.sid });
-    job.ficha_result = f;
-    if (!f.ok)
-      throw new Error(
-        `la ficha no se actualizó (${f.reason}${f.error ? `: ${f.error}` : ""}${f.falta ? `: ${f.falta.join(", ")}` : ""}); el hilo sí quedó guardado`,
-      );
-    await closeAndArchive(job);
+    await closeAndArchive(job, deps);
+    if (job.modo === "hilo" && job.project && job.hiloFile) {
+      job.paso = "hilo";
+      job.detalle = null;
+      await deps.saveThread(job);
+      job.paso = "ficha";
+      job.detalle = "actualizando la ficha con el hilo";
+      job.ficha_result = await deps.consolidateCard(job.project, job.hiloFile, { sid: job.sid });
+      if (!job.ficha_result.ok) throw new Error(`${fallaFicha(job.ficha_result)}; el hilo sí quedó guardado`);
+    } else if (job.modo === "ficha" && job.project) {
+      if (!job.transcript) throw new Error("la sesión no tiene transcripción");
+      job.paso = "ficha";
+      job.detalle = "actualizando la ficha con la conversación";
+      job.ficha_result = await deps.consolidateCard(job.project, null, { sid: job.sid, transcript: job.transcript });
+      if (!job.ficha_result.ok) throw new Error(fallaFicha(job.ficha_result));
+    }
     job.paso = "listo";
     job.detalle = null;
   } catch (e) {
@@ -132,7 +158,7 @@ async function correr(job) {
 }
 
 /**
- * Inicia (o devuelve el que ya corre) el cierre de una sesion. cerrar=false: solo guarda hilo y ficha.
+ * Inicia (o devuelve el que ya corre) el cierre de una sesion. cerrar=false: solo guarda (hilo y/o ficha).
  * @param {unknown} sessionId
  * @param {{ cerrar?: boolean }} [opts]
  */
@@ -142,13 +168,16 @@ export function finishSession(sessionId, { cerrar = true } = {}) {
   const prev = jobs.get(sid);
   if (prev && !prev.fin) return { ok: true, ya: true, ...prev };
   const r = resolver(sid);
-  if (!r.ok) return { ok: false, reason: r.error, project: r.project ?? null };
+  if (!r.ok) return { ok: false, reason: r.error };
+  if (r.modo === "cerrar" && !cerrar) return { ok: false, reason: "sin_proyecto" };
   /** @type {FinishJob} */
   const job = {
     sid,
+    modo: r.modo,
     project: r.project,
     hilo: r.hilo,
     hiloFile: r.hiloFile,
+    transcript: r.transcript,
     live: r.live,
     cerrar: !!cerrar,
     paso: "inicio",
@@ -158,7 +187,7 @@ export function finishSession(sessionId, { cerrar = true } = {}) {
     error: null,
   };
   jobs.set(sid, job);
-  correr(job);
+  runFinish(job);
   return { ok: true, ...job };
 }
 
