@@ -318,6 +318,11 @@ export function nuevoProyecto(data, onDone) {
           .join("")
       : `<div class="muted small">No hay sesiones recientes sin proyecto. Puedes pegar IDs abajo.</div>`;
   });
+  // Un submit no trae shiftKey: se toma del clic que lo origina (Shift+clic en Crear = solo copiar el prompt).
+  let soloCopiar = false;
+  f.addEventListener("click", (c) => {
+    soloCopiar = c.shiftKey;
+  });
   f.onsubmit = async (ev) => {
     if (ev.submitter?.value !== "ok") return;
     ev.preventDefault();
@@ -363,6 +368,6 @@ export function nuevoProyecto(data, onDone) {
     dlg.close();
     toast(`Proyecto ${r.slug} creado`, "check");
     onDone(r.slug);
-    if (f.elements.abrir.checked) copy(promptNuevoProyecto(r, obj), `Proyecto ${r.slug}`, ev.shiftKey);
+    if (f.elements.abrir.checked) copy(promptNuevoProyecto(r, obj), `Proyecto ${r.slug}`, soloCopiar);
   };
 }
