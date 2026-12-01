@@ -82,6 +82,31 @@ async function pasoHilo(job) {
   throw new Error("el escribano tardó más de 8 min; no se cerró nada");
 }
 
+/**
+ * The last step: close the tab, then archive the session only when the close was confirmed or there was no live tab.
+ * A failed close still ends the job (thread and card are saved): the result stays in `cerrar_result` and the session
+ * stays unarchived, so the panel shows its warning.
+ * @param {FinishJob} job
+ * @param {{ closeSession: (sid: string) => Promise<{ ok: boolean }>, setSessionMeta: (sid: string, meta: { archived: boolean }) => unknown }} [deps]
+ */
+export async function closeAndArchive(job, deps = { closeSession, setSessionMeta }) {
+  if (!job.cerrar) return;
+  let closed = true;
+  if (job.live) {
+    job.paso = "cerrar";
+    job.detalle = "cerrando la pestaña en VS Code";
+    const r = await deps.closeSession(job.sid);
+    job.cerrar_result = r;
+    closed = !!r?.ok;
+  }
+  job.archivada = false;
+  if (!closed) return;
+  try {
+    deps.setSessionMeta(job.sid, { archived: true });
+    job.archivada = true;
+  } catch {}
+}
+
 /** @param {FinishJob} job */
 async function correr(job) {
   try {
@@ -95,17 +120,7 @@ async function correr(job) {
       throw new Error(
         `la ficha no se actualizó (${f.reason}${f.error ? `: ${f.error}` : ""}${f.falta ? `: ${f.falta.join(", ")}` : ""}); el hilo sí quedó guardado`,
       );
-    if (job.cerrar && job.live) {
-      job.paso = "cerrar";
-      job.detalle = "cerrando la pestaña en VS Code";
-      job.cerrar_result = await closeSession(job.sid);
-    }
-    if (job.cerrar) {
-      try {
-        setSessionMeta(job.sid, { archived: true });
-        job.archivada = true;
-      } catch {}
-    }
+    await closeAndArchive(job);
     job.paso = "listo";
     job.detalle = null;
   } catch (e) {
