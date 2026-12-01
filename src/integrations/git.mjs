@@ -9,16 +9,63 @@
  */
 import { execFile } from "node:child_process";
 import { GITHUB_ON } from "../config.mjs";
+import { errorMessage } from "../errors.mjs";
 import { repoDir } from "../sessions/workspace.mjs";
 import { azJson, ghJson } from "./exec.mjs";
 
 const GIT_TTL = 30e3;
 const PR_TTL = 5 * 60e3;
-const repos = new Map(); // nombre -> { at, data, busy }
-const prs = new Map(); // "repo#id" -> { at, data, busy, pr: { provider, org, repo, id } }
+
+/**
+ * Git state of one repo, from `git status` and `git log`.
+ * @typedef {object} RepoState
+ * @property {string | null} branch
+ * @property {string | null} upstream
+ * @property {number} ahead
+ * @property {number} behind
+ * @property {number} changed
+ * @property {number} untracked
+ * @property {{ hash: string, when: string, subject: string } | null} last
+ * @property {string | null} error
+ */
+
+/**
+ * What the PR CLIs say about a pull request, in az's format (GitHub's is normalized by fetchPr); or an error.
+ * @typedef {object} PrData
+ * @property {string} [status] active | completed | abandoned
+ * @property {boolean} [isDraft]
+ * @property {string} [title]
+ * @property {number[]} [votes] reviewer votes: 10 and 5 approve, -5 waits for the author, -10 rejects
+ * @property {string} [merge] succeeded | conflicts...
+ * @property {string} [target]
+ * @property {string} [source]
+ * @property {string} [error]
+ */
+
+/**
+ * The readable state of a pull request (prState).
+ * @typedef {object} PrState
+ * @property {string} key
+ * @property {string} label
+ * @property {string} [detail]
+ */
+
+/** @typedef {import("../sessions/transcript.mjs").CitedPr} CitedPr */
+
+/** @type {Map<string, { at?: number, data?: RepoState | null, busy?: boolean }>} nombre -> { at, data, busy } */
+const repos = new Map();
+/** @type {Map<string, { at: number, data: PrData | null, busy: boolean, pr: CitedPr }>} "repo#id" -> { at, data, busy, pr } */
+const prs = new Map();
 let prRunning = 0;
+/** @type {string[]} */
 const prQueue = [];
 
+/**
+ * @param {string} cmd
+ * @param {string[]} args
+ * @param {import("node:child_process").ExecFileOptions} [opts]
+ * @returns {Promise<{ ok: boolean, stdout: string, stderr: string }>}
+ */
 const run = (cmd, args, opts = {}) =>
   new Promise((resolve) => {
     execFile(cmd, args, { timeout: 20e3, windowsHide: true, maxBuffer: 4 * 1048576, ...opts }, (err, stdout, stderr) =>
@@ -26,6 +73,7 @@ const run = (cmd, args, opts = {}) =>
     );
   });
 
+/** @param {string} name */
 async function refreshRepo(name) {
   const e = repos.get(name) ?? {};
   if (e.busy) return;
@@ -38,6 +86,7 @@ async function refreshRepo(name) {
   }
   const st = await run("git", ["-C", dir, "status", "--porcelain=v2", "--branch", "--untracked-files=normal"]);
   const log = await run("git", ["-C", dir, "log", "-1", "--format=%h%x1f%cr%x1f%s"]);
+  /** @type {RepoState} */
   const d = {
     branch: null,
     upstream: null,
@@ -45,7 +94,7 @@ async function refreshRepo(name) {
     behind: 0,
     changed: 0,
     untracked: 0,
-    last: /** @type {{ hash: string, when: string, subject: string } | null} */ (null),
+    last: null,
     error: st.ok ? null : st.stderr.slice(0, 200),
   };
   for (const l of st.stdout.split("\n")) {
@@ -69,13 +118,14 @@ async function refreshRepo(name) {
 
 function pumpPrs() {
   while (prRunning < 2 && prQueue.length) {
-    const key = prQueue.shift();
+    const key = /** @type {string} */ (prQueue.shift());
     const e = prs.get(key);
+    if (!e) continue;
     prRunning++;
     fetchPr(e.pr)
       .then(
         (data) => data,
-        (err) => ({ error: String(err?.message ?? err).slice(0, 200) }),
+        (err) => ({ error: errorMessage(err).slice(0, 200) }),
       )
       .then((data) => Object.assign(e, { busy: false, at: Date.now(), data }))
       .finally(() => {
@@ -85,22 +135,30 @@ function pumpPrs() {
   }
 }
 
+/** @typedef {{ state?: string, isDraft?: boolean, title?: string, reviewDecision?: string, mergeable?: string, baseRefName?: string, headRefName?: string }} GhPr What `gh pr view --json` returns. */
+
 const ADO_QUERY =
   "{status:status,isDraft:isDraft,title:title,votes:reviewers[].vote,merge:mergeStatus,target:targetRefName,source:sourceRefName}";
 
-/** Lee un PR con el CLI de su proveedor y lo normaliza al formato de az (status, isDraft, votes, merge). */
+/**
+ * Lee un PR con el CLI de su proveedor y lo normaliza al formato de az (status, isDraft, votes, merge).
+ * @param {CitedPr} pr
+ * @returns {Promise<PrData>}
+ */
 async function fetchPr(pr) {
   if (pr.provider === "github") {
     if (!GITHUB_ON) return { error: "integración GitHub apagada" };
-    const d = await ghJson([
-      "pr",
-      "view",
-      String(pr.id),
-      "--repo",
-      pr.repo,
-      "--json",
-      "state,isDraft,title,reviewDecision,mergeable,baseRefName,headRefName",
-    ]);
+    const d = /** @type {GhPr} */ (
+      await ghJson([
+        "pr",
+        "view",
+        String(pr.id),
+        "--repo",
+        pr.repo,
+        "--json",
+        "state,isDraft,title,reviewDecision,mergeable,baseRefName,headRefName",
+      ])
+    );
     const votes = d.reviewDecision === "APPROVED" ? [10] : d.reviewDecision === "CHANGES_REQUESTED" ? [-5] : [];
     const status = d.state === "MERGED" ? "completed" : d.state === "CLOSED" ? "abandoned" : "active";
     return {
@@ -113,10 +171,16 @@ async function fetchPr(pr) {
       source: d.headRefName,
     };
   }
-  return azJson(["repos", "pr", "show", "--id", String(pr.id), "--org", pr.org, "--query", ADO_QUERY]);
+  return /** @type {PrData} */ (
+    await azJson(["repos", "pr", "show", "--id", String(pr.id), "--org", pr.org ?? "", "--query", ADO_QUERY])
+  );
 }
 
-/** Estado legible de un PR (formato de az; los de GitHub se normalizan en fetchPr). */
+/**
+ * Estado legible de un PR (formato de az; los de GitHub se normalizan en fetchPr).
+ * @param {PrData | null | undefined} d
+ * @returns {PrState}
+ */
 export function prState(d) {
   if (!d) return { key: "cargando", label: "consultando…" };
   if (d.error) return { key: "error", label: "sin datos", detail: d.error };
@@ -134,13 +198,17 @@ export function prState(d) {
 /**
  * Estado conocido ahora (lo que haya en cache) para las sesiones dadas, y encola refrescos vencidos.
  * Devuelve { repos: {nombre: estado}, prs: {"repo#id": {..., state}} }.
+ * @param {{ repos?: string[], workspace?: string | null, prs?: CitedPr[] }[]} sessions
+ * @returns {{ repos: Record<string, RepoState>, prs: Record<string, PrData & { state: PrState }> }}
  */
 export function gitInfo(sessions) {
   const now = Date.now();
+  /** @type {Set<string>} */
   const repoNames = new Set();
-  const prKeys = new Map(); // key -> pr
+  /** @type {Map<string, CitedPr>} key -> pr */
+  const prKeys = new Map();
   for (const s of sessions) {
-    for (const r of [...(s.repos ?? []), s.workspace].filter(Boolean)) repoNames.add(r);
+    for (const r of [...(s.repos ?? []), s.workspace]) if (r) repoNames.add(r);
     for (const p of s.prs ?? []) {
       if (!/^\d+$/.test(String(p.id))) continue;
       const ok =
@@ -150,12 +218,14 @@ export function gitInfo(sessions) {
       if (ok) prKeys.set(`${p.repo}#${p.id}`, p);
     }
   }
+  /** @type {Record<string, RepoState>} */
   const outRepos = {};
   for (const name of repoNames) {
     const e = repos.get(name);
-    if (!e || (!e.busy && now - e.at > GIT_TTL)) refreshRepo(name);
+    if (!e || (!e.busy && e.at !== undefined && now - e.at > GIT_TTL)) refreshRepo(name);
     if (e?.data) outRepos[name] = e.data;
   }
+  /** @type {Record<string, PrData & { state: PrState }>} */
   const outPrs = {};
   for (const [key, pr] of prKeys) {
     let e = prs.get(key);

@@ -17,14 +17,17 @@ const CACHE = path.join(PROJECTS_DIR, ".ado.json");
 const TTL_MS = 6 * 3600 * 1000;
 const ERR_RETRY_MS = 10 * 60 * 1000;
 
+/** @typedef {{ "System.WorkItemType"?: string, "System.Title"?: string, "System.State"?: string, "System.AssignedTo"?: { displayName?: string } }} AdoFields The fields of a work item that `az boards work-item show` returns. */
 /** @typedef {{ id?: unknown, url?: string | null, at?: string, error?: string, error_at?: string, [k: string]: unknown }} WorkItem */
 /** @type {Record<string, WorkItem> | null} */
 let cache = null;
+/** @type {Set<number | string>} */
 const cola = new Set();
 let corriendo = false;
 /** @type {((id: number | string) => Promise<object>) | null} */
 let lector = null; // inyectable en pruebas: async (id) => { type, title, state, assigned }
 
+/** @param {number | string} id */
 export const workItemUrl = (id) => (ADO_ORG ? `${ADO_ORG}/_workitems/edit/${id}` : null);
 
 /** The work item cache, read from disk on first use. */
@@ -47,16 +50,27 @@ function guardar() {
   } catch {}
 }
 
-/** Cambia el lector de ADO (pruebas). */
+/**
+ * Cambia el lector de ADO (pruebas).
+ * @param {((id: number | string) => Promise<object>) | null} fn
+ */
 export function setReader(fn) {
   lector = fn;
   cache = {};
 }
 
+/**
+ * Reads one work item with az (or the injected reader).
+ * @param {number | string} id
+ * @returns {Promise<object>} { type, title, state, assigned }
+ */
 async function leerAdo(id) {
   if (lector) return lector(id);
   if (!ADO_ORG) throw new Error("Azure DevOps no está configurado (azureDevOps.org en config.json)");
-  const f = (await azJson(["boards", "work-item", "show", "--id", String(Number(id)), "--org", ADO_ORG]))?.fields ?? {};
+  const shown = /** @type {{ fields?: AdoFields } | null} */ (
+    await azJson(["boards", "work-item", "show", "--id", String(Number(id)), "--org", ADO_ORG])
+  );
+  const f = shown?.fields ?? {};
   return {
     type: f["System.WorkItemType"] ?? null,
     title: f["System.Title"] ?? null,
@@ -67,6 +81,7 @@ async function leerAdo(id) {
 
 /**
  * Lee un work item ahora (al vincularlo) y actualiza la cache. Nunca lanza: devuelve { error } si falla.
+ * @param {number | string} id
  * @returns {Promise<WorkItem>}
  */
 export async function fetchWorkItem(id) {
@@ -84,6 +99,7 @@ export async function fetchWorkItem(id) {
   }
 }
 
+/** @param {WorkItem | undefined} x */
 const vencido = (x) => {
   if (!x) return true;
   if (x.error_at && !x.at) return Date.now() - Date.parse(x.error_at) > ERR_RETRY_MS;
@@ -95,7 +111,7 @@ async function bombear() {
   corriendo = true;
   try {
     while (cola.size) {
-      const id = cola.values().next().value;
+      const id = /** @type {number | string} */ (cola.values().next().value);
       cola.delete(id);
       await fetchWorkItem(id);
     }
@@ -106,6 +122,7 @@ async function bombear() {
 
 /**
  * Info conocida de cada id (desde la cache) y encola el refresco de lo vencido.
+ * @param {(number | string)[]} ids
  * @returns {WorkItem[]}
  */
 export function workItemInfo(ids) {
