@@ -80,7 +80,7 @@ $script:OPT_COND = [System.Windows.Automation.OrCondition]::new([System.Windows.
         ForEach-Object { New-Object System.Windows.Automation.PropertyCondition($script:AE::ControlTypeProperty, $_) }))
 $script:Ellipsis = [char]0x2026
 # The plain "Yes" of a permission dialog; never the variants that stop future questions or allow everything.
-$script:YesRe = '^(\d+\s*[:\.\)]?\s*)?(Yes|S[ií]|Allow|Approve|Accept)\b'
+$script:YesRe = '^(\d+\s*[:\.\)]?\s*)?(Yes|S[i\u00ed]|Allow|Approve|Accept)\b'
 $script:YesExclude = '(again|all edits|allow all|this session|siempre|no volver|don''t ask|dont ask)'
 $script:NoRe = '^(\d+\s*[:\.\)]?\s*)?(No|Deny|Reject|Cancel)\b'
 $script:SubmitRe = '(^|\s)Submit answers\s*$|Enviar respuestas'
