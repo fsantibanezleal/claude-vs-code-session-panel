@@ -20,11 +20,19 @@ export function safeFileName(name) {
   return base.length <= 80 ? base : base.slice(0, 80 - ext.length) + ext;
 }
 
+/** Names the panel gives its attachments: <yyyymmdd>-<hhmmss>_<name> (see saveAttachment). */
+const PANEL_FILE = /^\d{8}-\d{6}_/;
+
+/**
+ * Deletes attachments older than `dias` days. Only what the panel wrote: session-id folders and files named with the
+ * panel's stamp. The attachments folder is configurable (attachmentsDir), so anything else in it may be the user's
+ * (review D3.5, 2026-11-30: every old file of every subfolder used to be deleted).
+ */
 function limpiar(dir = ATTACHMENTS.dir, dias = ATTACHMENTS.dias) {
   const corte = Date.now() - dias * 86400000;
   let sesiones = [];
   try {
-    sesiones = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory());
+    sesiones = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && SID_RE.test(d.name));
   } catch {
     return;
   }
@@ -32,8 +40,9 @@ function limpiar(dir = ATTACHMENTS.dir, dias = ATTACHMENTS.dias) {
     const sd = path.join(dir, s.name);
     try {
       for (const f of fs.readdirSync(sd)) {
+        if (!PANEL_FILE.test(f)) continue;
         const fp = path.join(sd, f);
-        if (fs.statSync(fp).mtimeMs < corte) fs.rmSync(fp, { force: true });
+        if (fs.statSync(fp).isFile() && fs.statSync(fp).mtimeMs < corte) fs.rmSync(fp, { force: true });
       }
       if (!fs.readdirSync(sd).length) fs.rmdirSync(sd);
     } catch {}
