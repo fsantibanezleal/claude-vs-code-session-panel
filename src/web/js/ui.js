@@ -10,6 +10,16 @@ import { spBarHtml } from "./session-project.js";
 import { projectColor, STATE_LABEL, settings } from "./store.js";
 import { assetList } from "./viewer.js";
 
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */
+/** @typedef {import("./api-types.js").PrRef} PrRef */
+/** @typedef {import("./api-types.js").GitInfo} GitInfo */
+/** @typedef {import("./api-types.js").GitPr} GitPr */
+/** @typedef {import("./api-types.js").GitRepoState} GitRepoState */
+/** @typedef {import("./api-types.js").PendingRequest} PendingRequest */
+/** @typedef {import("./api-types.js").PendingNone} PendingNone */
+/** @typedef {import("./api-types.js").PendingDetail} PendingDetail */
+/** @typedef {import("./api-types.js").SessionDetail} SessionDetail */
+
 /** @typedef {Omit<HTMLElement, "closest"> & { closest(selector: string): HTMLElement | null }} Tgt A click or input target as the handlers use it (closest returns an HTMLElement). */
 
 /**
@@ -21,12 +31,12 @@ import { assetList } from "./viewer.js";
  * @returns {T}
  */
 export const $ = (s, root = document) => /** @type {T} */ (root.querySelector(s));
-export const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
-  );
+/** @type {Record<string, string>} */
+const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+/** @param {unknown} s */
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 
+/** @param {string | null | undefined} iso */
 export function ago(iso) {
   if (!iso) return "—";
   const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
@@ -35,12 +45,13 @@ export function ago(iso) {
   if (s < 86400) return `${(s / 3600).toFixed(1).replace(".0", "")}h`;
   return `${Math.round(s / 86400)}d`;
 }
+/** @param {string | null | undefined} iso */
 export const fmtTime = (iso) =>
   iso
     ? new Date(iso).toLocaleString(LOCALE, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "short" })
     : "—";
 
-/** Markdown a texto plano de una linea (para listas y tarjetas). */
+/** Markdown a texto plano de una linea (para listas y tarjetas). @param {unknown} s */
 export function plain(s) {
   return String(s ?? "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -51,12 +62,16 @@ export function plain(s) {
     .trim();
 }
 
-/** Markdown de la conversacion en el detalle (mismo renderizador que el visor; enlaces relativos como texto). */
+/**
+ * Markdown de la conversacion en el detalle (mismo renderizador que el visor; enlaces relativos como texto).
+ * @param {string} src
+ * @param {Set<string> | undefined} mentionBases
+ */
 export function md(src, mentionBases) {
   // Todo nombre o ruta de archivo es clicable: si es un documento de la sesión (mentionBases) se previsualiza;
   // si no (p. ej. un .pptx que hizo un script), el servidor lo ubica y abre su carpeta.
   const mention = mentionBases
-    ? (u) => {
+    ? (/** @type {string} */ u) => {
         const s = String(u).trim();
         const b = s.split(/[\\/]/).pop();
         return b && /\.[a-z0-9]{1,6}$/i.test(b) && !/^[a-z]+:\/\//i.test(s) ? s : null;
@@ -64,15 +79,21 @@ export function md(src, mentionBases) {
     : undefined;
   return renderMarkdown(src, { headingOffset: 2, resolve: () => null, mention });
 }
-export const assetBases = (r) => new Set((r?.assets ?? []).map((a) => a.path.split(/[\\/]/).pop().toLowerCase()));
+/** @param {SessionRow | undefined} r */
+export const assetBases = (r) =>
+  new Set((r?.assets ?? []).map((a) => (a.path.split(/[\\/]/).pop() ?? "").toLowerCase()));
 
+/** @param {SessionRow} r @returns {string | null} */
 export const mainRepo = (r) => r.repos[0] ?? r.workspace ?? null;
+/** @param {SessionRow} r */
 export const colorVar = (r) => `--c:${projectColor(mainRepo(r))}`;
 
+/** @param {SessionRow} r */
 export function statePill(r) {
   return `<span class="pill ${r.state}">${icon(STATE_ICON[r.state], { size: 13 })}${STATE_LABEL[r.state]}</span>`;
 }
 
+/** @param {SessionRow} r @param {{ pin?: boolean }} [opts] */
 export function badges(r, { pin = true } = {}) {
   let h = "";
   if (r.unseen)
@@ -89,11 +110,13 @@ export function badges(r, { pin = true } = {}) {
   return h;
 }
 
+/** @param {SessionRow} r */
 export function projects(r) {
   const repos = r.repos.length ? r.repos : r.workspace ? [r.workspace] : [];
   return repos.map((x) => `<span class="proj" style="--c:${projectColor(x)}"><i></i>${esc(x)}</span>`).join(" ");
 }
 
+/** @param {number | null | undefined} p */
 export function ctxBar(p) {
   if (p == null || !settings.fields.contexto) return "";
   const lim = settings.thresholds.contextoPct;
@@ -103,16 +126,20 @@ export function ctxBar(p) {
 }
 
 // ---------- Git y PRs (los trae app.js desde /api/git) ----------
+/** @type {GitInfo} */
 let GIT = { repos: {}, prs: {} };
+/** @param {GitInfo | null | undefined} g */
 export const setGit = (g) => {
   GIT = g ?? GIT;
 };
+/** @param {PrRef} p @returns {GitPr | undefined} */
 export const prOf = (p) => GIT.prs[`${p.repo}#${p.id}`];
+/** @param {SessionRow} r @returns {[string, GitRepoState][]} */
 export const reposOf = (r) =>
-  [...new Set([...(r.repos ?? []), r.workspace].filter(Boolean))]
-    .filter((x) => GIT.repos[x])
-    .map((x) => [x, GIT.repos[x]]);
-/** Resumen de trabajo sin subir en los repos de la sesion: cambios sin commit o commits sin push. */
+  [...new Set([...(r.repos ?? []), r.workspace].filter((/** @type {string | null} */ x) => !!x))]
+    .filter((x) => GIT.repos[/** @type {string} */ (x)])
+    .map((x) => /** @type {[string, GitRepoState]} */ ([x, GIT.repos[/** @type {string} */ (x)]]));
+/** Resumen de trabajo sin subir en los repos de la sesion: cambios sin commit o commits sin push. @param {SessionRow} r */
 export function gitDirty(r) {
   const items = reposOf(r).filter(([, g]) => g.changed || g.untracked || g.ahead);
   if (!items.length) return null;
@@ -128,6 +155,7 @@ export function gitDirty(r) {
   };
 }
 
+/** @param {SessionRow} r */
 export function chips(r) {
   const f = settings.fields;
   let h = "";
@@ -160,7 +188,7 @@ export function chips(r) {
   return h;
 }
 
-/** Linea "en que esta": { kind, icon, text } segun el estado. */
+/** Linea "en que esta": { kind, icon, text } segun el estado. @param {SessionRow} r */
 export function summary(r) {
   if (r.state === "necesita_input")
     return { kind: "need", icon: "hand", text: r.needs_input_detail ?? "Pide tu input" };
@@ -175,17 +203,20 @@ export function summary(r) {
     return { kind: "", icon: "message", text: `Tú: ${plain(r.last_prompt)}` };
   return null;
 }
+/** @param {SessionRow} r */
 export const summaryLine = (r) => summary(r)?.text ?? "";
 
+/** @param {SessionRow} r */
 export function whenText(r) {
   return r.state === "trabajando" && r.turn_started_at ? `${ago(r.turn_started_at)} trabajando` : ago(r.last_activity);
 }
 
 // ---------- Responder desde el panel ----------
 /** Enlace que abre la sesion en VS Code con el texto ya escrito en su caja (la extension decide si lo envia). */
+/** @param {SessionRow} r @param {string} text */
 export const replyUrl = (r, text) => `${r.open_url}&prompt=${encodeURIComponent(text)}`;
 
-/** Caja de respuesta fija bajo la conversacion (como un chat). */
+/** Caja de respuesta fija bajo la conversacion (como un chat). @param {SessionRow} r */
 function composer(r) {
   if (r.state === "cerrada" || r.state === "vacia") {
     return `<div class="composer closed"><span class="muted">La sesión está cerrada.</span><a class="btn" href="${esc(r.open_url)}" data-act="open">${icon("external")}Reabrir en VS Code</a></div>`;
@@ -207,10 +238,13 @@ function composer(r) {
 }
 
 // ---------- Pedido de permiso/decisión (lo deduce el servidor del transcript; los hooks están bloqueados) ----------
+/** @type {Record<string, string>} */
 const KIND_LABEL = { command: "Comando", edit: "Edición", plan: "Plan", choice: "Pregunta", tool: "Herramienta" };
+/** @param {string[]} keys @param {string} label @param {string} cls @param {string} [extra] */
 const btnKeys = (keys, label, cls, extra = "") =>
   `<button class="btn ${cls}" data-respond='${esc(JSON.stringify(keys))}' ${extra}>${label}</button>`;
 
+/** @param {PendingDetail | undefined} d */
 function diffHtml(d) {
   if (!d) return "";
   const path = d.file_path ? `<div class="muted mono difffile">${esc(d.file_path)}</div>` : "";
@@ -218,7 +252,12 @@ function diffHtml(d) {
   return `${path}<div class="diffcols"><pre class="cmd del">${esc(d.old || "—")}</pre><pre class="cmd add">${esc(d.new || "—")}</pre></div>`;
 }
 
-/** Pinta el pedido pendiente en el hueco del composer, según su clasificación. */
+/**
+ * Pinta el pedido pendiente en el hueco del composer, según su clasificación.
+ * @param {PendingRequest | PendingNone | null | undefined} p
+ * @param {HTMLElement | null} el
+ * @param {SessionRow} r
+ */
 export function renderPending(p, el, r) {
   if (!el) return;
   const live = !!r?.pid && r?.entrypoint === "claude-vscode";
@@ -296,7 +335,7 @@ export function renderPending(p, el, r) {
     <div class="pr-actions">${actions}</div>${dbg}`;
 }
 
-/** Muestra al instante tu mensaje en el chat mientras se envia (se reemplaza al releer la conversacion). */
+/** Muestra al instante tu mensaje en el chat mientras se envia (se reemplaza al releer la conversacion). @param {string} text */
 export function showPending(text) {
   document.querySelectorAll(".timeline").forEach((tl) => {
     if (!tl.isConnected) return;
@@ -304,11 +343,12 @@ export function showPending(text) {
       "beforeend",
       `<div class="turn pending"><div class="bubble me"><div class="who">Tú <span>enviando…</span></div>${esc(text)}</div></div>`,
     );
-    const body = tl.closest(".d-body");
+    const body = /** @type {HTMLElement | null} */ (tl.closest(".d-body"));
     if (body) body.scrollTop = body.scrollHeight;
   });
 }
 
+/** @param {SessionRow} r */
 function gitBox(r) {
   const repos = reposOf(r);
   const prList = settings.fields.prs ? r.prs : [];
@@ -340,11 +380,14 @@ function gitBox(r) {
 }
 
 // ---------- Detalle (bandeja y panel lateral) ----------
+/** @type {Map<string, SessionDetail>} */
 const detailCache = new Map();
+/** @param {string} ico @param {string} label @param {string | number} value @param {string} [cls] */
 const stat = (ico, label, value, cls = "") =>
   `<div><dt>${icon(ico)}${label}</dt><dd class="${cls}" title="${esc(String(value).replace(/<[^>]+>/g, ""))}">${value}</dd></div>`;
 
 /** Firma de lo que cambia el detalle desde fuera (git/PR), para saber cuando redibujar. */
+/** @param {SessionRow} r */
 export const gitSig = (r) =>
   JSON.stringify([
     reposOf(r).map(([n, g]) => [n, g.branch, g.changed, g.untracked, g.ahead, g.behind]),
@@ -353,13 +396,15 @@ export const gitSig = (r) =>
 
 // Pestaña activa del detalle: vuelve a "chat" al cambiar de sesion.
 let dTab = "chat";
+/** @type {string | null} */
 let dTabFor = null;
 // Modo lectura: el detalle ocupa toda la pantalla (clase en <body>; el CSS elige el detalle visible).
 let reading = false;
 export const isReading = () => reading;
+/** @param {boolean} on */
 export function setReading(on) {
   reading = !!on;
-  const body = document.querySelector(".drawer.open .d-body, #detail .d-body");
+  const body = /** @type {HTMLElement | null} */ (document.querySelector(".drawer.open .d-body, #detail .d-body"));
   const atBottom = body && body.scrollHeight - body.scrollTop - body.clientHeight < 40;
   document.body.classList.toggle("reading", reading);
   document.querySelectorAll("[data-act='read']").forEach((b) => {
@@ -370,18 +415,20 @@ export function setReading(on) {
   });
   if (body && atBottom) body.scrollTop = body.scrollHeight;
 }
+/** @param {string} act @param {string} ico @param {string} label @param {string} key @param {string} [extra] */
 const ibtn = (act, ico, label, key, extra = "") =>
   `<button class="btn ghost icon" data-act="${act}" title="${label}${key ? ` (${key})` : ""}" aria-label="${label}" ${extra}>${icon(ico)}</button>`;
 
+/** @param {SessionRow | undefined} r @param {HTMLElement} host */
 export function renderDetail(r, host) {
   const same = host.dataset.rid === (r?.session_id ?? "") && !!r;
   // Conservar lo que estabas escribiendo, la conversacion ya cargada y la posicion del scroll.
-  const prevTa = host.querySelector("[data-replytext]");
+  const prevTa = /** @type {HTMLTextAreaElement | null} */ (host.querySelector("[data-replytext]"));
   const keep =
     same && prevTa
       ? { text: prevTa.value, focus: document.activeElement === prevTa, sel: prevTa.selectionStart }
       : null;
-  const prevBody = host.querySelector(".d-body");
+  const prevBody = /** @type {HTMLElement | null} */ (host.querySelector(".d-body"));
   const prevTl = same ? host.querySelector("#tl")?.innerHTML : null;
   const scroll =
     same && prevBody
@@ -395,7 +442,7 @@ export function renderDetail(r, host) {
   host.classList.add("chatmode");
   renderDetailInner(r, host, { prevTl, scroll });
   if (keep) {
-    const ta = host.querySelector("[data-replytext]");
+    const ta = /** @type {HTMLTextAreaElement | null} */ (host.querySelector("[data-replytext]"));
     if (ta) {
       ta.value = keep.text;
       autoGrow(ta);
@@ -406,37 +453,45 @@ export function renderDetail(r, host) {
     }
   } else {
     // Otra sesión: el composer ya trae su borrador (borradores.js); solo falta ajustar el alto.
-    const ta = host.querySelector("[data-replytext]");
+    const ta = /** @type {HTMLTextAreaElement | null} */ (host.querySelector("[data-replytext]"));
     if (ta?.value) autoGrow(ta);
   }
   host.onclick = (e) => {
-    const old = e.target.closest("[data-older]");
+    const target = /** @type {Tgt} */ (e.target);
+    const old = /** @type {HTMLButtonElement | null} */ (target.closest("[data-older]"));
     if (old && r) {
       turnosDe.set(r.session_id, (turnosDe.get(r.session_id) ?? 8) + 30);
       old.disabled = true;
       old.textContent = "Cargando…";
-      const tl = host.querySelector("#tl");
+      const tl = /** @type {HTMLElement | null} */ (host.querySelector("#tl"));
       if (tl) {
         tl.dataset.older = "1";
         loadTimeline(r, tl, false);
       }
       return;
     }
-    const t = e.target.closest("[data-dtab]");
+    const t = target.closest("[data-dtab]");
     if (!t || !r) return;
-    dTab = t.dataset.dtab;
+    dTab = t.dataset.dtab ?? dTab;
     renderDetail(r, host);
   };
   host.oninput = (e) => {
-    if (e.target.matches("[data-replytext]")) autoGrow(e.target);
+    const target = /** @type {Tgt} */ (e.target);
+    if (target.matches("[data-replytext]")) autoGrow(/** @type {HTMLTextAreaElement} */ (e.target));
   };
 }
 
+/** @param {HTMLTextAreaElement} ta */
 export function autoGrow(ta) {
   ta.style.height = "auto";
   ta.style.height = `${Math.min(ta.scrollHeight + 2, 200)}px`;
 }
 
+/**
+ * @param {SessionRow | undefined} r
+ * @param {HTMLElement} host
+ * @param {{ prevTl: string | null | undefined, scroll: { top: number, bottom: boolean } | null }} keep
+ */
 function renderDetailInner(r, host, { prevTl, scroll }) {
   if (!r) {
     host.innerHTML = `<div class="empty">${icon("inbox", { size: 32 })}Elige una sesión de la lista.</div>`;
@@ -453,6 +508,7 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
   ]
     .filter(Boolean)
     .join("");
+  /** @type {[string, string, string | number][]} */
   const tabs = [
     ["chat", "Conversación", ""],
     ["info", "Detalles", r.conflicts?.length || r.repo_choques?.length ? "!" : ""],
@@ -492,35 +548,41 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
     ${dTab === "chat" ? composer(r) : ""}
   </div>`;
 
-  const bodyEl = host.querySelector(".d-body");
+  const bodyEl = /** @type {HTMLElement} */ (host.querySelector(".d-body")); // rendered just above
   if (dTab === "chat") {
     const stick = !scroll || scroll.bottom;
     if (stick) bodyEl.scrollTop = bodyEl.scrollHeight;
     else bodyEl.scrollTop = scroll.top;
-    loadTimeline(r, host.querySelector("#tl"), stick);
+    loadTimeline(r, /** @type {HTMLElement} */ (host.querySelector("#tl")), stick); // the chat pane renders #tl
     if (r.state === "necesita_input") loadPending(r, host.querySelector("[data-permreq]"));
   } else if (scroll) bodyEl.scrollTop = scroll.top;
 }
 
+/** @type {Map<string, PendingRequest | PendingNone | null>} */
 const pendingCache = new Map();
+/** @param {SessionRow} r @param {HTMLElement | null} el */
 async function loadPending(r, el) {
   if (!el) return;
   // Cache corta por última actividad: el pedido no cambia hasta que la sesión avanza.
   const key = `${r.session_id}:${r.last_activity}`;
   let p = pendingCache.get(key);
   if (p === undefined) {
+    /** @type {PendingRequest | PendingNone | null} */
+    let fresh;
     try {
-      p = await (await fetch(`/api/sesiones/${r.session_id}/pendiente`, { cache: "no-store" })).json();
+      fresh = await (await fetch(`/api/sesiones/${r.session_id}/pendiente`, { cache: "no-store" })).json();
     } catch {
-      p = null;
+      fresh = null;
     }
     if (pendingCache.size > 30) pendingCache.clear();
-    pendingCache.set(key, p);
+    pendingCache.set(key, fresh);
+    p = fresh;
   }
   if (el.isConnected) renderPending(p, el, r);
 }
 
 // Estado del proyecto que lleva la nota, con su color (via clase k-<kind> en CSS). Orden = orden de los presets.
+/** @type {Record<string, { label: string }>} */
 export const NOTE_KIND_META = {
   bloqueo: { label: "Bloqueo" },
   validacion: { label: "En validación" },
@@ -529,6 +591,7 @@ export const NOTE_KIND_META = {
 };
 
 /** Caja de Estado/Nota en el panel de detalles: presets de estado (color) + texto libre. */
+/** @param {SessionRow} r */
 function noteBox(r) {
   const presets = Object.entries(NOTE_KIND_META)
     .map(
@@ -548,6 +611,7 @@ function noteBox(r) {
     ${text}</div>`;
 }
 
+/** @param {SessionRow} r @param {Record<string, boolean>} f */
 function infoPane(r, f) {
   return `<div class="panepad">
     ${
@@ -592,7 +656,9 @@ function infoPane(r, f) {
   </div>`;
 }
 
+/** @param {SessionRow} r @param {Record<string, boolean>} f @param {string[]} files */
 function filesPane(r, f, files) {
+  /** @type {string[]} */
   const parts = [];
   if (r.assets?.length)
     parts.push(
@@ -606,23 +672,28 @@ function filesPane(r, f, files) {
 }
 
 // Cuantos intercambios se muestran por sesion: 8 al abrir; «Cargar anteriores» suma de a 30.
+/** @type {Map<string, number>} */
 const turnosDe = new Map();
+/** @param {SessionRow} r @param {HTMLElement} el @param {boolean} [stick] */
 async function loadTimeline(r, el, stick = true) {
   const n = turnosDe.get(r.session_id) ?? 8;
   const key = `${r.session_id}:${r.last_activity}:${n}`;
   let d = detailCache.get(key);
   if (!d) {
+    /** @type {SessionDetail} */
+    let fresh;
     try {
-      d = await (await fetch(`/api/sesiones/${r.session_id}/detalle?turnos=${n}`, { cache: "no-store" })).json();
+      fresh = await (await fetch(`/api/sesiones/${r.session_id}/detalle?turnos=${n}`, { cache: "no-store" })).json();
     } catch {
       el.innerHTML = `<div class="muted">No se pudo leer la conversación.</div>`;
       return;
     }
     if (detailCache.size > 20) detailCache.clear();
-    detailCache.set(key, d);
+    detailCache.set(key, fresh);
+    d = fresh;
   }
   if (!el.isConnected) return;
-  const body = el.closest(".d-body");
+  const body = /** @type {HTMLElement | null} */ (el.closest(".d-body"));
   const atBottom = body && body.scrollHeight - body.scrollTop - body.clientHeight < 40;
   if (!d.turns.length) {
     el.innerHTML = `<div class="muted">Sin intercambios todavía.</div>`;
@@ -650,6 +721,7 @@ async function loadTimeline(r, el, stick = true) {
   delete el.dataset.older;
 }
 
+/** @param {string} text @param {string} [ico] */
 export function toast(text, ico = "check") {
   for (const t of document.querySelectorAll(".toast")) t.remove();
   const t = document.createElement("div");

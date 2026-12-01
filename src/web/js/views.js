@@ -23,18 +23,27 @@ import { openViewer, previewInto, TYPE_ICON } from "./viewer.js";
 
 // Orden pedido: (te necesitan) → terminadas sin ver → trabajando → tu turno → en pausa → cerradas.
 // Dentro de cada grupo, la que termino mas recientemente primero (hora de su ultima respuesta).
+/** @type {Record<string, number>} */
 const PRIO = { necesita_input: 0, trabajando: 2, esperando: 3, en_pausa: 4, vacia: 5, cerrada: 6 };
+/** @param {SessionRow} r */
 export const priority = (r) =>
   r.state === "necesita_input" ? 0 : r.unseen && r.state !== "trabajando" ? 1 : PRIO[r.state];
-export const finishedAt = (r) => Date.parse(r.finished_at ?? r.last_activity ?? 0) || 0;
+/** @param {SessionRow} r */
+export const finishedAt = (r) => Date.parse(r.finished_at ?? r.last_activity ?? "") || 0;
+/** @param {SessionRow} a @param {SessionRow} b */
 export const byPriority = (a, b) =>
   Number(b.pinned) - Number(a.pinned) || priority(a) - priority(b) || finishedAt(b) - finishedAt(a);
 
+/** @param {boolean} on */
 const check = (on) =>
   `<span class="check ${on ? "on" : ""}" data-pick role="checkbox" aria-checked="${on}" title="Seleccionar (x)">${on ? icon("check", { size: 12 }) : ""}</span>`;
+/** @param {string} [msg] */
 const empty = (msg = "No hay sesiones en esta vista.") =>
   `<div class="empty">${icon("inbox", { size: 32 })}${msg}</div>`;
 
+/** @typedef {(r: SessionRow) => boolean} RowTest */
+
+/** @type {{ key: string, title: string, test: RowTest }[]} */
 const SECTIONS = [
   { key: "necesita_input", title: "Te necesitan", test: (r) => r.state === "necesita_input" },
   {
@@ -53,14 +62,16 @@ const SECTIONS = [
 ];
 
 // ---------------- Bandeja ----------------
+/** @param {HTMLElement} host @param {SessionRow[]} rows @param {ViewCtx} ctx */
 export function bandeja(host, rows, ctx) {
   if (!host.querySelector(".bandeja")) {
     host.innerHTML = `<div class="bandeja"><div class="list" id="list" role="listbox" aria-label="Sesiones"></div><div class="detail" id="detail"></div></div>`;
   }
-  const list = host.querySelector("#list");
+  const list = /** @type {HTMLElement} */ (host.querySelector("#list")); // rendered just above
   list.classList.toggle("multi", ctx.picked.size > 0);
   const scroll = list.scrollTop;
   const sorted = [...rows].sort(byPriority);
+  /** @type {SessionRow[]} */
   const order = [];
   list.innerHTML =
     SECTIONS.map((s) => {
@@ -75,7 +86,7 @@ export function bandeja(host, rows, ctx) {
   ctx.setOrder(order.map((r) => r.session_id));
   if (!ctx.selectedId && order[0]) ctx.select(order[0].session_id, { silent: true });
   const sel = rows.find((r) => r.session_id === ctx.selectedId);
-  const detail = host.querySelector("#detail");
+  const detail = /** @type {HTMLElement} */ (host.querySelector("#detail")); // rendered just above
   const sig = sel
     ? `${sel.session_id}|${sel.last_activity}|${sel.state}|${sel.unseen}|${sel.pinned}|${sel.note}|${sel.note_kind}|${sel.auto_accept}|${sel.title}|${JSON.stringify(settings.fields)}|${gitSig(sel)}|${(settings.quickReplies ?? []).join("¦")}`
     : "";
@@ -85,23 +96,27 @@ export function bandeja(host, rows, ctx) {
   }
 
   list.onclick = (e) => {
-    const sec = e.target.closest(".section");
+    const target = /** @type {Tgt} */ (e.target);
+    const sec = target.closest(".section");
     if (sec) {
+      const key = sec.dataset.sec ?? "";
       save((s) => {
-        s.collapsed[sec.dataset.sec] = !s.collapsed[sec.dataset.sec];
+        s.collapsed[key] = !s.collapsed[key];
       });
       return;
     }
-    const it = e.target.closest(".item");
-    if (!it || e.target.closest("a")) return;
-    if (e.target.closest("[data-pick]") || e.ctrlKey || e.metaKey) {
-      ctx.togglePick(it.dataset.id);
+    const it = target.closest(".item");
+    if (!it || target.closest("a")) return;
+    const id = it.dataset.id ?? "";
+    if (target.closest("[data-pick]") || e.ctrlKey || e.metaKey) {
+      ctx.togglePick(id);
       return;
     }
-    ctx.select(it.dataset.id);
+    ctx.select(id);
   };
 }
 
+/** @param {SessionRow} r @param {ViewCtx} ctx */
 function item(r, ctx) {
   const f = settings.fields;
   const s = summary(r);
@@ -119,6 +134,19 @@ function item(r, ctx) {
 }
 
 // ---------------- Tabla ----------------
+/**
+ * @typedef {object} Column
+ * @property {string} key
+ * @property {string} label
+ * @property {boolean} [always] shown whatever the "datos" switches say
+ * @property {boolean} [nosort]
+ * @property {string} [field] the "datos" switch that shows it
+ * @property {(r: SessionRow) => string | number} [sort]
+ * @property {string | ((r: SessionRow) => string)} [cls]
+ * @property {(r: SessionRow, ctx: ViewCtx) => string | number} cell
+ */
+
+/** @type {Column[]} */
 const COLUMNS = [
   { key: "pick", label: "", always: true, nosort: true, cell: (r, ctx) => check(ctx.picked.has(r.session_id)) },
   { key: "prioridad", label: "Estado", always: true, sort: (r) => priority(r), cell: (r) => statePill(r) },
@@ -218,11 +246,12 @@ const COLUMNS = [
     label: "Actividad",
     always: true,
     cls: "num",
-    sort: (r) => -Date.parse(r.last_activity ?? 0),
+    sort: (r) => -(Date.parse(r.last_activity ?? "") || 0),
     cell: (r) => whenText(r),
   },
 ];
 
+/** @param {HTMLElement} host @param {SessionRow[]} rows @param {ViewCtx} ctx */
 export function tabla(host, rows, ctx) {
   const cols = COLUMNS.filter((c) => c.always || (c.field && settings.fields[c.field]));
   const { sort, dir } = settings.table;
@@ -234,14 +263,15 @@ export function tabla(host, rows, ctx) {
     return (x < y ? -1 : x > y ? 1 : 0) * dir || byPriority(a, b);
   });
   ctx.setOrder(sorted.map((r) => r.session_id));
-  let wrap = host.querySelector(".tablewrap");
+  let wrap = /** @type {HTMLElement | null} */ (host.querySelector(".tablewrap"));
   if (!wrap) {
     host.innerHTML = `<div class="tablewrap"></div>`;
-    wrap = host.querySelector(".tablewrap");
+    wrap = /** @type {HTMLElement} */ (host.querySelector(".tablewrap"));
   }
-  const scroll = wrap.scrollTop;
+  const table = wrap; // the handlers below keep this non-null binding
+  const scroll = table.scrollTop;
   const allPicked = rows.length > 0 && rows.every((r) => ctx.picked.has(r.session_id));
-  wrap.innerHTML = rows.length
+  table.innerHTML = rows.length
     ? `<table class="grid"><thead><tr>${cols
         .map((c) =>
           c.key === "pick"
@@ -258,34 +288,37 @@ export function tabla(host, rows, ctx) {
       )
       .join("")}</tbody></table>`
     : empty();
-  wrap.scrollTop = scroll;
-  wrap.onclick = (e) => {
-    if (e.target.closest("[data-pickall]")) {
+  table.scrollTop = scroll;
+  table.onclick = (e) => {
+    const target = /** @type {Tgt} */ (e.target);
+    if (target.closest("[data-pickall]")) {
       ctx.pickMany(
         rows.map((r) => r.session_id),
         !allPicked,
       );
       return;
     }
-    const th = e.target.closest("th[data-sort]");
+    const th = target.closest("th[data-sort]");
     if (th) {
       save((s) => {
         s.table.dir = s.table.sort === th.dataset.sort ? -s.table.dir : 1;
-        s.table.sort = th.dataset.sort;
+        s.table.sort = th.dataset.sort ?? s.table.sort;
       });
       return;
     }
-    const tr = e.target.closest("tr[data-id]");
-    if (!tr || e.target.closest("a")) return;
-    if (e.target.closest("[data-pick]") || e.ctrlKey || e.metaKey) {
-      ctx.togglePick(tr.dataset.id);
+    const tr = target.closest("tr[data-id]");
+    if (!tr || target.closest("a")) return;
+    const id = tr.dataset.id ?? "";
+    if (target.closest("[data-pick]") || e.ctrlKey || e.metaKey) {
+      ctx.togglePick(id);
       return;
     }
-    ctx.openDrawer(tr.dataset.id);
+    ctx.openDrawer(id);
   };
 }
 
 // ---------------- Tablero ----------------
+/** @type {{ key: string, title: string, test: RowTest, quiet?: boolean }[]} */
 const KANBAN_STATE_COLS = [
   { key: "necesita_input", title: "Te necesitan", test: (r) => r.state === "necesita_input" },
   {
@@ -303,16 +336,19 @@ const KANBAN_STATE_COLS = [
   },
 ];
 
+/** @param {HTMLElement} host @param {SessionRow[]} rows @param {ViewCtx} ctx */
 export function tablero(host, rows, ctx) {
   if (host.querySelector(".card.dragging")) return; // no redibujar a mitad de un arrastre
   const k = settings.kanban;
+  /** @type {{ key: string, title: string, rows: SessionRow[], project?: boolean, quiet?: boolean }[]} */
   let cols;
   if (k.groupBy === "proyecto") {
+    /** @type {Map<string, SessionRow[]>} */
     const groups = new Map();
     for (const r of rows) {
       const key = mainRepo(r) ?? "otros";
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(r);
+      groups.get(key)?.push(r);
     }
     cols = [...groups.entries()]
       .map(([key, rs]) => ({ key: `p:${key}`, title: key, rows: rs, project: true }))
@@ -326,6 +362,7 @@ export function tablero(host, rows, ctx) {
       .map((c) => ({ ...c, rows: rows.filter(c.test) }))
       .filter((c) => !["necesita_input", "sinver"].includes(c.key) || c.rows.length);
   }
+  /** @param {{ key: string, rows: SessionRow[] }} c */
   const ordered = (c) => {
     const ord = k.order[c.key] ?? [];
     return [...c.rows].sort((a, b) => {
@@ -335,8 +372,9 @@ export function tablero(host, rows, ctx) {
       return byPriority(a, b);
     });
   };
+  /** @type {SessionRow[]} */
   const all = [];
-  const scrolls = [...host.querySelectorAll(".col")].map((c) => c.scrollTop);
+  const scrolls = [.../** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(".col"))].map((c) => c.scrollTop);
   host.innerHTML = `<div class="tablero">${cols
     .map((c) => {
       const rs = ordered(c);
@@ -348,17 +386,19 @@ export function tablero(host, rows, ctx) {
       ${rs.map((r) => card(r, ctx.selectedId, !!c.project)).join("") || `<div class="empty" style="padding:20px">—</div>`}</section>`;
     })
     .join("")}</div>`;
-  host.querySelectorAll(".col").forEach((c, i) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(".col")).forEach((c, i) => {
     c.scrollTop = scrolls[i] ?? 0;
   });
   ctx.setOrder(all.map((r) => r.session_id));
   wireDrag(host);
-  host.querySelector(".tablero").onclick = (e) => {
-    const c = e.target.closest(".card");
-    if (c && !e.target.closest("a")) ctx.openDrawer(c.dataset.id);
+  /** @type {HTMLElement} */ (host.querySelector(".tablero")).onclick = (e) => {
+    const target = /** @type {Tgt} */ (e.target);
+    const c = target.closest(".card");
+    if (c && !target.closest("a")) ctx.openDrawer(c.dataset.id ?? "");
   };
 }
 
+/** @param {SessionRow} r @param {string | null} selectedId @param {boolean} showState */
 function card(r, selectedId, showState) {
   const s = summary(r);
   return `<div class="card ${r.session_id === selectedId ? "sel" : ""} ${r.unseen ? "unseen" : ""}" draggable="true" data-id="${esc(r.session_id)}" style="${colorVar(r)}" tabindex="0">
@@ -371,26 +411,28 @@ function card(r, selectedId, showState) {
 }
 
 // Arrastrar para reordenar dentro de una columna (el estado lo decide la sesion, no el tablero).
+/** @param {HTMLElement} host */
 function wireDrag(host) {
+  /** @type {string | null | undefined} */
   let dragId = null;
-  host.querySelectorAll(".card").forEach((c) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(".card")).forEach((c) => {
     c.addEventListener("dragstart", (e) => {
       dragId = c.dataset.id;
       c.classList.add("dragging");
-      e.dataTransfer.effectAllowed = "move";
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
     });
     c.addEventListener("dragend", () => {
       c.classList.remove("dragging");
       for (const x of host.querySelectorAll(".col")) x.classList.remove("drop");
     });
   });
-  host.querySelectorAll(".col").forEach((col) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(".col")).forEach((col) => {
     col.addEventListener("dragover", (e) => {
       const dragged = host.querySelector(`.card[data-id="${CSS.escape(dragId ?? "")}"]`);
       if (!dragged || dragged.closest(".col") !== col) return;
       e.preventDefault();
       col.classList.add("drop");
-      const after = [...col.querySelectorAll(".card:not(.dragging)")].find(
+      const after = [.../** @type {NodeListOf<HTMLElement>} */ (col.querySelectorAll(".card:not(.dragging)"))].find(
         (x) => e.clientY < x.getBoundingClientRect().top + x.offsetHeight / 2,
       );
       if (after) col.insertBefore(dragged, after);
@@ -398,35 +440,44 @@ function wireDrag(host) {
     });
     col.addEventListener("drop", (e) => {
       e.preventDefault();
-      const ids = [...col.querySelectorAll(".card")].map((x) => x.dataset.id);
+      const ids = [.../** @type {NodeListOf<HTMLElement>} */ (col.querySelectorAll(".card"))].map(
+        (x) => x.dataset.id ?? "",
+      );
       save((s) => {
-        s.kanban.order[col.dataset.col] = ids;
+        s.kanban.order[col.dataset.col ?? ""] = ids;
       });
     });
   });
 }
 
 // ---------------- Archivos generados ----------------
+/** @type {[string, string, string, (a: Asset) => boolean][]} */
 const ASSET_FILTERS = [
   ["todos", "Todos", "layers", () => true],
   ["markdown", "Markdown", "note", (a) => a.type === "markdown"],
   ["html", "HTML", "grid", (a) => a.type === "html"],
   ["otros", "Otros", "file", (a) => a.type !== "markdown" && a.type !== "html"],
 ];
+/** @type {string | null} */
 let selectedAsset = null;
 
+/** @typedef {Asset & { session: SessionRow }} AssetRow */
+
+/** @param {HTMLElement} host @param {SessionRow[]} rows @param {ViewCtx} ctx */
 export function archivos(host, rows, ctx) {
+  /** @type {AssetRow[]} */
   const all = rows
     .flatMap((r) => (r.assets ?? []).map((a) => ({ ...a, session: r })))
-    .sort((a, b) => Date.parse(b.at ?? 0) - Date.parse(a.at ?? 0));
+    .sort((a, b) => (Date.parse(b.at ?? "") || 0) - (Date.parse(a.at ?? "") || 0));
   const kind = settings.assetType ?? "todos";
   const test = (ASSET_FILTERS.find((f) => f[0] === kind) ?? ASSET_FILTERS[0])[3];
   const list = all.filter(test);
   if (!host.querySelector(".bandeja.files-view")) {
     host.innerHTML = `<div class="bandeja files-view"><div class="list" id="alist"></div><div class="detail" id="apreview"></div></div>`;
   }
-  const el = host.querySelector("#alist");
+  const el = /** @type {HTMLElement} */ (host.querySelector("#alist")); // rendered just above
   const scroll = el.scrollTop;
+  /** @param {string | null} iso */
   const day = (iso) => {
     const d = new Date(iso ?? 0);
     const t = new Date();
@@ -468,7 +519,7 @@ export function archivos(host, rows, ctx) {
   ctx.setOrder([]);
   if ((!selectedAsset || !list.some((a) => a.path === selectedAsset)) && list[0]) selectedAsset = list[0].path;
   const sel = list.find((a) => a.path === selectedAsset);
-  const pv = host.querySelector("#apreview");
+  const pv = /** @type {HTMLElement} */ (host.querySelector("#apreview")); // rendered just above
   const sig = sel ? `${sel.path}|${sel.mtime}` : "";
   if (pv.dataset.sig !== sig) {
     pv.dataset.sig = sig;
@@ -481,31 +532,32 @@ export function archivos(host, rows, ctx) {
         <a class="btn ghost" href="${esc(sel.session.open_url)}" title="Abrir la sesión que lo generó">${icon("message")}Sesión</a>
       </div><div class="apv-body" id="apvbody"></div>`
       : `<div class="empty">${icon("note", { size: 32 })}Sin archivos.</div>`;
-    if (sel) previewInto(sel, pv.querySelector("#apvbody"));
+    if (sel) previewInto(sel, /** @type {HTMLElement} */ (pv.querySelector("#apvbody")));
   }
   const openFull = () => sel && openViewer(sel, list);
   host.onclick = (e) => {
-    const k = e.target.closest("[data-akind]");
+    const target = /** @type {Tgt} */ (e.target);
+    const k = target.closest("[data-akind]");
     if (k) {
       save((s) => {
-        s.assetType = k.dataset.akind;
+        s.assetType = k.dataset.akind ?? s.assetType;
       });
       return;
     }
-    if (e.target.closest("[data-afull]")) {
+    if (target.closest("[data-afull]")) {
       openFull();
       return;
     }
-    const it = e.target.closest("[data-apath]");
-    if (it && !e.target.closest("a")) {
-      selectedAsset = it.dataset.apath;
+    const it = target.closest("[data-apath]");
+    if (it && !target.closest("a")) {
+      selectedAsset = it.dataset.apath ?? null;
       archivos(host, rows, ctx);
     }
   };
   host.ondblclick = (e) => {
-    if (e.target.closest("[data-apath]")) openFull();
+    if (/** @type {Tgt} */ (e.target).closest("[data-apath]")) openFull();
   };
-  ctx.assetNav = (d) => {
+  ctx.assetNav = (/** @type {number} */ d) => {
     const i = list.findIndex((a) => a.path === selectedAsset);
     const n = list[Math.max(0, Math.min(list.length - 1, i + d))];
     if (n) {
@@ -516,7 +568,28 @@ export function archivos(host, rows, ctx) {
   };
   ctx.assetOpen = openFull;
 }
+/** @param {string | null} iso */
 const whenOf = (iso) => (iso ? new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : "—");
 
 import { proyectos } from "./projects.js";
+/** @type {Record<string, (host: HTMLElement, rows: SessionRow[], ctx: ViewCtx) => void>} */
 export const VIEWS = { bandeja, tabla, tablero, archivos, proyectos };
+
+/**
+ * What app.js gives every view: the selection, the multi-selection and the drawer.
+ * @typedef {object} ViewCtx
+ * @property {string | null} selectedId
+ * @property {Set<string>} picked
+ * @property {(id: string, opts?: { silent?: boolean }) => void} select
+ * @property {(ids: string[]) => void} setOrder
+ * @property {(id: string) => void} togglePick
+ * @property {(ids: string[], on: boolean) => void} pickMany
+ * @property {(id: string) => void} openDrawer
+ * @property {(id: string | undefined) => Promise<boolean>} openChat
+ * @property {((delta: number) => void) | undefined} [assetNav] set by the files view
+ * @property {(() => void) | undefined} [assetOpen] set by the files view
+ */
+
+/** @typedef {import("./api-types.js").SessionRow} SessionRow */
+/** @typedef {import("./api-types.js").Asset} Asset */
+/** @typedef {import("./ui.js").Tgt} Tgt */
