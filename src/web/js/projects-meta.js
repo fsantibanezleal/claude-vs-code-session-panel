@@ -6,6 +6,12 @@ import { icon } from "./icons.js";
 import { api } from "./projects-dialogs.js";
 import { ago, esc, toast } from "./ui.js";
 
+/** @typedef {import("./project-types.js").Project} Project */
+/** @typedef {import("./project-types.js").Story} Story */
+/** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {HTMLFormElement & { elements: HTMLFormControlsCollection & { id: HTMLInputElement } }} UsForm */
+
+/** @type {Record<string, string>} */
 const ESTADO_CLS = {
   New: "cerrada",
   Nuevo: "cerrada",
@@ -19,7 +25,7 @@ const ESTADO_CLS = {
   Removed: "cerrada",
 };
 
-/** Chips de etiquetas para la lista (compactos). */
+/** Chips de etiquetas para la lista (compactos). @param {Project} p */
 export const tagChips = (p) =>
   [...(p.etiquetas ?? [])]
     .sort((a, b) => "tipodivtema".indexOf(familia(a)) - "tipodivtema".indexOf(familia(b)))
@@ -33,6 +39,7 @@ export const tagChips = (p) =>
 // El resto son temas libres.
 export const TIPOS = CFG.tags.types;
 export const DIVISIONES = CFG.tags.groups;
+/** @param {string} t */
 const familia = (t) => (TIPOS.includes(t) ? "tipo" : DIVISIONES.includes(t) ? "div" : "tema");
 
 const FOLD_KEY = "pj-temas-abiertos";
@@ -49,11 +56,16 @@ export function toggleTemas() {
   } catch {}
 }
 
-/** Filtro de etiquetas sobre la lista, en tres filas: tipo, grupo (config.tags.groupsLabel) y temas. */
+/**
+ * Filtro de etiquetas sobre la lista, en tres filas: tipo, grupo (config.tags.groupsLabel) y temas.
+ * @param {string[] | undefined} all @param {Set<string>} on
+ */
 export function tagFilterHtml(all, on) {
   if (!all?.length) return "";
+  /** @param {string} t */
   const btn = (t) =>
     `<button class="pj-tag ${familia(t)} ${on.has(t) ? "on" : ""}" data-tagfilter="${esc(t)}">#${esc(t)}</button>`;
+  /** @param {string} label @param {string[]} ts */
   const fila = (label, ts) =>
     ts.length ? `<div class="pj-tagrow"><span class="pj-taglbl">${label}</span>${ts.map(btn).join("")}</div>` : "";
   const tipos = TIPOS.filter((t) => all.includes(t)),
@@ -68,7 +80,10 @@ export function tagFilterHtml(all, on) {
     ${on.size ? `<button class="btn ghost small" data-tagclear>${icon("x", { size: 12 })}quitar filtro</button>` : ""}</div>`;
 }
 
-/** Fila de etiquetas editable bajo la cabecera del proyecto. */
+/**
+ * Fila de etiquetas editable bajo la cabecera del proyecto.
+ * @param {Project} p @param {string[] | undefined} all
+ */
 export function tagsEditHtml(p, all) {
   const libres = (all ?? []).filter((t) => !(p.etiquetas ?? []).includes(t));
   return `<div class="pj-meta">${icon("flag", { size: 13 })}
@@ -78,6 +93,7 @@ export function tagsEditHtml(p, all) {
   </div>`;
 }
 
+/** @param {Story} h @param {boolean} linked */
 function usRow(h, linked) {
   const st = h.state ? `<span class="pill ${ESTADO_CLS[h.state] ?? "cerrada"}">${esc(h.state)}</span>` : "";
   const err = h.error && !h.title ? `<span class="muted small" title="${esc(h.error)}">sin datos de ADO</span>` : "";
@@ -94,7 +110,7 @@ function usRow(h, linked) {
   </div>`;
 }
 
-/** Tarjeta «Historias de usuario» del detalle. */
+/** Tarjeta «Historias de usuario» del detalle. @param {Project} p */
 export function historiasCard(p) {
   const hs = p.historias ?? [],
     det = p.us_detectadas ?? [];
@@ -118,12 +134,16 @@ export function historiasCard(p) {
   </section>`;
 }
 
-const reasonTxt = (r) =>
-  ({ ya_vinculada: "ya está vinculada", id_invalido: "ID no válido", no_existe: "el proyecto no existe" })[r.reason] ??
-  r.reason ??
-  r.error ??
-  "error";
+/** @type {Record<string, string>} */
+const REASON_TXT = {
+  ya_vinculada: "ya está vinculada",
+  id_invalido: "ID no válido",
+  no_existe: "el proyecto no existe",
+};
+/** @param {import("./project-types.js").Failure} r */
+const reasonTxt = (r) => REASON_TXT[r.reason ?? ""] ?? r.reason ?? r.error ?? "error";
 
+/** @param {Project} p @param {number} id @param {() => unknown} refresh */
 async function vincular(p, id, refresh) {
   toast(`Leyendo AB#${id} en Azure Boards…`, "ticket");
   const r = await api("/api/flujos/historia", { project: p.slug, id });
@@ -139,13 +159,17 @@ async function vincular(p, id, refresh) {
   );
   await refresh();
 }
+/** @param {Project} p @param {string[]} tags @param {() => unknown} refresh */
 async function guardarTags(p, tags, refresh) {
   const r = await api("/api/flujos/etiquetas", { project: p.slug, etiquetas: tags });
   if (!r.ok) toast(`No se pudieron guardar las etiquetas (${reasonTxt(r)})`, "alert");
   await refresh();
 }
 
-/** Diálogo para vincular varias US citadas de una vez (un solo commit). Las cerradas vienen desmarcadas. */
+/**
+ * Diálogo para vincular varias US citadas de una vez (un solo commit). Las cerradas vienen desmarcadas.
+ * @param {Project} p @param {() => unknown} refresh
+ */
 function dialogoLote(p, refresh) {
   const det = p.us_detectadas ?? [];
   let d = /** @type {HTMLDialogElement | null} */ (document.getElementById("pjlote"));
@@ -163,7 +187,7 @@ function dialogoLote(p, refresh) {
         .map(
           (
             h,
-          ) => `<label class="pjn-row"><input type="checkbox" value="${h.id}" ${CERRADAS.has(h.state) ? "" : "checked"}>
+          ) => `<label class="pjn-row"><input type="checkbox" value="${h.id}" ${CERRADAS.has(h.state ?? "") ? "" : "checked"}>
         <span class="mono small">AB#${h.id}</span>${h.state ? `<span class="pill ${ESTADO_CLS[h.state] ?? "cerrada"}">${esc(h.state)}</span>` : ""}
         <span class="pj-ust">${esc(h.title ?? (h.error ? "sin datos de ADO" : "leyendo…"))}</span></label>`,
         )
@@ -202,10 +226,14 @@ function dialogoLote(p, refresh) {
 }
 const CERRADAS = new Set(["Closed", "Cerrado", "Done", "Removed", "Resolved"]);
 
-/** Clics de esta sección. Devuelve true si el clic era suyo. */
+/**
+ * Clics de esta sección. Devuelve true si el clic era suyo.
+ * @param {MouseEvent} e @param {Project | undefined} p @param {() => unknown} refresh
+ */
 export function metaClick(e, p, refresh) {
   if (!p) return false;
-  const del = e.target.closest("[data-tagdel]");
+  const t = /** @type {Tgt} */ (e.target);
+  const del = t.closest("[data-tagdel]");
   if (del) {
     guardarTags(
       p,
@@ -214,7 +242,7 @@ export function metaClick(e, p, refresh) {
     );
     return true;
   }
-  const ud = e.target.closest("[data-usdel]");
+  const ud = t.closest("[data-usdel]");
   if (ud) {
     if (!window.confirm(`¿Desvincular AB#${ud.dataset.usdel} de ${p.slug}? (No cambia nada en Azure Boards.)`))
       return true;
@@ -224,32 +252,36 @@ export function metaClick(e, p, refresh) {
     });
     return true;
   }
-  if (e.target.closest("[data-uslote]")) {
+  if (t.closest("[data-uslote]")) {
     dialogoLote(p, refresh);
     return true;
   }
-  const ua = e.target.closest("[data-usadd]");
+  const ua = t.closest("[data-usadd]");
   if (ua) {
     vincular(p, Number(ua.dataset.usadd), refresh);
     return true;
   }
-  if (e.target.closest("[data-usrefresh]")) {
+  if (t.closest("[data-usrefresh]")) {
     toast("Leyendo historias en Azure Boards…", "ticket");
     api("/api/flujos/historia/refrescar", { project: p.slug }).then(refresh);
     return true;
   }
-  return !!e.target.closest(".pj-meta, [data-usform]");
+  return !!t.closest(".pj-meta, [data-usform]");
 }
 
-/** Enter en el campo de etiqueta y envío del formulario de historia. */
+/**
+ * Enter en el campo de etiqueta y envío del formulario de historia.
+ * @param {HTMLElement} detEl @param {() => Project | undefined} getP @param {() => unknown} refresh
+ */
 export function wireMeta(detEl, getP, refresh) {
   if (detEl.dataset.metawired) return;
   detEl.dataset.metawired = "1";
   detEl.addEventListener("keydown", (e) => {
-    if (!e.target.matches?.("[data-tagadd]") || e.key !== "Enter" || e.isComposing) return;
+    const input = /** @type {HTMLInputElement} */ (e.target);
+    if (!input.matches?.("[data-tagadd]") || e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
     const p = getP(),
-      v = e.target.value.trim();
+      v = input.value.trim();
     if (!p || !v) return;
     guardarTags(
       p,
@@ -264,7 +296,7 @@ export function wireMeta(detEl, getP, refresh) {
     );
   });
   detEl.addEventListener("submit", (e) => {
-    const f = e.target.closest("[data-usform]");
+    const f = /** @type {UsForm | null} */ (/** @type {Tgt} */ (e.target).closest("[data-usform]"));
     if (!f) return;
     e.preventDefault();
     const p = getP(),
