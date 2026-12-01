@@ -65,7 +65,7 @@ async function load() {
     );
     notify();
     render();
-    loadPerms(state.data.sessions, push);
+    loadPerms(state.data.sessions);
     loadAutoAccept();
   } catch {
     setStatus("sin conexión con el servidor", true);
