@@ -194,17 +194,17 @@ export function openSettings(knownRepos, onTestNotify) {
   document.getElementById("scrim").classList.remove("hidden");
   render();
   el.onclick = async (e) => {
-    const t = e.target.closest("[data-tab]");
+    const t = /** @type {Tgt} */ (e.target).closest("[data-tab]");
     if (t) {
       tab = t.dataset.tab;
       render();
       return;
     }
-    if (e.target.closest("[data-close]")) {
+    if (/** @type {Tgt} */ (e.target).closest("[data-close]")) {
       closeSettings();
       return;
     }
-    const un = e.target.closest("[data-uncolor]");
+    const un = /** @type {Tgt} */ (e.target).closest("[data-uncolor]");
     if (un) {
       save((s) => {
         delete s.projectColors[un.dataset.uncolor];
@@ -212,7 +212,7 @@ export function openSettings(knownRepos, onTestNotify) {
       render();
       return;
     }
-    const del = e.target.closest("[data-vdel]");
+    const del = /** @type {Tgt} */ (e.target).closest("[data-vdel]");
     if (del) {
       save((s) => {
         s.views = s.views.filter((v) => v.id !== del.dataset.vdel);
@@ -221,7 +221,7 @@ export function openSettings(knownRepos, onTestNotify) {
       render();
       return;
     }
-    const d = e.target.closest("[data-do]")?.dataset.do;
+    const d = /** @type {Tgt} */ (e.target).closest("[data-do]")?.dataset.do;
     if (d === "reset-order") {
       save((s) => {
         s.kanban.order = {};
@@ -246,7 +246,7 @@ export function openSettings(knownRepos, onTestNotify) {
     if (d === "reset" && confirm("¿Restablecer todos los ajustes del panel?")) resetSettings();
   };
   el.onchange = (e) => {
-    const x = e.target;
+    const x = /** @type {HTMLInputElement} */ (e.target);
     if (x.dataset.color) {
       save((s) => {
         s.projectColors[x.dataset.color] = x.value;
@@ -296,3 +296,5 @@ export function closeSettings() {
   document.getElementById("settings").classList.remove("open");
   if (!document.querySelector(".drawer.open")) document.getElementById("scrim").classList.add("hidden");
 }
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

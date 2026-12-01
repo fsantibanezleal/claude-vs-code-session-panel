@@ -9,6 +9,14 @@ import { spBarHtml } from "./session-project.js";
 import { projectColor, STATE_LABEL, settings } from "./store.js";
 import { assetList } from "./viewer.js";
 
+/** @typedef {Omit<HTMLElement, "closest"> & { closest(selector: string): HTMLElement | null }} Tgt A click or input target as the handlers use it (closest returns an HTMLElement). */
+
+/**
+ * @template {Element} [T=HTMLElement]
+ * @param {string} s
+ * @param {ParentNode} [root]
+ * @returns {T}
+ */
 export const $ = (s, root = document) => root.querySelector(s);
 export const esc = (s) =>
   String(s ?? "").replace(
@@ -263,7 +271,7 @@ export function renderPending(p, el, r) {
   }
 
   // Laboratorio de teclas (?debugteclas=1): prueba combinaciones en vivo sobre el diálogo real.
-  const dbg = window.__dbgteclas
+  const dbg = /** @type {Window & { __dbgteclas?: boolean }} */ (window).__dbgteclas
     ? `<div class="pr-dbg">
       <div class="muted">🔬 Laboratorio de teclas (manda estas teclas al diálogo):</div>
       <div class="pr-dbgrow">
@@ -353,7 +361,9 @@ export function setReading(on) {
   document.body.classList.toggle("reading", reading);
   document.querySelectorAll("[data-act='read']").forEach((b) => {
     b.innerHTML = icon(reading ? "minimize" : "maximize");
-    b.title = reading ? "Salir del modo lectura (f o Esc)" : "Modo lectura: conversación a pantalla completa (f)";
+    /** @type {HTMLElement} */ (b).title = reading
+      ? "Salir del modo lectura (f o Esc)"
+      : "Modo lectura: conversación a pantalla completa (f)";
   });
   if (body && atBottom) body.scrollTop = body.scrollHeight;
 }

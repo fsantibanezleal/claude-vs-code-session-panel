@@ -6,7 +6,8 @@
 import { icon } from "./icons.js";
 import { $, esc, toast } from "./ui.js";
 
-const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
+const TOKEN =
+  /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
 const STATUS = {
   approved: "aprobado solo",
   failed: "no se pudo aprobar",
@@ -50,7 +51,7 @@ export function outcomeText(e) {
 function paint() {
   const btn = $("#btn-autoall");
   if (!btn) return;
-  btn.disabled = !state.available;
+  /** @type {HTMLButtonElement} */ (btn).disabled = !state.available;
   btn.classList.toggle("on", !!state.all);
   const n = state.sessions.length;
   btn.innerHTML = `${icon("zap")}${state.all ? "Auto: todas" : n ? `Auto: ${n}` : "Auto"}`;
@@ -88,10 +89,10 @@ export async function loadAutoAccept() {
   paint();
 }
 
-export function initAutoAccept({ title } = {}) {
+export function initAutoAccept({ title } = /** @type {{ title?: (id: string) => string | undefined }} */ ({})) {
   if (title) titleOf = (id) => title(id) ?? id.slice(0, 8);
   document.addEventListener("click", async (e) => {
-    if (!e.target.closest("#btn-autoall")) return;
+    if (!(/** @type {Tgt} */ (e.target).closest("#btn-autoall"))) return;
     const on = !state.all;
     try {
       const res = await fetch("/api/autoaccept", {
@@ -113,3 +114,5 @@ export function initAutoAccept({ title } = {}) {
   });
   paint();
 }
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

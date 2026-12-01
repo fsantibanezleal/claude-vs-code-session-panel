@@ -12,7 +12,7 @@ export function initSearch(pick) {
 }
 
 export async function openSearch(q) {
-  let dlg = document.getElementById("dlg-buscar");
+  let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("dlg-buscar"));
   if (!dlg) {
     dlg = document.createElement("dialog");
     dlg.id = "dlg-buscar";
@@ -20,11 +20,14 @@ export async function openSearch(q) {
     document.body.append(dlg);
     dlg.addEventListener("submit", (e) => {
       e.preventDefault();
-      run(dlg.querySelector("[data-sq]").value, Number(dlg.querySelector("[data-sd]").value));
+      run(
+        /** @type {HTMLInputElement} */ (dlg.querySelector("[data-sq]")).value,
+        Number(/** @type {HTMLSelectElement} */ (dlg.querySelector("[data-sd]")).value),
+      );
     });
     dlg.addEventListener("click", (e) => {
-      if (e.target.closest("[data-sclose]")) dlg.close();
-      const pick = e.target.closest("[data-spick]");
+      if (/** @type {Tgt} */ (e.target).closest("[data-sclose]")) dlg.close();
+      const pick = /** @type {Tgt} */ (e.target).closest("[data-spick]");
       if (pick && onPick?.(pick.dataset.spick)) {
         e.preventDefault();
         dlg.close();
@@ -91,3 +94,5 @@ async function run(q, days) {
       )
       .join("");
 }
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

@@ -52,8 +52,9 @@ export const prompts = {
     `Proyecto ${p.slug}: el hilo ${h.name} pasa del límite (${h.chars}/${CFG.limits.hilo.toLocaleString("es-CL")} caracteres). Condénsalo sin perder datos literales; el detalle va en "Dónde buscar detalle exacto". (Edición pedida por el usuario: excepción a la regla del escribano.)`,
 };
 
+/** @returns {HTMLDialogElement} */
 function dialog(id, cls, html) {
-  let d = document.getElementById(id);
+  let d = /** @type {HTMLDialogElement | null} */ (document.getElementById(id));
   if (!d) {
     d = document.createElement("dialog");
     d.id = id;
@@ -88,10 +89,10 @@ export function editarHilo(data, p, h, onDone) {
       <button type="button" class="btn primary" data-save>${icon("check")}Guardar</button></div>`,
   );
   wireClose(d);
-  const ta = d.querySelector("[data-ta]"),
-    err = d.querySelector("[data-err]"),
-    cnt = d.querySelector("[data-count]"),
-    force = d.querySelector("[data-force]");
+  const ta = /** @type {HTMLTextAreaElement} */ (d.querySelector("[data-ta]")),
+    err = /** @type {HTMLElement} */ (d.querySelector("[data-err]")),
+    cnt = /** @type {HTMLElement} */ (d.querySelector("[data-count]")),
+    force = /** @type {HTMLElement} */ (d.querySelector("[data-force]"));
   ta.value = h.markdown;
   const count = () => {
     const n = ta.value.length;
@@ -139,10 +140,10 @@ export function moverHilo(data, p, h, onDone) {
   );
   wireClose(d);
   d.querySelector("[data-ok]").addEventListener("click", async () => {
-    const destino = d.querySelector("[data-dest]").value;
+    const destino = /** @type {HTMLSelectElement} */ (d.querySelector("[data-dest]")).value;
     const r = await api("/api/flujos/hilo/mover", { project: p.slug, file: h.file, destino });
     if (!r.ok) {
-      const e = d.querySelector("[data-err]");
+      const e = /** @type {HTMLElement} */ (d.querySelector("[data-err]"));
       e.hidden = false;
       e.textContent =
         r.reason === "ya_existe_en_destino"
@@ -185,7 +186,7 @@ export function nuevoHilo(p, onDone) {
       <button type="button" class="btn primary" data-ok>${icon("plus")}Crear hilo</button></div>`,
   );
   wireClose(d);
-  const nEl = d.querySelector("[data-n]");
+  const nEl = /** @type {HTMLInputElement} */ (d.querySelector("[data-n]"));
   nEl.focus();
   nEl.addEventListener("input", () => {
     const v = nEl.value
@@ -197,8 +198,8 @@ export function nuevoHilo(p, onDone) {
   });
   d.querySelector("[data-ok]").addEventListener("click", async (ev) => {
     const n = nEl.value.replace(/^-+|-+$/g, ""),
-      obj = d.querySelector("[data-o]").value.trim();
-    const err = d.querySelector("[data-err]");
+      obj = /** @type {HTMLTextAreaElement} */ (d.querySelector("[data-o]")).value.trim();
+    const err = /** @type {HTMLElement} */ (d.querySelector("[data-err]"));
     if (!/^[a-z0-9][a-z0-9-]{1,60}$/.test(n)) {
       err.hidden = false;
       err.textContent = "Nombre no válido (mínimo 2 caracteres).";
@@ -218,7 +219,8 @@ export function nuevoHilo(p, onDone) {
     d.close();
     toast(`Hilo ${n} creado`, "check");
     onDone(`${n}.md`);
-    if (d.querySelector("[data-chat]").checked) copy(prompts.nuevo(p, n, obj), `Hilo ${n}`, ev.shiftKey);
+    if (/** @type {HTMLInputElement} */ (d.querySelector("[data-chat]")).checked)
+      copy(prompts.nuevo(p, n, obj), `Hilo ${n}`, /** @type {MouseEvent} */ (ev).shiftKey);
   });
 }
 
@@ -255,7 +257,7 @@ async function sesionesLibres(data) {
 }
 
 export function nuevoProyecto(data, onDone) {
-  let dlg = document.getElementById("pjnew");
+  let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("pjnew"));
   if (!dlg) {
     dlg = document.createElement("dialog");
     dlg.id = "pjnew";
@@ -282,7 +284,7 @@ export function nuevoProyecto(data, onDone) {
       <button class="btn" value="cancel" formnovalidate>Cancelar</button>
       <button class="btn primary" value="ok" data-ok>${icon("plus")}Crear proyecto</button></div>
   </form>`;
-  const f = dlg.querySelector("form");
+  const f = /** @type {NuevoProyectoForm} */ (dlg.querySelector("form"));
   const titleEl = f.elements.title,
     slugEl = f.elements.slug;
   let slugTouched = false;
@@ -296,7 +298,7 @@ export function nuevoProyecto(data, onDone) {
     const n =
       f.querySelectorAll("[data-ses] input:checked").length +
       f.elements.ids.value.split(/[\s,;]+/).filter((x) => /^[0-9a-f]{8}/i.test(x)).length;
-    f.querySelector("[data-hint]").textContent = n
+    /** @type {HTMLElement} */ (f.querySelector("[data-hint]")).textContent = n
       ? `${n} sesión(es): el chat armará la ficha y los hilos desde ellas (lee las transcripciones; cuesta tokens del modelo del chat).`
       : "Sin sesiones: se crea la ficha vacía y el chat te pregunta lo que falte.";
   };
@@ -324,11 +326,11 @@ export function nuevoProyecto(data, onDone) {
     soloCopiar = c.shiftKey;
   });
   f.onsubmit = async (ev) => {
-    if (ev.submitter?.value !== "ok") return;
+    if (/** @type {HTMLButtonElement | null} */ (ev.submitter)?.value !== "ok") return;
     ev.preventDefault();
-    const err = f.querySelector("[data-err]");
+    const err = /** @type {HTMLElement} */ (f.querySelector("[data-err]"));
     const semillas = [...f.querySelectorAll("[data-ses] input:checked")]
-      .map((x) => x.value)
+      .map((x) => /** @type {HTMLInputElement} */ (x).value)
       .concat(
         f.elements.ids.value
           .split(/[\s,;]+/)
@@ -342,7 +344,7 @@ export function nuevoProyecto(data, onDone) {
       return;
     }
     const obj = f.elements.objetivo.value.trim();
-    const okBtn = f.querySelector("[data-ok]");
+    const okBtn = /** @type {HTMLButtonElement} */ (f.querySelector("[data-ok]"));
     okBtn.disabled = true;
     const r = await api("/api/flujos/proyecto", {
       slug: slugEl.value.trim(),
@@ -371,3 +373,5 @@ export function nuevoProyecto(data, onDone) {
     if (f.elements.abrir.checked) copy(promptNuevoProyecto(r, obj), `Proyecto ${r.slug}`, soloCopiar);
   };
 }
+
+/** @typedef {HTMLFormElement & { elements: HTMLFormControlsCollection & { title: HTMLInputElement, slug: HTMLInputElement, objetivo: HTMLTextAreaElement, etiquetas: HTMLInputElement, ids: HTMLInputElement, abrir: HTMLInputElement } }} NuevoProyectoForm */

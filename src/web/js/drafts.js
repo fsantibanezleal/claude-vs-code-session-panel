@@ -34,6 +34,11 @@ export const clearDraft = (sid) => setDraft(sid, "");
 
 // Guarda mientras escribes en cualquier caja de respuesta (bandeja o cajón).
 document.addEventListener("input", (e) => {
-  if (!e.target.matches?.("[data-replytext]")) return;
-  setDraft(e.target.closest("[data-replyform]")?.dataset.sid, e.target.value);
+  if (!(/** @type {Tgt} */ (e.target).matches?.("[data-replytext]"))) return;
+  setDraft(
+    /** @type {Tgt} */ (e.target).closest("[data-replyform]")?.dataset.sid,
+    /** @type {HTMLTextAreaElement} */ (e.target).value,
+  );
 });
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

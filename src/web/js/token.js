@@ -3,7 +3,8 @@
 // («token inválido»). Este envoltorio de fetch siempre manda el token vigente y, ante ese 403, relee el token
 // de la pagina del servidor y reintenta una vez: no hace falta recargar.
 const HDR = "x-monitor-token";
-let actual = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
+let actual =
+  /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
 
 async function renovar() {
   try {

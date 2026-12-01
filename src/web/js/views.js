@@ -429,7 +429,7 @@ export function archivos(host, rows, ctx) {
     const d = new Date(iso ?? 0);
     const t = new Date();
     t.setHours(0, 0, 0, 0);
-    const diff = Math.floor((t - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+    const diff = Math.floor((t.getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 864e5);
     return diff <= 0
       ? "Hoy"
       : diff === 1

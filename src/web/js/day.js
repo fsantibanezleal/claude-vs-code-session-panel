@@ -19,7 +19,7 @@ const localDay = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export async function openDay() {
-  let dlg = document.getElementById("dlg-dia");
+  let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("dlg-dia"));
   if (!dlg) {
     dlg = document.createElement("dialog");
     dlg.id = "dlg-dia";
@@ -32,7 +32,7 @@ export async function openDay() {
 }
 
 async function load() {
-  const dlg = document.getElementById("dlg-dia");
+  const dlg = /** @type {HTMLDialogElement} */ (document.getElementById("dlg-dia"));
   paint(true);
   const q = day ? `?dia=${day}` : "";
   try {
@@ -63,7 +63,7 @@ async function onClick(e) {
     return;
   }
   if (e.target.closest("[data-dclose]")) {
-    document.getElementById("dlg-dia").close();
+    /** @type {HTMLDialogElement} */ (document.getElementById("dlg-dia")).close();
     return;
   }
   if (e.target.closest("[data-dcopy]")) {
@@ -73,7 +73,7 @@ async function onClick(e) {
 }
 
 function paint(loading) {
-  const dlg = document.getElementById("dlg-dia");
+  const dlg = /** @type {HTMLDialogElement} */ (document.getElementById("dlg-dia"));
   const isToday = !day;
   const label = isToday
     ? "Hoy"

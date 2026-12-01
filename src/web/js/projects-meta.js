@@ -148,7 +148,7 @@ async function guardarTags(p, tags, refresh) {
 /** Diálogo para vincular varias US citadas de una vez (un solo commit). Las cerradas vienen desmarcadas. */
 function dialogoLote(p, refresh) {
   const det = p.us_detectadas ?? [];
-  let d = document.getElementById("pjlote");
+  let d = /** @type {HTMLDialogElement | null} */ (document.getElementById("pjlote"));
   if (!d) {
     d = document.createElement("dialog");
     d.id = "pjlote";
@@ -179,9 +179,9 @@ function dialogoLote(p, refresh) {
   cuenta();
   d.showModal();
   f.onsubmit = async (ev) => {
-    if (ev.submitter?.value !== "ok") return;
+    if (/** @type {HTMLButtonElement | null} */ (ev.submitter)?.value !== "ok") return;
     ev.preventDefault();
-    const ids = [...f.querySelectorAll("input:checked")].map((x) => Number(x.value));
+    const ids = [...f.querySelectorAll("input:checked")].map((x) => Number(/** @type {HTMLInputElement} */ (x).value));
     if (!ids.length) {
       d.close();
       return;

@@ -5,7 +5,8 @@
 import { icon } from "./icons.js";
 import { esc, toast } from "./ui.js";
 
-const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
+const TOKEN =
+  /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
 const MAX = 25 * 1024 * 1024;
 const pend = new Map(); // session_id -> [{ id, file, name, url }]
 let seq = 0;
@@ -33,7 +34,7 @@ export const hasAtts = (sid) => listFor(sid).length > 0;
 function repaint(sid) {
   document.querySelectorAll(`[data-atts="${sid}"]`).forEach((el) => {
     el.innerHTML = attsHtml(sid);
-    el.hidden = !hasAtts(sid);
+    /** @type {HTMLElement} */ (el).hidden = !hasAtts(sid);
   });
 }
 
@@ -107,40 +108,44 @@ const sidOf = (el) =>
   el?.closest(".composer")?.querySelector("[data-replyform]")?.dataset.sid;
 
 document.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-attach]");
+  const b = /** @type {Tgt} */ (e.target).closest("[data-attach]");
   if (b) {
-    b.closest("[data-replyform]")?.querySelector("[data-attinput]")?.click();
+    /** @type {HTMLElement | null | undefined} */ (
+      b.closest("[data-replyform]")?.querySelector("[data-attinput]")
+    )?.click();
     return;
   }
-  const rm = e.target.closest("[data-attrm]");
+  const rm = /** @type {Tgt} */ (e.target).closest("[data-attrm]");
   if (rm) dropAtt(sidOf(rm), Number(rm.dataset.attrm));
 });
 document.addEventListener("change", (e) => {
-  if (!e.target.matches?.("[data-attinput]")) return;
-  addFiles(sidOf(e.target), [...e.target.files]);
-  e.target.value = "";
+  if (!(/** @type {Tgt} */ (e.target).matches?.("[data-attinput]"))) return;
+  addFiles(sidOf(e.target), [.../** @type {HTMLInputElement} */ (e.target).files]);
+  /** @type {HTMLInputElement} */ (e.target).value = "";
 });
 document.addEventListener("paste", (e) => {
-  if (!e.target.matches?.("[data-replytext]")) return;
+  if (!(/** @type {Tgt} */ (e.target).matches?.("[data-replytext]"))) return;
   const files = [...(e.clipboardData?.files ?? [])];
   if (!files.length) return;
   e.preventDefault();
   addFiles(sidOf(e.target), files);
 });
 document.addEventListener("dragover", (e) => {
-  const c = e.target.closest?.(".composer");
+  const c = /** @type {Tgt} */ (e.target).closest?.(".composer");
   if (!c || !e.dataTransfer?.types?.includes("Files")) return;
   e.preventDefault();
   c.classList.add("dropping");
 });
 document.addEventListener("dragleave", (e) => {
-  const c = e.target.closest?.(".composer");
-  if (c && !c.contains(e.relatedTarget)) c.classList.remove("dropping");
+  const c = /** @type {Tgt} */ (e.target).closest?.(".composer");
+  if (c && !c.contains(/** @type {Node | null} */ (e.relatedTarget))) c.classList.remove("dropping");
 });
 document.addEventListener("drop", (e) => {
-  const c = e.target.closest?.(".composer");
+  const c = /** @type {Tgt} */ (e.target).closest?.(".composer");
   if (!c) return;
   e.preventDefault();
   c.classList.remove("dropping");
   addFiles(sidOf(c.querySelector("[data-replyform]")), [...(e.dataTransfer?.files ?? [])]);
 });
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

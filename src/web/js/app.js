@@ -190,7 +190,7 @@ function render() {
     : "";
 
   document.querySelectorAll("#layout button").forEach((b) => {
-    b.classList.toggle("on", b.dataset.layout === settings.layout);
+    b.classList.toggle("on", /** @type {HTMLElement} */ (b).dataset.layout === settings.layout);
   });
   $("#btn-bell").innerHTML = icon(settings.notify.enabled ? "bell" : "bellOff");
   $("#btn-bell").classList.toggle("on", settings.notify.enabled);
@@ -432,13 +432,13 @@ async function bulk(kind) {
 }
 
 document.addEventListener("click", (e) => {
-  const qr = e.target.closest("[data-reply]");
+  const qr = /** @type {Tgt} */ (e.target).closest("[data-reply]");
   if (qr) {
     const r = current();
     if (r) sendReply(r, (settings.quickReplies ?? [])[Number(qr.dataset.reply)] ?? "");
     return;
   }
-  const rp = e.target.closest("[data-respond]");
+  const rp = /** @type {Tgt} */ (e.target).closest("[data-respond]");
   if (rp) {
     const r = current();
     if (r) {
@@ -448,13 +448,13 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
-  const ch = e.target.closest("[data-choose]");
+  const ch = /** @type {Tgt} */ (e.target).closest("[data-choose]");
   if (ch) {
     const r = current();
     if (r) chooseOption(r, ch.dataset.choose);
     return;
   }
-  const dc = e.target.closest("[data-dbgcombo]");
+  const dc = /** @type {Tgt} */ (e.target).closest("[data-dbgcombo]");
   if (dc) {
     const r = current();
     if (r)
@@ -467,10 +467,12 @@ document.addEventListener("click", (e) => {
       );
     return;
   }
-  const ds = e.target.closest("[data-dbgsend]");
+  const ds = /** @type {Tgt} */ (e.target).closest("[data-dbgsend]");
   if (ds) {
     const r = current();
-    const inp = ds.closest(".pr-dbg")?.querySelector("[data-dbgkeys]");
+    const inp = /** @type {HTMLInputElement | null | undefined} */ (
+      ds.closest(".pr-dbg")?.querySelector("[data-dbgkeys]")
+    );
     if (r && inp)
       respond(
         r,
@@ -481,13 +483,13 @@ document.addEventListener("click", (e) => {
       );
     return;
   }
-  const as = e.target.closest("[data-asset]");
+  const as = /** @type {Tgt} */ (e.target).closest("[data-asset]");
   if (as) {
     const r = current();
     if (r) openViewer(r.assets[Number(as.dataset.asset)], r.assets);
     return;
   }
-  const dm = e.target.closest("[data-docmention]");
+  const dm = /** @type {Tgt} */ (e.target).closest("[data-docmention]");
   if (dm) {
     e.preventDefault();
     const r = current();
@@ -502,31 +504,31 @@ document.addEventListener("click", (e) => {
     if (r) revealFile(r, raw);
     return;
   }
-  const nk = e.target.closest("[data-notekind]");
+  const nk = /** @type {Tgt} */ (e.target).closest("[data-notekind]");
   if (nk) {
     const r = current();
     if (r) setNoteKind(r, nk.dataset.notekind);
     return;
   }
-  const b = e.target.closest("[data-bulk]");
+  const b = /** @type {Tgt} */ (e.target).closest("[data-bulk]");
   if (b) {
     bulk(b.dataset.bulk);
     return;
   }
-  const a = e.target.closest("[data-act]");
+  const a = /** @type {Tgt} */ (e.target).closest("[data-act]");
   if (a) {
     e.preventDefault();
     act(a.dataset.act);
     return;
   }
-  const v = e.target.closest("[data-view]");
+  const v = /** @type {Tgt} */ (e.target).closest("[data-view]");
   if (v) {
     save((s) => {
       s.activeView = v.dataset.view;
     });
     return;
   }
-  const l = e.target.closest("[data-layout]");
+  const l = /** @type {Tgt} */ (e.target).closest("[data-layout]");
   if (l) {
     save((s) => {
       s.layout = l.dataset.layout;
@@ -534,25 +536,25 @@ document.addEventListener("click", (e) => {
     closeDrawer();
     return;
   }
-  const fs = e.target.closest("[data-fstate]");
+  const fs = /** @type {Tgt} */ (e.target).closest("[data-fstate]");
   if (fs) {
     toggle(state.adhoc.states, fs.dataset.fstate);
     render();
     return;
   }
-  const fr = e.target.closest("[data-frepo]");
+  const fr = /** @type {Tgt} */ (e.target).closest("[data-frepo]");
   if (fr) {
     toggle(state.adhoc.repos, fr.dataset.frepo);
     render();
     return;
   }
-  const fk = e.target.closest("[data-fkind]");
+  const fk = /** @type {Tgt} */ (e.target).closest("[data-fkind]");
   if (fk) {
     toggle(state.adhoc.noteKinds, fk.dataset.fkind);
     render();
     return;
   }
-  const qk = e.target.closest("[data-quick]");
+  const qk = /** @type {Tgt} */ (e.target).closest("[data-quick]");
   if (qk) {
     const map = { necesita_input: "pendientes", unseen: "sinver", esperando: "pendientes", trabajando: "trabajando" };
     if (allViews().some((x) => x.id === map[qk.dataset.quick]))
@@ -561,7 +563,7 @@ document.addEventListener("click", (e) => {
       });
     return;
   }
-  const g = e.target.closest("[data-goto]");
+  const g = /** @type {Tgt} */ (e.target).closest("[data-goto]");
   if (g) {
     e.preventDefault();
     goto(g.dataset.goto);
@@ -578,20 +580,20 @@ function goto(id) {
     s.activeView = "todo";
   });
   state.adhoc = { states: [], repos: [], noteKinds: [], text: "" };
-  $("#q").value = "";
+  /** @type {HTMLInputElement} */ ($("#q")).value = "";
   if (settings.layout === "bandeja") ctx.select(id);
   else ctx.openDrawer(id);
 }
 
 $("#q").addEventListener("input", () => {
-  state.adhoc.text = $("#q").value.trim();
+  state.adhoc.text = /** @type {HTMLInputElement} */ ($("#q")).value.trim();
   render();
 });
 // Enter en el buscador: buscar en TODAS las conversaciones (no solo filtrar las visibles).
 $("#q").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && $("#q").value.trim().length >= 2) {
+  if (e.key === "Enter" && /** @type {HTMLInputElement} */ ($("#q")).value.trim().length >= 2) {
     e.preventDefault();
-    openSearch($("#q").value.trim());
+    openSearch(/** @type {HTMLInputElement} */ ($("#q")).value.trim());
   }
 });
 initSearch((id) => {
@@ -723,10 +725,10 @@ async function sendReply(r, text) {
   }
 }
 document.addEventListener("submit", (e) => {
-  const f = e.target.closest("[data-replyform]");
+  const f = /** @type {Tgt} */ (e.target).closest("[data-replyform]");
   if (!f) return;
   e.preventDefault();
-  const ta = f.querySelector("[data-replytext]");
+  const ta = /** @type {HTMLTextAreaElement} */ (f.querySelector("[data-replytext]"));
   const r = current();
   if (!r) return;
   const text = ta.value;
@@ -745,9 +747,14 @@ document.addEventListener("submit", (e) => {
 document.addEventListener(
   "keydown",
   (e) => {
-    if (e.target.matches?.("[data-replytext]") && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    if (
+      /** @type {Tgt} */ (e.target).matches?.("[data-replytext]") &&
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.isComposing
+    ) {
       e.preventDefault();
-      e.target.form?.requestSubmit();
+      /** @type {HTMLTextAreaElement} */ (e.target).form?.requestSubmit();
     }
   },
   true,
@@ -762,7 +769,7 @@ async function loadGit() {
 }
 $("#clear-filters").addEventListener("click", () => {
   state.adhoc = { states: [], repos: [], noteKinds: [], text: "" };
-  $("#q").value = "";
+  /** @type {HTMLInputElement} */ ($("#q")).value = "";
   render();
 });
 $("#save-view").addEventListener("click", () => {
@@ -782,7 +789,7 @@ $("#save-view").addEventListener("click", () => {
     s.activeView = id;
   });
   state.adhoc = { states: [], repos: [], noteKinds: [], text: "" };
-  $("#q").value = "";
+  /** @type {HTMLInputElement} */ ($("#q")).value = "";
   toast(`Vista «${name}» guardada`, "star");
 });
 $("#btn-settings").addEventListener("click", () => openSettings(knownRepos, testNotify));
@@ -792,7 +799,7 @@ $("#scrim").addEventListener("click", () => {
 });
 $("#drawer [data-close]").addEventListener("click", closeDrawer);
 $("#btn-hoy").addEventListener("click", openDay);
-$("#btn-help").addEventListener("click", () => $("#dlg-help").showModal());
+$("#btn-help").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("#dlg-help")).showModal());
 $("#btn-bell").addEventListener("click", () => {
   save((s) => {
     s.notify.enabled = !s.notify.enabled;
@@ -820,8 +827,8 @@ const knownRepos = () =>
 // ---------------- Atajos ----------------
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.target.matches("input, textarea, select")) {
-    if (e.key === "Escape") e.target.blur();
+  if (/** @type {Tgt} */ (e.target).matches("input, textarea, select")) {
+    if (e.key === "Escape") /** @type {HTMLElement} */ (e.target).blur();
     return;
   }
   if (document.querySelector("dialog[open]")) return;
@@ -850,7 +857,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (k === "?") {
-    $("#dlg-help").showModal();
+    /** @type {HTMLDialogElement} */ ($("#dlg-help")).showModal();
     return;
   }
   if (k === ",") {
@@ -862,7 +869,9 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (k === "e") {
-    const ta = document.querySelector(".drawer.open [data-replytext], #detail [data-replytext]");
+    const ta = /** @type {HTMLTextAreaElement | null} */ (
+      document.querySelector(".drawer.open [data-replytext], #detail [data-replytext]")
+    );
     if (ta) {
       e.preventDefault();
       ta.focus();
@@ -918,8 +927,8 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (k === "Enter" || k === "o") {
-    if (e.target.closest?.(".card") && !state.drawerId) {
-      ctx.openDrawer(e.target.closest(".card").dataset.id);
+    if (/** @type {Tgt} */ (e.target).closest?.(".card") && !state.drawerId) {
+      ctx.openDrawer(/** @type {Tgt} */ (e.target).closest(".card").dataset.id);
       return;
     }
     if (settings.layout !== "bandeja" && !state.drawerId && state.selectedId) ctx.openDrawer(state.selectedId);
@@ -1012,13 +1021,15 @@ function favicon(color, n) {
   g.textAlign = "center";
   g.textBaseline = "middle";
   g.fillText(n ? (n > 9 ? "9+" : String(n)) : "✓", 16, 17);
-  $("#favicon").href = c.toDataURL();
+  /** @type {HTMLLinkElement} */ ($("#favicon")).href = c.toDataURL();
 }
 
 // ---------------- Arranque ----------------
 // Iconos estaticos del HTML: <i data-icon="nombre" data-size="15">.
 document.querySelectorAll("i[data-icon]").forEach((el) => {
-  el.outerHTML = icon(el.dataset.icon, { size: Number(el.dataset.size) || 16 });
+  el.outerHTML = icon(/** @type {HTMLElement} */ (el).dataset.icon, {
+    size: Number(/** @type {HTMLElement} */ (el).dataset.size) || 16,
+  });
 });
 // ?vista=bandeja|tabla|tablero&tema=claro|oscuro&ajustes=1: utiles para marcadores (no cambian lo guardado).
 {
@@ -1032,7 +1043,7 @@ document.querySelectorAll("i[data-icon]").forEach((el) => {
   if (u.get("ajustes")) setTimeout(() => openSettings(knownRepos, testNotify), 600);
   if (u.get("dia")) setTimeout(() => openDay(), 600);
   if (u.get("lectura")) setTimeout(() => setReading(true), 600);
-  if (u.get("debugteclas")) window.__dbgteclas = true;
+  if (u.get("debugteclas")) /** @type {Window & { __dbgteclas?: boolean }} */ (window).__dbgteclas = true;
   if (u.get("buscar")) setTimeout(() => openSearch(u.get("buscar")), 600);
   if (u.get("chat")) setTimeout(() => ctx.openChat(u.get("chat")), 900); // ?chat=<session_id>: abrir esa conversacion en el panel
 }
@@ -1052,3 +1063,5 @@ load();
 setInterval(load, 4000);
 loadGit();
 setInterval(loadGit, 20000);
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

@@ -1,10 +1,26 @@
 // Configuracion publica del servidor (va en <meta name="panel-config"> del HTML; ver config.mjs → publicConfig).
-const raw = document.querySelector('meta[name="panel-config"]')?.content ?? "";
+const raw = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="panel-config"]'))?.content ?? "";
+/** @type {{ tags?: object }} */
 let cfg = {};
 try {
   cfg = JSON.parse(raw);
 } catch {}
-export const CFG = {
+/**
+ * @typedef {object} PanelConfig
+ * @property {string} perfil
+ * @property {string} vscode_label
+ * @property {string} flujos_dir
+ * @property {{ ficha: number, hilo: number }} limits
+ * @property {string} brief_migracion
+ * @property {string} extractor
+ * @property {boolean} historial
+ * @property {boolean} escriba
+ * @property {boolean} teclado
+ * @property {boolean} links_via_server
+ * @property {boolean} ado
+ * @property {{ types: string[], groups: string[], groupsLabel?: string }} tags
+ */
+export const CFG = /** @type {PanelConfig} */ ({
   perfil: "default",
   vscode_label: "VS Code",
   flujos_dir: "",
@@ -17,7 +33,7 @@ export const CFG = {
   links_via_server: false,
   ado: false,
   ...cfg,
-};
+});
 CFG.tags = { types: ["proyectos-de-mejora", "entregas", "soporte", "gestion"], groups: [], ...(cfg.tags ?? {}) };
 /** Perfil distinto del normal (p. ej. un sandbox con su propio CLAUDE_CONFIG_DIR). */
 export const IS_ALT_PROFILE = CFG.perfil !== "default";

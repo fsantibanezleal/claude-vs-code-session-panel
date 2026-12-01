@@ -81,7 +81,7 @@ export function setRowsSource(fn) {
 }
 function repaint() {
   document.querySelectorAll("[data-spbar]").forEach((el) => {
-    const r = rowsRef().find((x) => x.session_id === el.dataset.spbar);
+    const r = rowsRef().find((x) => x.session_id === /** @type {HTMLElement} */ (el).dataset.spbar);
     if (r) el.innerHTML = inner(r);
   });
 }
@@ -93,7 +93,7 @@ function dialogo(r, pre = {}) {
   const orden = [...ps].sort(
     (x, y) => (sugs.indexOf(x.slug) + 1 || 99) - (sugs.indexOf(y.slug) + 1 || 99) || x.title.localeCompare(y.title),
   );
-  let d = document.getElementById("spdlg");
+  let d = /** @type {HTMLDialogElement | null} */ (document.getElementById("spdlg"));
   if (!d) {
     d = document.createElement("dialog");
     d.id = "spdlg";
@@ -112,7 +112,7 @@ function dialogo(r, pre = {}) {
     </div>
     <div class="pjn-foot"><span class="muted small">Queda en el historial de flujos con autor «panel».</span><span class="spacer"></span>
       <button class="btn" value="cancel" formnovalidate>Cancelar</button><button class="btn primary" value="ok">${icon("check")}Asignar</button></div></form>`;
-  const f = d.querySelector("form");
+  const f = /** @type {AsignarForm} */ (d.querySelector("form"));
   const fillHilos = () => {
     const p = ps.find((x) => x.slug === f.elements.project.value);
     const preH =
@@ -120,19 +120,19 @@ function dialogo(r, pre = {}) {
       (a.project === p?.slug ? a.hilo : null) ??
       (a.sugerencias ?? []).find((s) => s.project === p?.slug)?.hilo;
     f.elements.hilo.innerHTML = `<option value="">(sin hilo)</option>${(p?.hilos ?? []).map((h) => `<option ${h === preH ? "selected" : ""}>${esc(h)}</option>`).join("")}<option value="__nuevo">+ hilo nuevo…</option>`;
-    f.querySelector("[data-nuevo]").hidden = f.elements.hilo.value !== "__nuevo";
+    /** @type {HTMLElement} */ (f.querySelector("[data-nuevo]")).hidden = f.elements.hilo.value !== "__nuevo";
   };
   f.elements.project.addEventListener("change", fillHilos);
   f.elements.hilo.addEventListener("change", () => {
-    f.querySelector("[data-nuevo]").hidden = f.elements.hilo.value !== "__nuevo";
+    /** @type {HTMLElement} */ (f.querySelector("[data-nuevo]")).hidden = f.elements.hilo.value !== "__nuevo";
   });
   fillHilos();
   d.showModal();
   f.onsubmit = async (ev) => {
-    if (ev.submitter?.value !== "ok") return;
+    if (/** @type {HTMLButtonElement | null} */ (ev.submitter)?.value !== "ok") return;
     ev.preventDefault();
     const nuevo = f.elements.hilo.value === "__nuevo" ? f.elements.nuevo.value.trim() : "";
-    const err = f.querySelector("[data-err]");
+    const err = /** @type {HTMLElement} */ (f.querySelector("[data-err]"));
     if (f.elements.hilo.value === "__nuevo" && !/^[a-z0-9][a-z0-9-]{1,60}$/.test(nuevo)) {
       err.hidden = false;
       err.textContent = "Nombre de hilo: minúsculas, números y guiones.";
@@ -268,28 +268,28 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
 }
 
 document.addEventListener("click", async (e) => {
-  const bar = e.target.closest("[data-spbar]");
+  const bar = /** @type {Tgt} */ (e.target).closest("[data-spbar]");
   if (!bar) return;
   const r = rowsRef().find((x) => x.session_id === bar.dataset.spbar);
   if (!r) return;
-  if (e.target.closest("[data-spassign]")) {
+  if (/** @type {Tgt} */ (e.target).closest("[data-spassign]")) {
     dialogo(r);
     return;
   }
-  const sg = e.target.closest("[data-spsug]");
+  const sg = /** @type {Tgt} */ (e.target).closest("[data-spsug]");
   if (sg) {
     const s = DATA.asignaciones[r.session_id].sugerencias[Number(sg.dataset.spsug)];
     dialogo(r, { project: s.project, hilo: s.hilo });
     return;
   }
-  if (e.target.closest("[data-spunassign]")) {
+  if (/** @type {Tgt} */ (e.target).closest("[data-spunassign]")) {
     if (!window.confirm("¿Quitar la asignación de esta sesión? (El hilo conserva lo ya resumido.)")) return;
     const res = await post("/api/flujos/desasignar", { session: r.session_id });
     toast(res.ok ? "Asignación quitada" : `No se pudo (${res.reason})`, res.ok ? "check" : "alert");
     refresh(true);
     return;
   }
-  const sv = e.target.closest("[data-spsave]");
+  const sv = /** @type {HTMLButtonElement | null} */ (/** @type {Tgt} */ (e.target).closest("[data-spsave]"));
   if (sv && !sv.disabled) {
     sv.disabled = true;
     try {
@@ -299,3 +299,6 @@ document.addEventListener("click", async (e) => {
     }
   }
 });
+
+/** @typedef {import("./ui.js").Tgt} Tgt */
+/** @typedef {HTMLFormElement & { elements: HTMLFormControlsCollection & { project: HTMLSelectElement, hilo: HTMLSelectElement, nuevo: HTMLInputElement, reciente: HTMLInputElement } }} AsignarForm */

@@ -11,7 +11,8 @@ import { CFG } from "./config.js";
 import { toast } from "./ui.js";
 
 const VIA_SERVER = !!CFG.links_via_server;
-const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
+const TOKEN =
+  /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
 const L = CFG.vscode_label;
 const SESSION_LINK = /^vscode:\/\/anthropic\.claude-code\/open\?(?:[^#]*&)?session=([0-9a-f-]{36})/i;
 
@@ -101,7 +102,7 @@ export async function openVs(url, okMsg = `Abierto en ${L}`, { send = false } = 
 document.addEventListener(
   "click",
   (e) => {
-    const a = e.target.closest?.('a[href^="vscode:"]');
+    const a = /** @type {Tgt} */ (e.target).closest?.('a[href^="vscode:"]');
     if (!a || e.defaultPrevented) return;
     const href = a.getAttribute("href");
     if (!VIA_SERVER && !SESSION_LINK.test(href)) return;
@@ -112,3 +113,5 @@ document.addEventListener(
   },
   true,
 );
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

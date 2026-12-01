@@ -50,7 +50,7 @@ export function openViewer(asset, list = [asset]) {
     state.list.findIndex((a) => a.path === asset.path),
   );
   if (!state.list.length) state = { list: [asset], idx: 0 };
-  let dlg = document.getElementById("viewer");
+  let dlg = /** @type {HTMLDialogElement | null} */ (document.getElementById("viewer"));
   if (!dlg) {
     dlg = document.createElement("dialog");
     dlg.id = "viewer";
@@ -58,7 +58,7 @@ export function openViewer(asset, list = [asset]) {
     document.body.append(dlg);
     dlg.addEventListener("click", onClick);
     dlg.addEventListener("keydown", (e) => {
-      if (e.target.closest?.("input")) return;
+      if (/** @type {Tgt} */ (e.target).closest?.("input")) return;
       if (e.key === "ArrowRight" || e.key === "j") {
         step(1);
         e.preventDefault();
@@ -80,11 +80,11 @@ function step(d) {
 }
 
 async function onClick(e) {
-  const b = e.target.closest("[data-v]");
+  const b = /** @type {Tgt} */ (e.target).closest("[data-v]");
   if (!b) return;
   const a = state.list[state.idx];
   const v = b.dataset.v;
-  if (v === "close") document.getElementById("viewer").close();
+  if (v === "close") /** @type {HTMLDialogElement} */ (document.getElementById("viewer")).close();
   if (v === "prev") step(-1);
   if (v === "next") step(1);
   if (v === "folder") {
@@ -102,7 +102,7 @@ async function onClick(e) {
 }
 
 function paint() {
-  const dlg = document.getElementById("viewer");
+  const dlg = /** @type {HTMLDialogElement} */ (document.getElementById("viewer"));
   const a = state.list[state.idx];
   const many = state.list.length > 1;
   dlg.innerHTML = `
@@ -201,3 +201,5 @@ export async function abrirCarpeta(p) {
     toast(`No se pudo abrir la carpeta: ${e.message}`, "alert");
   }
 }
+
+/** @typedef {import("./ui.js").Tgt} Tgt */

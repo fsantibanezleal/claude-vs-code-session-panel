@@ -10,7 +10,8 @@ import { icon } from "./icons.js";
 import { actionWhy } from "./open.js";
 import { $, esc, toast } from "./ui.js";
 
-export const TOKEN = document.querySelector('meta[name="monitor-token"]')?.content ?? "";
+export const TOKEN =
+  /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="monitor-token"]'))?.content ?? "";
 const KIND = { command: "Comando", edit: "Edición", plan: "Plan", choice: "Pregunta", tool: "Herramienta" };
 
 let pend = []; // pendientes actuales (del endpoint)
@@ -154,25 +155,25 @@ async function decideBulk(decision) {
 export function initPerms() {
   document.addEventListener("click", async (e) => {
     try {
-      if (e.target.closest("#btn-perm")) {
+      if (/** @type {Tgt} */ (e.target).closest("#btn-perm")) {
         collapsed = !collapsed;
         paint();
         return;
       }
-      const li = e.target.closest("[data-pid]");
-      if (e.target.closest("[data-perm-toggle]") && li) {
+      const li = /** @type {Tgt} */ (e.target).closest("[data-pid]");
+      if (/** @type {Tgt} */ (e.target).closest("[data-perm-toggle]") && li) {
         const id = li.dataset.pid;
         openDet.has(id) ? openDet.delete(id) : openDet.add(id);
         paint();
         return;
       }
       // data-perm-open links are vscode://...session= links: open.js routes them through the server.
-      const one = e.target.closest("[data-perm-one]");
+      const one = /** @type {Tgt} */ (e.target).closest("[data-perm-one]");
       if (one) {
         await decideOne(one.dataset.sid, one.dataset.permOne);
         return;
       }
-      const bulk = e.target.closest("[data-perm-bulk]");
+      const bulk = /** @type {Tgt} */ (e.target).closest("[data-perm-bulk]");
       if (bulk) {
         await decideBulk(bulk.dataset.permBulk);
         return;
@@ -182,3 +183,5 @@ export function initPerms() {
     }
   });
 }
+
+/** @typedef {import("./ui.js").Tgt} Tgt */
