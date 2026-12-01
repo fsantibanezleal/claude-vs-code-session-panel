@@ -2,6 +2,7 @@
 
 import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
+import { resolveDocLink } from "./links.js";
 import { renderMarkdown as renderMd } from "./markdown.js";
 import { token } from "./token.js";
 import { $, ago, esc, toast } from "./ui.js";
@@ -43,7 +44,7 @@ export const fmtSize = (n) =>
 // ---------- Markdown completo (tablas, citas, imagenes relativas): static/markdown.js ----------
 /** @param {string} src @param {string} baseDir */
 export function renderMarkdown(src, baseDir) {
-  return renderMd(src, { resolve: (u) => (u.startsWith("/") ? u : viewUrl(`${baseDir}/${u}`)) });
+  return renderMd(src, { resolve: (u) => resolveDocLink(baseDir, u, viewUrl) });
 }
 
 // ---------- Modal ----------
