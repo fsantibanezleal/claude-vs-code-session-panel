@@ -39,6 +39,10 @@ const BASE = ["-c", "core.quotepath=off", "-c", "core.autocrlf=false", "-c", "co
 const rel = (p) => path.relative(PROJECTS_DIR, p).split(path.sep).join("/");
 
 /** git sincrono (escrituras). Devuelve stdout o lanza con el stderr. */
+/**
+ * @param {string[]} args
+ * @param {{ input?: string, allowFail?: boolean }} [opts]
+ */
 function gitSync(args, { input, allowFail = false } = {}) {
   try {
     return execFileSync("git", ["-C", PROJECTS_DIR, ...BASE, ...args], {
@@ -87,6 +91,11 @@ export const historyStatus = () => ({ ...estado });
 /** Compatibilidad: las escrituras ya son sincronas, no hay cola que esperar. */
 export const waitForHistory = () => Promise.resolve();
 
+/**
+ * @param {string[]} paths
+ * @param {{ accion: string, actor: string, proyecto?: string | null, hilo?: string | null, detalle?: string,
+ *   subject?: string, extra?: Record<string, unknown> }} change
+ */
 function commitPaths(paths, { accion, actor, proyecto, hilo, detalle, subject, extra = {} }) {
   gitSync(["add", "-A", "--", ...paths]);
   if (gitSync(["diff", "--cached", "--quiet"], { allowFail: true }) !== null) return null; // sin cambios
@@ -308,7 +317,7 @@ export async function diffCommit(hash, archivo = null) {
   if (archivo && !SAFE_REL(archivo)) return { ok: false, reason: "ruta" };
   const args = ["show", "--format=%h %an %aI%n%s%n%n%b", "-M", "--stat", "--patch", hash];
   if (archivo) args.push("--", archivo);
-  const r = await git(args, { allowFail: true });
+  const r = await git(args); // never throws: a failure comes back as ok: false
   if (!r.ok) return { ok: false, reason: r.stderr.trim().slice(0, 300) };
   return { ok: true, text: r.stdout.length > 200_000 ? `${r.stdout.slice(0, 200_000)}\n… (recortado)` : r.stdout };
 }
@@ -316,6 +325,6 @@ export async function diffCommit(hash, archivo = null) {
 /** Contenido de un archivo en un commit (para restaurar). */
 export async function contentAt(hash, archivo) {
   if (!HASH.test(String(hash ?? "")) || !SAFE_REL(archivo)) return null;
-  const r = await git(["show", `${hash}:${archivo}`], { allowFail: true });
+  const r = await git(["show", `${hash}:${archivo}`]);
   return r.ok ? r.stdout : null;
 }

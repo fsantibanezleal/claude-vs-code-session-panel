@@ -60,7 +60,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.on("error", (e) => {
+server.on("error", (/** @type {NodeJS.ErrnoException} */ e) => {
   if (e.code === "EADDRINUSE")
     console.error(`El puerto ${PORT} ya está en uso (¿el panel ya corre?). Usa --port N o "port" en ${CONFIG_FILE}.`);
   else console.error(`No se pudo levantar el servidor: ${e.message}`);

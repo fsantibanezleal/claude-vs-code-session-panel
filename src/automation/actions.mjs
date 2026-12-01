@@ -46,7 +46,11 @@ function resolve(id, { live = true } = {}) {
 
 const disabled = () => ({ ok: false, reason: "keyboard_disabled" });
 
-/** Decision from an explicit decision or the legacy keys ("1" approve, "2"/"esc" reject). */
+/**
+ * Decision from an explicit decision or the legacy keys ("1" approve, "2"/"esc" reject).
+ * @param {{ decision?: string, keys?: unknown[] }} [answer]
+ * @returns {"yes" | "no" | null}
+ */
 export function decisionOf({ decision, keys } = {}) {
   if (decision === "yes" || decision === "no") return decision;
   for (const k of Array.isArray(keys) ? keys : []) {
@@ -59,6 +63,8 @@ export function decisionOf({ decision, keys } = {}) {
 /**
  * Answers the session's pending prompt. With `expect` (the pending request id the user reviewed), refuses when the
  * session has moved on to another prompt meanwhile, so a click never approves something nobody read.
+ * @param {string} id
+ * @param {{ decision?: string, keys?: unknown[], options?: unknown[], expect?: string | null }} [answer]
  */
 export async function respondToSession(id, { decision, keys, options, expect } = {}) {
   if (!KEYBOARD_ON) return disabled();
@@ -72,8 +78,7 @@ export async function respondToSession(id, { decision, keys, options, expect } =
   if (t.error) return { ok: false, reason: t.error };
   if (expect) {
     const p = safe(() => pendingRequest(t.row.session_id));
-    if (p && p.pending !== false && p.id && p.id !== expect)
-      return { ok: false, reason: "changed", now: p.summary ?? null };
+    if (p?.id && p.id !== expect) return { ok: false, reason: "changed", now: p.summary ?? null };
   }
   const out = opts.length
     ? await request("answer", { ...t.args, options: opts }, { timeoutMs: 35_000 })

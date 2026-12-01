@@ -137,6 +137,7 @@ export function getHookSeen() {
 }
 
 // ---------- Riesgo ----------
+/** @type {Array<[RegExp, string]>} */
 const RISK_RULES = [
   [
     /\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)\b|Remove-Item\b[^|;]*-Recurse|\brmdir\s+\/s|\bdel\s+\/[sq]/i,
@@ -207,7 +208,7 @@ export function createRequest(p) {
       p.agent_type ?? null,
       p.tool_name ?? null,
       JSON.stringify(input).slice(0, 24000),
-      summarize(p.tool_name, input),
+      summarize(p.tool_name, input) ?? null, // node:sqlite rejects undefined
       risk ? 1 : 0,
       risk,
       created,
@@ -267,7 +268,7 @@ export function listRequests() {
     return rows.map((r) => {
       let input = {};
       try {
-        input = JSON.parse(r.tool_input);
+        input = JSON.parse(String(r.tool_input));
       } catch {}
       const preview = {};
       if (input.old_string != null) {

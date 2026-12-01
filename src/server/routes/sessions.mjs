@@ -100,7 +100,7 @@ export function register(router) {
       try {
         p = pendingRequest(s.session_id);
       } catch {}
-      if (!p || p.pending === false) continue;
+      if (!p) continue; // pendingRequest returns null when nothing is pending
       const risk = p.kind === "command" ? assessRisk(p.tool, { command: p.detail?.command }) : null;
       out.push({
         id: p.id ?? null,

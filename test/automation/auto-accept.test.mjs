@@ -25,6 +25,11 @@ const waiting = (at = "2026-12-01T10:00:00.000Z") => ({
   cwd: "d:/work/api",
 });
 
+/**
+ * @param {{ registry?: Map<string, object>, flags?: { all: boolean, sessions: Set<string> },
+ *   results?: Array<{ ok: boolean, reason?: string, verified?: boolean, via?: string }>,
+ *   classify?: (sid: string) => string | null }} [opts]
+ */
 function harness({
   registry,
   flags = { all: false, sessions: new Set([SID]) },

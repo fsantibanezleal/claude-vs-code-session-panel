@@ -208,6 +208,7 @@ test("pendingRequest: trailing Bash tool_use without a result is a command", () 
   assert.equal(p.tool, "Bash");
   assert.equal(p.manual, false);
   assert.equal(p.summary, "Run the test suite");
+  assert.ok("detail" in p);
   assert.equal(p.detail.command, "npm test");
   assert.equal(p.id, "toolu_b1");
 });
@@ -239,6 +240,7 @@ test("pendingRequest: AskUserQuestion is a manual choice; a resolved tool_use is
   assert.equal(p.kind, "choice");
   assert.equal(p.manual, true);
   assert.equal(p.summary, "Which colour?");
+  assert.ok("questions" in p);
   assert.deepEqual(
     p.questions[0].options.map((o) => o.label),
     ["Red", "Blue"],

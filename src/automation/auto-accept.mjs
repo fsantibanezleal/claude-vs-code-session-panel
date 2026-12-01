@@ -54,6 +54,15 @@ const safe = (fn) => {
  *   approve(sid, live)        Promise<{ ok, reason, verified?, via?, window?, button? }>
  *   classify(sid)             "choice" | other kind | null (pending request kind from the transcript)
  *   now(), sleep(ms)          clock (injectable for tests)
+ *
+ * @typedef {{ alive?: boolean, entrypoint?: string | null, status?: string | null, waiting_for?: string | null,
+ *   status_at?: string | null, cwd?: string | null }} LiveEntry
+ * @typedef {{ ok: boolean, reason?: string, verified?: boolean, via?: string, window?: string, button?: string,
+ *   detail?: string }} ApproveResult
+ * @param {{ readRegistry: () => Map<string, LiveEntry>, readFlags: () => { all: boolean, sessions: Set<string> },
+ *   approve: (sid: string, live: LiveEntry) => Promise<ApproveResult>, classify?: (sid: string) => string | null,
+ *   now?: () => number, sleep?: (ms: number) => Promise<unknown>, verifyMs?: number, maxAttempts?: number,
+ *   backoffMs?: number[] }} deps
  */
 export function createAutoAccepter({
   readRegistry,
@@ -65,7 +74,7 @@ export function createAutoAccepter({
   verifyMs = VERIFY_MS,
   maxAttempts = MAX_ATTEMPTS,
   backoffMs = BACKOFF_MS,
-} = {}) {
+}) {
   const instances = new Map();
   const events = [];
   let busy = false;
@@ -215,7 +224,7 @@ async function approveThroughUi(sid, live) {
 
 function classify(sid) {
   const p = pendingRequest(sid);
-  return p && p.pending !== false ? p.kind : null;
+  return p?.kind ?? null; // null: nothing pending
 }
 
 let accepter = null;

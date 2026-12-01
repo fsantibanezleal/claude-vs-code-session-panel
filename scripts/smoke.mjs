@@ -122,11 +122,17 @@ const freePort = () =>
     const s = net.createServer();
     s.on("error", reject);
     s.listen(0, "127.0.0.1", () => {
-      const { port } = s.address();
+      const { port } = /** @type {import("node:net").AddressInfo} */ (s.address());
       s.close(() => resolve(port));
     });
   });
 
+/**
+ * @typedef {{ method?: string, url?: string, headers?: Record<string, string>, body?: string | null, host?: string | null }} Req
+ * @typedef {{ status: number, ms: number, headers?: import("node:http").IncomingHttpHeaders, type?: string, text?: string,
+ *   json?: any, error?: string }} Res
+ * @param {number} port @param {Req} [opts] @returns {Promise<Res>}
+ */
 function request(port, { method = "GET", url = "/", headers = {}, body = null, host = null } = {}) {
   return new Promise((resolve) => {
     const t0 = Date.now();
@@ -166,7 +172,9 @@ function request(port, { method = "GET", url = "/", headers = {}, body = null, h
       },
     );
     req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "TIMEOUT" })));
-    req.on("error", (e) => resolve({ status: 0, error: e.code ?? e.message, ms: Date.now() - t0 }));
+    req.on("error", (/** @type {NodeJS.ErrnoException} */ e) =>
+      resolve({ status: 0, error: e.code ?? e.message, ms: Date.now() - t0 }),
+    );
     if (body != null) req.write(body);
     req.end();
   });
@@ -338,7 +346,8 @@ async function probe(port) {
     aaGet,
     (isJson(aaSet) && isJson(aaGet) && aaGet.json.all === true) || aaSet.text?.slice(0, 120),
   );
-  for (const [name, req] of [
+  /** @type {Array<[string, Req]>} */
+  const automationCases = [
     [
       "open goes through the automation (off here)",
       { method: "POST", url: `/api/sesiones/${sid}/abrir`, headers: auth, body: "{}" },
@@ -354,7 +363,8 @@ async function probe(port) {
         body: JSON.stringify({ decision: "yes", expect: "toolu_x" }),
       },
     ],
-  ]) {
+  ];
+  for (const [name, req] of automationCases) {
     const r = await request(port, req);
     record(
       name,
@@ -365,6 +375,7 @@ async function probe(port) {
 
   // Adversarial input: always a 4xx (or a refusal), never a 500 or a hang.
   const metaUrl = `/api/sesiones/${sid}/meta`;
+  /** @type {Array<[string, Req, (r: Res) => boolean]>} */
   const cases = [
     [
       "foreign Host header is refused (DNS rebinding)",

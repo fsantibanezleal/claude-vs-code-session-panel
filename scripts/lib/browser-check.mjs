@@ -119,7 +119,9 @@ export async function loadInBrowser(url, { exe, profileDir, evaluate = "null", s
     if (!fs.existsSync(portFile)) throw new Error("the browser did not open its DevTools port");
     await sleep(100); // the file is written in two steps
     const [port, browserPath] = fs.readFileSync(portFile, "utf8").split(/\r?\n/);
-    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    const targets = /** @type {Array<{ type: string, webSocketDebuggerUrl: string }>} */ (
+      await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+    );
     const target = targets.find((t) => t.type === "page");
     if (!target) throw new Error("no page target in the browser");
     browser = { port, browserPath };

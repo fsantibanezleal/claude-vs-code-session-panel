@@ -13,6 +13,7 @@ import { CLAUDE_HOME, collectSessions } from "../sessions/index.mjs";
 
 // USD por millon de tokens. Fuente: skill claude-api (tabla cacheada 2026-11-03). Escritura de cache:
 // 1,25x entrada (TTL 5 min) y 2x (TTL 1 h); lectura: indicada por modelo.
+/** @type {Array<[RegExp, { in: number, out: number, read: number }]>} */
 const PRICES = [
   [/fable-5-2|mythos-5-2/, { in: 8, out: 40, read: 0.2 }],
   [/fable-5-1|mythos-5-1/, { in: 10, out: 50, read: 0.25 }],

@@ -464,6 +464,7 @@ export const RECENT_SPAN_BYTES = 1_500_000;
  * reciente=true: tambien el ultimo tramo de lo ya conversado (RECENT_SPAN_BYTES bytes). Si ya estaba en el estado,
  * se conserva lo avanzado (no se resume dos veces).
  */
+/** @param {string} sid @param {{ project?: string, hilo?: string, transcript?: string, reciente?: boolean }} [opts] */
 export function seedSession(sid, { project, hilo, transcript, reciente = false } = {}) {
   if (!sid || !transcript || state.items[sid]) return { ok: true, ya: !!state.items[sid] };
   let size = 0;
