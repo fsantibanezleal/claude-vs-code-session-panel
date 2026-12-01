@@ -79,3 +79,43 @@ export function readLiveRegistry() {
   }
   return out;
 }
+
+/**
+ * A live process that has a session open.
+ * @typedef {object} SessionProcess
+ * @property {number} pid
+ * @property {string | null} entrypoint claude-vscode, sdk-cli, cli...
+ */
+
+/**
+ * Live processes that have a session open: more than one is possible (VS Code and the panel at once split its
+ * transcript). Same liveness as readLiveRegistry: the PID exists and its creation time matches `procStart`.
+ * @param {string} sessionId
+ * @returns {SessionProcess[]}
+ */
+export function processesOfSession(sessionId) {
+  const dir = path.join(CLAUDE_HOME, "sessions");
+  const wanted = String(sessionId).toLowerCase();
+  /** @type {SessionProcess[]} */
+  const out = [];
+  /** @type {string[]} */
+  let files = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f));
+  } catch {
+    return out;
+  }
+  for (const f of files) {
+    try {
+      const text = fs.readFileSync(path.join(dir, f), "utf8");
+      const o = JSON.parse(text);
+      if (typeof o.sessionId !== "string" || o.sessionId.toLowerCase() !== wanted) continue;
+      const procStart = /"procStart":\s*(\d+)/.exec(text)?.[1];
+      if (pidAlive(o.pid) && procStartCheck.verdict(o.pid, procStart))
+        out.push({ pid: o.pid, entrypoint: o.entrypoint ?? null });
+    } catch {
+      /* half-written file */
+    }
+  }
+  return out;
+}

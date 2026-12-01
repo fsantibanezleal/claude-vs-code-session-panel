@@ -110,8 +110,19 @@ export function pendingRequest(sessionId) {
   const pend = lastUse.uses.filter((c) => !(c.id && resolved.has(c.id)));
   if (!pend.length) return null; // ya respondidas: no hay permiso en espera
 
-  const c = pend[0]; // el diálogo pregunta de a una herramienta
-  const base = { id: c.id, tool: c.name, at: lastUse.at, label: actionLabel(c) };
+  // The dialog asks about one tool at a time.
+  return classifyRequest(/** @type {import("./text.mjs").ContentBlock} */ (pend[0]), lastUse.at);
+}
+
+/**
+ * Classifies a tool call that waits for a decision (command | edit | plan | choice | tool), in the format of
+ * pendingRequest. Panel-owned sessions use it too (panel-cli/engine.mjs): their request arrives over the protocol.
+ * @param {import("./text.mjs").ContentBlock} c a `tool_use` block
+ * @param {string | null} [at] ISO time of the request
+ * @returns {PendingRequest}
+ */
+export function classifyRequest(c, at = null) {
+  const base = { id: c.id, tool: c.name, at, label: actionLabel(c) };
 
   if (c.name === "AskUserQuestion") {
     const questions = (c.input?.questions ?? []).map((q) => ({

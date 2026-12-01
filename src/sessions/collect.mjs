@@ -33,6 +33,7 @@ import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
  * @property {{ id: number, url: string }[]} work_items
  * @property {import("./transcript.mjs").CitedPr[]} prs
  * @property {number | null} context_pct
+ * @property {number | null} context_tokens what the conversation occupies in the context window at its last call
  * @property {{ text: string | null, status: string | undefined }[]} todos
  * @property {{ tool: string | undefined, label: string | null, at: string | null } | null} last_action
  * @property {SessionConflict[]} conflicts
@@ -168,6 +169,7 @@ export function collectSessions({
       work_items: ADO_ORG ? (tr?.work_items ?? []).map((n) => ({ id: n, url: `${ADO_ORG}/_workitems/edit/${n}` })) : [],
       prs: tr?.prs ?? [],
       context_pct: tr?.context_pct ?? null,
+      context_tokens: tr?.context_tokens ?? null,
       todos: tr?.todos ?? [],
       last_action: tr?.last_action ?? null,
       conflicts: [],
