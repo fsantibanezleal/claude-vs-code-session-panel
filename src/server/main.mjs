@@ -29,6 +29,7 @@ import { startAutoAccept, stopAutoAccept } from "../automation/auto-accept.mjs";
 import { setMode } from "../automation/permissions.mjs";
 import { stopWorker } from "../automation/ui-worker.mjs";
 import { ADO_ORG, CONFIG_FILE, PORT, PROFILE, PROJECTS_DIR, SCRIBE, VERSION, WORKSPACE_ROOTS } from "../config.mjs";
+import { errorMessage } from "../errors.mjs";
 import { startHistory } from "../projects/history.mjs";
 import { startScribe } from "../projects/scribe.mjs";
 import { openSessionsDb } from "../sessions/index.mjs";
@@ -56,7 +57,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!(await router.handle(req, res, url))) send(res, 404, "text/plain", "no encontrado");
   } catch (e) {
-    if (!res.headersSent) send(res, 500, "text/plain; charset=utf-8", `error: ${e?.message ?? e}`);
+    if (!res.headersSent) send(res, 500, "text/plain; charset=utf-8", `error: ${errorMessage(e)}`);
   }
 });
 

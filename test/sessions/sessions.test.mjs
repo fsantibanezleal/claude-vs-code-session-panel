@@ -101,10 +101,12 @@ test("readLiveRegistry: alive and dead pid, and never opens a *.key file", () =>
   fs.writeFileSync(path.join(CLAUDE, "sessions", `${process.pid}.json.key`), "{}");
   const opened = [];
   const realRead = fs.readFileSync;
-  fs.readFileSync = function patched(p, ...rest) {
-    opened.push(String(p));
-    return realRead.call(this, p, ...rest);
-  };
+  fs.readFileSync = /** @type {typeof fs.readFileSync} */ (
+    function patched(p, ...rest) {
+      opened.push(String(p));
+      return Reflect.apply(realRead, fs, [p, ...rest]);
+    }
+  );
   let reg;
   try {
     reg = S.readLiveRegistry();

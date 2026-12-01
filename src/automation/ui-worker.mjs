@@ -18,6 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { errorMessage } from "../errors.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "powershell", "worker.ps1");
 const START_TIMEOUT_MS = 30_000;
@@ -125,7 +126,7 @@ async function send(op, args, timeoutMs) {
     await w.ready;
   } catch (e) {
     if (child === w) stopWorker();
-    return { ok: false, reason: "worker_unavailable", detail: String(e.message) };
+    return { ok: false, reason: "worker_unavailable", detail: errorMessage(e) };
   }
   if (child !== w) return { ok: false, reason: "worker_exit" };
   const id = nextId++;
@@ -152,7 +153,7 @@ async function send(op, args, timeoutMs) {
     } catch (e) {
       clearTimeout(timer);
       pending.delete(id);
-      resolve({ ok: false, reason: "worker_error", detail: String(e.message) });
+      resolve({ ok: false, reason: "worker_error", detail: errorMessage(e) });
     }
   });
 }

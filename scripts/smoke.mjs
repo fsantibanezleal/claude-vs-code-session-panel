@@ -23,6 +23,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { errorField, errorMessage } from "../src/errors.mjs";
 import { findBrowser, loadInBrowser } from "./lib/browser-check.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -516,7 +517,7 @@ async function frontEndProbe(port) {
       /* still held by the closing browser: swept by a later run */
     }
   } catch (e) {
-    record(name, { status: 0, ms: Date.now() - t0 }, String(e?.message ?? e));
+    record(name, { status: 0, ms: Date.now() - t0 }, errorMessage(e));
     return;
   }
   const at = { status: "-", ms: Date.now() - t0 };
@@ -574,7 +575,7 @@ try {
   if (failed.length && stderr.trim()) console.error(`server stderr (tail):\n${stderr.trim()}`);
   exitCode = failed.length ? 1 : 0;
 } catch (e) {
-  console.error(`smoke: ${e?.stack ?? e}`);
+  console.error(`smoke: ${e instanceof Error ? e.stack : String(e)}`);
   exitCode = 1;
 } finally {
   if (child && child.exitCode === null) {
@@ -587,7 +588,7 @@ try {
     try {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     } catch (e) {
-      console.warn(`smoke: could not delete ${tmp} yet (${e.code}); a later run sweeps it`);
+      console.warn(`smoke: could not delete ${tmp} yet (${errorField(e, "code")}); a later run sweeps it`);
     }
   }
 }

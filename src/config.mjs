@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { errorField, errorMessage } from "./errors.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const APP_ROOT = path.resolve(here, "..");
@@ -60,7 +61,7 @@ function readConfigFile() {
     const raw = fs.readFileSync(CONFIG_FILE, "utf8").replace(/^\uFEFF/, "");
     return JSON.parse(raw);
   } catch (e) {
-    if (e.code !== "ENOENT") console.error(`[config] could not read ${CONFIG_FILE}: ${e.message}`);
+    if (errorField(e, "code") !== "ENOENT") console.error(`[config] could not read ${CONFIG_FILE}: ${errorMessage(e)}`);
     return {};
   }
 }

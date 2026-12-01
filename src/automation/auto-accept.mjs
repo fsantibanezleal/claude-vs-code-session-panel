@@ -14,6 +14,7 @@
  * registry, database flags and UI worker.
  */
 import { KEYBOARD_ON, VSCODE } from "../config.mjs";
+import { errorMessage } from "../errors.mjs";
 import { openSessionsDb, pendingRequest, readLiveRegistry, sessionRow } from "../sessions/index.mjs";
 import { log, request } from "./ui-worker.mjs";
 import { ownerLabelFor, storageFileFor } from "./windows.mjs";
@@ -111,7 +112,7 @@ export function createAutoAccepter({
     try {
       r = await approve(inst.sid, live);
     } catch (e) {
-      r = { ok: false, reason: "error", detail: String(e?.message ?? e) };
+      r = { ok: false, reason: "error", detail: errorMessage(e) };
     }
     if (r?.ok && (r.verified || (await waitLeft(inst)))) {
       record(inst, "approved", r.via ?? "clicked", { window: r.window ?? null, button: r.button ?? null });

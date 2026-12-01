@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME, VSCODE } from "../config.mjs";
+import { errorMessage } from "../errors.mjs";
 import { revealSession, submitNewChat } from "./actions.mjs";
 
 const IDE_DIR = path.join(CLAUDE_HOME, "ide");
@@ -101,6 +102,6 @@ async function openNow(url, send) {
     }
     return { ok: true, started: vs.started, sent: false };
   } catch (e) {
-    return { ok: false, reason: String(e?.message ?? e) };
+    return { ok: false, reason: errorMessage(e) };
   }
 }

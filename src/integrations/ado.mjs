@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ADO_ORG, PROJECTS_DIR } from "../config.mjs";
+import { errorMessage } from "../errors.mjs";
 import { azJson } from "./exec.mjs";
 
 export { ADO_ORG };
@@ -67,7 +68,7 @@ export async function fetchWorkItem(id) {
     return info;
   } catch (e) {
     const prev = cache[id] ?? { id, url: workItemUrl(id) };
-    cache[id] = { ...prev, error: String(e.message ?? e).slice(0, 300), error_at: new Date().toISOString() };
+    cache[id] = { ...prev, error: errorMessage(e).slice(0, 300), error_at: new Date().toISOString() };
     guardar();
     return cache[id];
   }

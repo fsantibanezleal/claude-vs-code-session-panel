@@ -9,6 +9,7 @@
  * Una ruta que coincide en la ruta pero no en el metodo responde 405.
  */
 import crypto from "node:crypto";
+import { errorField } from "../errors.mjs";
 
 export const send = (res, code, type, body, headers = {}) => {
   res.writeHead(code, { "content-type": type, "cache-control": "no-store", ...headers });
@@ -86,7 +87,8 @@ export function createRouter({ token }) {
         try {
           body = r.raw ? await readBody(req, r.limit, true) : JSON.parse((await readBody(req, r.limit)) || "{}");
         } catch (e) {
-          json(res, e.status ?? 400, { ok: false, reason: e.status === 413 ? "demasiado_grande" : "json_invalido" });
+          const status = Number(errorField(e, "status") ?? 400);
+          json(res, status, { ok: false, reason: status === 413 ? "demasiado_grande" : "json_invalido" });
           return true;
         }
       }

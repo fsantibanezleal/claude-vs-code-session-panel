@@ -1,4 +1,4 @@
-﻿{
+{
   // Type check of the server, scripts, tests and tools: plain JavaScript checked through JSDoc (checkJs), no build,
   // nothing emitted. Node types from @types/node on the lowest supported engine line (22). npm run typecheck.
   "compilerOptions": {
@@ -12,7 +12,14 @@
     "types": ["node"],
     "resolveJsonModule": true,
     "skipLibCheck": true,
-    "strict": false
+    "strict": false,
+    // Strict checks already enforced (raised step by step; strictNullChecks and noImplicitAny come next).
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "noImplicitThis": true,
+    "useUnknownInCatchVariables": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true
   },
   "include": ["src/**/*.mjs", "scripts/**/*.mjs", "test/**/*.mjs", "tools/**/*.cjs"],
   "exclude": ["node_modules", "src/web"]

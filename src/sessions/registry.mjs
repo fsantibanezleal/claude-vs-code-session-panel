@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME } from "../config.mjs";
+import { errorField } from "../errors.mjs";
 
 function pidAlive(pid) {
   if (!pid) return false;
@@ -12,7 +13,7 @@ function pidAlive(pid) {
     process.kill(pid, 0);
     return true;
   } catch (e) {
-    return e.code === "EPERM";
+    return errorField(e, "code") === "EPERM";
   }
 }
 

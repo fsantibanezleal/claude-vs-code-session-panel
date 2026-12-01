@@ -8,6 +8,7 @@
  */
 
 import { closeSession } from "../automation/actions.mjs";
+import { errorMessage } from "../errors.mjs";
 import { collectSessions, setSessionMeta } from "../sessions/index.mjs";
 import { listProjects } from "./model.mjs";
 import { consolidateCard, forceSession, refresh, sessionScribeStatus } from "./scribe.mjs";
@@ -85,7 +86,7 @@ async function correr(job) {
     job.paso = "listo";
     job.detalle = null;
   } catch (e) {
-    job.error = String(e?.message ?? e);
+    job.error = errorMessage(e);
     job.paso = "error";
   } finally {
     job.fin = new Date().toISOString();

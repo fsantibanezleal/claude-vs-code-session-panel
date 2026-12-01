@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { SCRIBE } from "../config.mjs";
+import { errorMessage } from "../errors.mjs";
 import { collectSessions } from "../sessions/index.mjs";
 import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
 import { LIMITS, listProjects, PROJECTS_DIR } from "./model.mjs";
@@ -428,7 +429,7 @@ export async function tick() {
       await processOne(next);
     }
   } catch (e) {
-    state.last_error = String(e?.message ?? e);
+    state.last_error = errorMessage(e);
     saveState();
   } finally {
     ticking = false;

@@ -30,7 +30,12 @@ for (const f of files.filter((x) => /\.(mjs|cjs|js)$/.test(x))) {
   try {
     execFileSync(process.execPath, ["--check", path.join(ROOT, f)], { stdio: "pipe" });
   } catch (e) {
-    problems.push(`${f}: syntax error\n${String(e.stderr).split("\n").slice(0, 4).join("\n")}`);
+    problems.push(
+      `${f}: syntax error\n${String(/** @type {{ stderr?: unknown }} */ (e).stderr)
+        .split("\n")
+        .slice(0, 4)
+        .join("\n")}`,
+    );
   }
 }
 

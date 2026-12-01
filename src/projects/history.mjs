@@ -19,6 +19,7 @@ import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { HISTORY_ON, PROJECTS_DIR } from "../config.mjs";
+import { errorField, errorMessage } from "../errors.mjs";
 
 const ACTORES = new Set(["panel", "escriba", "chat", "sistema"]);
 const IGNORE = [
@@ -55,11 +56,7 @@ function gitSync(args, { input, allowFail = false } = {}) {
     });
   } catch (e) {
     if (allowFail) return null;
-    throw new Error(
-      String(e.stderr || e.message)
-        .trim()
-        .slice(0, 400),
-    );
+    throw new Error((errorField(e, "stderr") || errorMessage(e)).trim().slice(0, 400));
   }
 }
 
@@ -142,7 +139,7 @@ export function initHistory(mensaje = "inicial: historial de flujos") {
     }
     estado = { ...estado, ready: true, error: null };
   } catch (e) {
-    estado = { ...estado, ready: false, error: e.message };
+    estado = { ...estado, ready: false, error: errorMessage(e) };
   }
   return Promise.resolve(estado);
 }
@@ -166,8 +163,8 @@ export function recordChange({
   try {
     return commitPaths(paths, { accion, actor, proyecto, hilo, detalle, extra });
   } catch (e) {
-    estado.error = e.message;
-    journal({ accion: "commit_error", actor: "sistema", detalle: e.message, rutas: paths });
+    estado.error = errorMessage(e);
+    journal({ accion: "commit_error", actor: "sistema", detalle: errorMessage(e), rutas: paths });
     return null;
   }
 }
@@ -215,7 +212,7 @@ export function sweepExternalEdits() {
       }
     }
   } catch (e) {
-    estado.error = e.message;
+    estado.error = errorMessage(e);
   }
   return Promise.resolve(out);
 }
