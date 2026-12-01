@@ -30,7 +30,7 @@ const PRICES = [
 ];
 /** @typedef {{ in: number, out: number, cr: number, cw5: number, cw1: number }} Usage Tokens of a response: input, output, cache read, cache write 5 min, cache write 1 h. */
 /** @typedef {{ t: string, end: string, model: string | null, side: boolean, speed: string | null, u: Usage }} MsgEvent One response of Claude (a message id) with its usage. */
-/** @typedef {{ offset: number, rest: string, dec: StringDecoder, prompts: string[], msgs: Map<string, MsgEvent> }} ScanState What was read so far of one transcript. */
+/** @typedef {{ offset: number, rest: string, dec: StringDecoder, prompts: string[], correcciones: string[], msgs: Map<string, MsgEvent> }} ScanState What was read so far of one transcript: prompt times, the times of the prompts that correct Claude, and its responses. */
 /** @typedef {{ k: string, a: number, b: number }} Span A stretch of time (epoch ms) of one kind: "trabajando" or "esperando". */
 /** @typedef {{ session_id: string, title: string, repos: string[], workspace: string | null, state: string, open_url: string, segments: { k: string, a: string, b: string }[], working_ms: number, waiting_ms: number, prompts: number, tokens: Usage, cost_usd: number, by_model: Record<string, number>, unknown_model: boolean }} ActivityRow The day of one session (timeline segments, tokens, estimated cost). */
 /** @typedef {{ day: string, day_start: string, now: string, sessions: ActivityRow[], total: { working_ms: number, waiting_ms: number, cost_usd: number, prompts: number, tokens: Usage } }} DayActivity GET /api/actividad. */
@@ -121,6 +121,14 @@ function humanText(rec) {
 }
 
 /**
+ * A prompt of yours that corrects Claude (a rough quality signal to compare models): it starts by saying that something
+ * is wrong or did not work. The heuristic is deliberately narrow: better to miss some than to count normal requests.
+ * It matches Spanish wording, the language of the prompts it was measured on.
+ */
+export const RE_CORRECCION =
+  /^\s*(no[,.!\s]|nop\b|está mal|esta mal|eso no|no funciona|no funcionó|no funciono|sigue (fallando|igual|sin)|falló|fallo|error|te equivocaste|mal[,.!\s]|incorrecto|al revés|no era|no es eso|otra vez|de nuevo (falla|el error))/i;
+
+/**
  * @param {ScanState} st
  * @param {string} line
  */
@@ -139,8 +147,10 @@ function handleLine(st, line) {
     } catch {
       return;
     }
-    if (rec.isSidechain || rec.isMeta || !rec.timestamp || !humanText(rec)) return;
+    const text = rec.isSidechain || rec.isMeta || !rec.timestamp ? null : humanText(rec);
+    if (!text || !rec.timestamp) return;
     st.prompts.push(rec.timestamp);
+    if (RE_CORRECCION.test(text)) st.correcciones.push(rec.timestamp);
     return;
   }
   // Respuesta: solo metadatos (el texto y las entradas de herramientas pueden ser enormes).
@@ -188,7 +198,7 @@ export function scanEvents(file) {
   }
   let st = scans.get(file);
   if (!st || size < st.offset)
-    st = { offset: 0, rest: "", dec: new StringDecoder("utf8"), prompts: [], msgs: new Map() };
+    st = { offset: 0, rest: "", dec: new StringDecoder("utf8"), prompts: [], correcciones: [], msgs: new Map() };
   if (size > st.offset) {
     const fd = fs.openSync(file, "r");
     try {
