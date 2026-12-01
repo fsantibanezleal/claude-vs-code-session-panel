@@ -6,6 +6,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- The Day view showed no sessions, tokens or cost for a day more than a week back (it only collected the last 168
+  hours, without a word): it covers any day and reads only the transcripts that can hold that day.
+- A generated HTML page written straight into a repository or workspace root made every `.json`, `.yml`, `.md`, `.txt`
+  and `.csv` of that repository previewable through `/ver/`: a page loads resources only from a folder that holds a
+  deliverable (the rule the sibling-deliverables listing already used).
+- Dates the panel writes used the UTC day (card and thread dates, story links, the daily summary) or a fixed
+  `America/Santiago` time (the scribe's consolidation stamp): all use the machine's local time.
 - Chat text could make the panel fetch a remote image (an `<img>` rendered on display, a way to send data to any
   host): remote images are links now and the page forbids remote images (`img-src 'self' data: blob:`).
 - A link whose label is inline code rendered as "undefined" in the conversation view.
@@ -48,6 +55,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- `locale` setting (`config.json` or `PANEL_LOCALE`, a BCP 47 tag, default `es-CL`): the format of every number and
+  date in the page, the CLI and the conversation view, validated at start (an unsupported tag falls back to `es-CL`).
 - Quality gates as dev-only tools locked in `package-lock.json`: Biome 2.6.9 (`npm run lint`, `npm run format`),
   TypeScript 7.0.2 `checkJs` for the server and the front end (`npm run typecheck`), PSScriptAnalyzer 1.25.0
   (`npm run lint:ps`), `npm run verify` for all gates; CI runs them.
