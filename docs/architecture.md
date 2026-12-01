@@ -42,12 +42,15 @@ src/
     state.mjs                 derived state of a session and its sort order
     collect.mjs               one row per session (collectSessions, sessionRow), daily summary
     detail.mjs, pending.mjs   last exchanges; the pending permission or question
-    assets.mjs                generated files a session may preview (SECRET_RE, resolveServable)
+    assets.mjs                generated files a session may preview (SECRET_RE, resolveServable: a generated HTML page
+                              loads resources only from its own folder, and only when that folder is not a repository
+                              or workspace root)
     db.mjs                    panel.db: session cache and user metadata (pin, archive, note, title, seen, auto-accept)
     vscode-state.mjs          unread marks from VS Code's state.vscdb
     workspace.mjs             workspace roots: which repo a path belongs to, learned roots
     attachments.mjs           files sent to a chat from the panel (kept 30 days)
-  activity/                   activity.mjs (day timeline, tokens, cost), search.mjs, daily.mjs, clashes.mjs
+  activity/                   activity.mjs (day timeline, tokens, cost, for any day: only the transcripts written after
+                              the day began and started before it ended are read), search.mjs, daily.mjs, clashes.mjs
   projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish
   automation/                 everything that touches VS Code's UI
     windows.mjs               which VS Code window owns a session, from storage.json and workspace files (pure)
@@ -63,12 +66,16 @@ src/
   cli/sessions.mjs            terminal summary (npm run sessions)
   web/                        the front end: index.html, css/app.css, js/*.js
 scripts/                      bootstrap, run_local, panel, shortcut, smoke, check, vscode-ui, restart-vscode, dev/test-vm
-test/                         per area: sessions/, projects/, automation/
+test/                         per area: sessions/, projects/, automation/, activity/, web/, shared/
 ClaudeSessionPanel.cmd        double-click launcher
 ```
 
 Dependencies point one way: `server` uses every area; `automation`, `activity` and `projects` use `sessions`;
 `sessions` uses only `config`. The front end talks to the server over HTTP only.
+
+Dates and numbers: everything the panel writes or shows uses the machine's local time zone (cards, threads, the daily
+summary, the scribe's stamps, the page), and numbers and dates are formatted with the `locale` setting (`config.json` or
+`PANEL_LOCALE`, default `es-CL`, validated at start and passed to the page in its embedded config).
 
 ## Quality gates
 

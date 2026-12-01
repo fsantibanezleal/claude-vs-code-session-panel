@@ -89,7 +89,9 @@ Cambia de vista con los botones de arriba o con la tecla `g`.
 - **Tabla.** Todas las sesiones en filas, con repo, rama, PR, % de contexto y archivos editados. Sirve para ordenar y
   comparar.
 - **Tablero.** Columnas por estado (como un tablero Kanban).
-- **Archivos.** Los documentos que generaron tus chats (Markdown, HTML, PDF, imágenes), con vista previa.
+- **Archivos.** Los documentos que generaron tus chats (Markdown, HTML, PDF, imágenes), con vista previa. Un HTML carga
+  sus estilos, scripts e imágenes de su propia carpeta; si quedó directo en la raíz de un repo, se ve sin ellos (el panel
+  no abre todo el repo): pide que lo guarde en una carpeta propia.
 - **Proyectos.** La memoria de largo plazo: ver más abajo.
 
 ## Tareas comunes
@@ -153,7 +155,9 @@ Escribe en la caja de arriba (`/` para ir directo). Filtra la lista mientras esc
 ### Ver tu día
 
 Botón ☀ **Día** o tecla `h`: línea de tiempo de lo que hiciste hoy, por repo, con PRs y archivos. Sirve para el daily o
-para reportar avances.
+para reportar avances. Con las flechas vas a cualquier día anterior, aunque sea de hace meses. Las horas salen en la zona
+horaria de tu equipo y los números y fechas con el formato de `locale` (por defecto `es-CL`; ver la configuración en el
+README).
 
 ### Evitar pisarte
 
