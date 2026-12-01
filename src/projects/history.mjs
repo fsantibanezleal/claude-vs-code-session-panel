@@ -35,7 +35,16 @@ const IGNORE = [
   "Desktop.ini",
   "",
 ].join("\n");
-const BASE = ["-c", "core.quotepath=off", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
+const BASE = [
+  "-c",
+  "core.quotepath=off",
+  "-c",
+  "core.autocrlf=false",
+  "-c",
+  "core.safecrlf=false",
+  "-c",
+  "commit.gpgsign=false",
+];
 
 /** @param {string} p */
 const rel = (p) => path.relative(PROJECTS_DIR, p).split(path.sep).join("/");
@@ -114,7 +123,7 @@ export const waitForHistory = () => Promise.resolve();
  */
 function commitPaths(paths, { accion, actor, proyecto, hilo, detalle, subject, extra = {} }) {
   gitSync(["add", "-A", "--", ...paths]);
-  if (gitSync(["diff", "--cached", "--quiet"], { allowFail: true }) !== null) return null; // sin cambios
+  if (gitSync(["diff", "--cached", "--quiet", "--", ...paths], { allowFail: true }) !== null) return null; // sin cambios
   const who = ACTORES.has(actor) ? actor : "chat";
   const subj = subject ?? `${accion}: ${proyecto ?? "flujos"}${hilo ? `/${hilo}` : ""}`;
   const trailers = [
@@ -127,7 +136,9 @@ function commitPaths(paths, { accion, actor, proyecto, hilo, detalle, subject, e
     .filter(Boolean)
     .join("\n");
   const msg = `${subj}\n\n${detalle ? `${String(detalle).slice(0, 2000)}\n\n` : ""}${trailers}\n`;
-  gitSync(["commit", "-q", "--no-verify", "--author", `${who} <${who}@flujos.local>`, "-F", "-"], { input: msg });
+  gitSync(["commit", "-q", "--no-verify", "--author", `${who} <${who}@flujos.local>`, "-F", "-", "--", ...paths], {
+    input: msg,
+  });
   const h = gitSync(["rev-parse", "--short", "HEAD"]).trim();
   estado.last_commit = { hash: h, at: new Date().toISOString(), subject: subj };
   estado.error = null;
