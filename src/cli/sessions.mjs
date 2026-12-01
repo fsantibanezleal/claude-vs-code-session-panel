@@ -1,147 +1,67 @@
 #!/usr/bin/env node
 /**
- * Resumen de sesiones de Claude Code en la terminal o en Markdown.
+ * claude-sessions: el panel en la terminal, pensado tambien para que otros chats de Claude lo usen.
+ * Todas las ordenes aceptan --json (una sola salida JSON en stdout) y devuelven codigos de salida estables.
  *
- *   node src/cli.mjs                 tabla legible (sesiones vivas + cerradas en 12 h)
- *   node src/cli.mjs --md            Markdown (lo usa el comando /sesiones)
- *   node src/cli.mjs --json          JSON crudo
- *   node src/cli.mjs --hours 48      amplia la ventana de sesiones cerradas
- *   node src/cli.mjs --vivas         solo sesiones con proceso vivo
- *   node src/cli.mjs --activas       solo las que importan ahora (sin pausadas, vacias ni cerradas)
- *   node src/cli.mjs --excluir <id>  marca esa sesion como "(esta sesion)"
- *   node src/cli.mjs --hoy           resumen del dia por proyecto (PRs, AB#, archivos)
+ *   claude-sessions [sesiones]             sesiones vivas + cerradas en 12 h (tabla legible)
+ *       --md | --json                      Markdown (lo usa /sesiones) o JSON crudo
+ *       --hours 48 | --vivas | --activas   ventana de cerradas, solo vivas, solo las que importan ahora
+ *       --excluir <id>                     marca esa sesion como "(esta sesion)" (por defecto, la que llama)
+ *       --hoy                              resumen del dia por proyecto (PRs, AB#, archivos)
+ *   claude-sessions choques <ruta>         ¿otra sesion abierta esta tocando esa ruta o repo? (antes de editar)
+ *       --horas N  --excluir <id>          ruta: absoluta, "repo", "repo/carpeta" o "repo/carpeta/archivo"
+ *   claude-sessions proyectos              pseudoproyectos: ficha, tamaño, reservas, hilos
+ *   claude-sessions ficha <proyecto>       texto de la ficha (con --json: secciones utiles y reservas)
+ *   claude-sessions vscode [estado|mostrar|reiniciar]
+ *       reiniciar exige --si (corta los turnos en curso); --force reinicia aunque haya una ventana sana
+ *   claude-sessions terminar <id>          «Terminar» del panel: cierra la pestaña y guarda en segundo plano
+ *       --sin-cerrar                       guarda sin cerrar la pestaña (necesita el panel corriendo)
+ *   claude-sessions ayuda
+ *
+ * Codigos de salida: 0 ok o nada que atender · 1 error · 2 uso incorrecto · 3 hay algo que atender
+ * (choques: otra sesion toca la ruta; vscode estado: oculto o fantasma).
+ *
+ * The code: args.mjs (command line, out, fail), summary.mjs (the session summary), commands.mjs (the other commands).
  */
-import { LOCALE } from "../config.mjs";
-import { ago, clip, collectSessions } from "../sessions/index.mjs";
+import { sub } from "./args.mjs";
+import { card, clashes, finish, projects, vscode } from "./commands.mjs";
+import { summary } from "./summary.mjs";
 
-/** @typedef {import("../projects/model.mjs").SessionRow} Row */
+function usage() {
+  process.stdout.write(`claude-sessions: el panel de sesiones en la terminal (todas las ordenes aceptan --json)
 
-const args = process.argv.slice(2);
-/** @param {string} f */
-const flag = (f) => args.includes(f);
-/** @param {string} f */
-const val = (f) => {
-  const i = args.indexOf(f);
-  const v = i >= 0 ? args[i + 1] : undefined;
-  return v && !v.startsWith("--") ? v : undefined;
-};
-const hours = Number(val("--hours")) || 12;
-const exclude = val("--excluir") ?? process.env.CLAUDE_SESSION_ID ?? null;
+  sesiones [--md|--json] [--hours N] [--vivas|--activas] [--hoy]   sesiones de Claude Code
+  choques <ruta> [--horas N] [--excluir <id>]                      ¿otra sesion abierta toca esa ruta o repo?
+  proyectos                                                         pseudoproyectos (fichas, reservas, hilos)
+  ficha <proyecto>                                                  texto de la ficha
+  vscode [estado|mostrar|reiniciar --si [--force]]                  VS Code oculto o «fantasma»
+  terminar <id> [--sin-cerrar]                                      «Terminar» del panel (necesita el panel corriendo)
 
-if (flag("--hoy")) {
-  const { dailyMarkdown } = await import("../activity/daily.mjs");
-  process.stdout.write(dailyMarkdown());
+Salida: 0 ok · 1 error · 2 uso incorrecto · 3 hay algo que atender (choque, VS Code oculto)
+`);
   process.exit(0);
 }
 
-const data = collectSessions({ hours });
-let rows = data.sessions;
-if (flag("--vivas")) rows = rows.filter((r) => r.state !== "cerrada");
-if (flag("--activas")) rows = rows.filter((r) => !["cerrada", "vacia", "en_pausa"].includes(r.state));
-
-/** @type {Record<string, string>} */
-const ICON = {
-  necesita_input: "🔴 necesita tu input",
-  esperando: "🟡 esperando tu respuesta",
-  trabajando: "🔵 trabajando",
-  en_pausa: "💤 en pausa",
-  vacia: "⚪ abierta sin uso",
-  cerrada: "⚫ cerrada",
-};
-
-if (flag("--json")) {
-  process.stdout.write(`${JSON.stringify({ ...data, sessions: rows }, null, 2)}\n`);
-  process.exit(0);
-}
-
-/** @type {Record<string, number>} */
-const counts = {};
-for (const r of rows) counts[r.state] = (counts[r.state] ?? 0) + 1;
-const resumen = Object.entries(ICON)
-  .filter(([k]) => counts[k])
-  .map(([k, v]) => `${counts[k]} ${v.split(" ").slice(1).join(" ")}`)
-  .join(" · ");
-
-/** @param {Row} r */
-const proyecto = (r) => (r.repos.length ? r.repos.join(", ") : (r.workspace ?? "—"));
-/** @param {Row} r */
-const yo = (r) => (exclude && r.session_id.startsWith(exclude) ? " (esta sesión)" : "");
-/** @param {Row} r */
-const q = (r) => (r.unseen ? " 🔵 sin ver" : "") + (r.asks_question ? " ❓" : "");
-const unseenCount = rows.filter((r) => r.unseen).length;
-const tick = "`";
-
-if (flag("--md")) {
-  const out = [];
-  out.push(
-    `**${rows.length} sesiones** — ${resumen || "ninguna"}${unseenCount ? ` · **${unseenCount} terminaron y no las has visto**` : ""}  `,
-  );
-  out.push(
-    `_Generado ${new Date(data.generated_at).toLocaleString(LOCALE)}. ❓ = terminó con una pregunta para ti. El título abre la conversación en VS Code._`,
-  );
-  out.push("");
-  out.push("| Estado | Tema | Proyecto | Último pedido | Actividad |");
-  out.push("|---|---|---|---|---|");
-  for (const r of rows) {
-    const extra = r.state === "trabajando" && r.turn_started_at ? ` (turno ${ago(r.turn_started_at)})` : "";
-    out.push(
-      `| ${ICON[r.state]}${extra}${q(r)} | **[${esc(r.title)}](${r.open_url})**${yo(r)} ${tick}${r.short_id}${tick} | ${esc(proyecto(r))} | ${esc(clip(r.last_prompt, 110) ?? "—")} | hace ${ago(r.last_activity)} |`,
-    );
-  }
-  const urgentes = rows
-    .filter((r) => r.state === "necesita_input" || r.state === "esperando" || r.unseen)
-    .sort(
-      (a, b) =>
-        Number(b.state === "necesita_input") - Number(a.state === "necesita_input") ||
-        Number(b.unseen) - Number(a.unseen),
-    );
-  if (urgentes.length) {
-    out.push("");
-    out.push("### Pendientes de ti");
-    for (const r of urgentes) {
-      const tag = r.state === "necesita_input" ? "🔴" : r.unseen ? "🔵 sin ver" : r.asks_question ? "❓" : "🟡";
-      out.push(
-        `- ${tag} **[${esc(r.title)}](${r.open_url})** ${tick}${r.short_id}${tick}: ${esc(r.needs_input_detail ?? clip(r.last_response, 220) ?? "—")}`,
-      );
-    }
-  }
-  const conflicted = rows.filter((r) => r.conflicts.length && r.state !== "cerrada");
-  if (conflicted.length) {
-    out.push("");
-    out.push("### ⚠ Sesiones que editaron los mismos archivos");
-    for (const r of conflicted) {
-      for (const c of r.conflicts)
-        out.push(
-          `- **${esc(r.title)}** y ${c.with.map((w) => `**${esc(w.title)}**`).join(", ")}: ${tick}${c.file}${tick}`,
-        );
-    }
-  }
-  const llenas = rows.filter((r) => r.state !== "cerrada" && (r.context_pct ?? 0) >= 85);
-  if (llenas.length) {
-    out.push("");
-    out.push(
-      `_Contexto casi lleno (≥85 %, pronto se compacta): ${llenas.map((r) => `${esc(r.title)} ${r.context_pct} %`).join(" · ")}_`,
-    );
-  }
-  if (data.archived_count) out.push(`\n_${data.archived_count} archivadas ocultas._`);
-  process.stdout.write(`${out.join("\n")}\n`);
-  process.exit(0);
-}
-
-console.log(`${rows.length} sesiones — ${resumen || "ninguna"}\n`);
-for (const r of rows) {
-  console.log(`${ICON[r.state]}${q(r)}  ${r.title}${yo(r)}  [${r.short_id}]`);
-  console.log(`   proyecto: ${proyecto(r)}   actividad: hace ${ago(r.last_activity)}${r.pid ? `   pid ${r.pid}` : ""}`);
-  if (r.last_prompt) console.log(`   tú:      ${clip(r.last_prompt, 140)}`);
-  const resp = r.needs_input_detail ?? r.last_response;
-  if (resp) console.log(`   claude:  ${clip(resp, 140)}`);
-  console.log(`   abrir:   ${r.open_url}`);
-  console.log("");
-}
-
-/** @param {unknown} s */
-function esc(s) {
-  return String(s ?? "")
-    .replace(/\|/g, "\\|")
-    .replace(/\n/g, " ");
+switch (sub) {
+  case "ayuda":
+  case "help":
+    usage();
+    break;
+  case "choques":
+    await clashes();
+    break;
+  case "proyectos":
+    projects();
+    break;
+  case "ficha":
+    card();
+    break;
+  case "vscode":
+    await vscode();
+    break;
+  case "terminar":
+    await finish();
+    break;
+  default:
+    await summary();
 }

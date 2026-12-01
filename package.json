@@ -35,6 +35,7 @@
     "src/",
     "tools/",
     "scripts/",
+    "skill/",
     "ClaudeSessionPanel.cmd",
     "config.example.json",
     "README.md",
