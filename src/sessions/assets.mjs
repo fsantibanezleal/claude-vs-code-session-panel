@@ -91,15 +91,23 @@ export function assetsOf(written) {
  * diagramas/ que cambiaron cerca de esa fecha (los HTML de archify salen de scripts, no de Write).
  * No se recorren raices de repos ni las raices de trabajo.
  */
+/**
+ * A folder that holds one deliverable (and its resources), as opposed to a folder that holds a whole repository or
+ * many: under a workspace root, but neither the workspace root itself nor a repository root.
+ * @param {string} dir absolute path
+ */
+function isDeliverableDir(dir) {
+  const root = rootOf(dir);
+  return !!root && path.resolve(root).toLowerCase() !== dir.toLowerCase() && !fs.existsSync(path.join(dir, ".git"));
+}
+
 function addSiblings(out) {
   const seen = new Set(out.map((a) => normPath(a.path)));
   const dirs = new Map();
   for (const a of out) {
     if (!a.exists || !a.servable || a.op === "mencionado") continue;
     const dir = path.dirname(path.resolve(a.path));
-    const root = rootOf(dir);
-    if (!root || path.resolve(root).toLowerCase() === dir.toLowerCase() || fs.existsSync(path.join(dir, ".git")))
-      continue;
+    if (!isDeliverableDir(dir)) continue;
     if (!dirs.has(dir)) dirs.set(dir, a.at);
   }
   for (const [dir, at] of dirs) {
@@ -144,9 +152,14 @@ function addSiblings(out) {
 }
 
 /**
- * ¿Se puede servir este archivo? Solo si alguna sesion lo genero o edito (o, para los recursos de un
- * HTML generado, si esta en su carpeta o debajo), vive bajo una raiz de trabajo, tiene una extension
- * conocida y no parece secreto. Devuelve la ruta real o null.
+ * May the panel serve this file? Only when a session generated or edited it, or it is a resource of a generated
+ * HTML page: inside the page's folder or below it, when that folder holds a deliverable (isDeliverableDir). A page
+ * written straight into a repository or workspace root opens nothing else: its folder's subtree is the whole
+ * repository (every .json, .yml, .md, .txt and .csv in it; review finding D1.5, 2026-11-30). Always under a
+ * workspace root, with a known extension, and not looking like a secret. Returns the real path or null.
+ * @param {string} requested
+ * @param {{ assets?: { path: string, type: string }[] }[]} sessions
+ * @returns {string | null}
  */
 export function resolveServable(requested, sessions) {
   let real;
@@ -163,12 +176,14 @@ export function resolveServable(requested, sessions) {
     for (const a of s.assets ?? []) {
       let ar;
       try {
-        ar = fs.realpathSync(a.path).toLowerCase();
+        ar = fs.realpathSync(a.path);
       } catch {
         continue;
       }
-      if (ar === low) return real;
-      if (a.type === "html" && low.startsWith(path.dirname(ar) + path.sep)) return real;
+      if (ar.toLowerCase() === low) return real;
+      const pageDir = path.dirname(ar);
+      if (a.type === "html" && low.startsWith(pageDir.toLowerCase() + path.sep) && isDeliverableDir(pageDir))
+        return real;
     }
   }
   return null;
