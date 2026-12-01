@@ -25,6 +25,7 @@ jobs:
           git config --global user.email "ci@users.noreply.github.com"
       - run: npm test
       - run: npm run check
+      - run: npm run smoke
       - name: PowerShell scripts parse
         shell: powershell
         run: |

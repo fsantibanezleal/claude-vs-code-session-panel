@@ -117,8 +117,11 @@ Para ver la configuración efectiva: <http://127.0.0.1:7820/api/diagnostico>.
 ```powershell
 npm test          # node --test (sin dependencias)
 npm run check     # sintaxis + que no se cuelen correos, rutas personales, tokens ni palabras prohibidas
+npm run smoke     # end-to-end gate on an isolated, generated Claude home (never reads your data)
 npm start         # levanta el servidor en primer plano
 ```
+
+Setup, run and validation scripts (`bootstrap.ps1`, `run_local.ps1`, `smoke.mjs`, `panel.ps1`): [docs/scripts.md](docs/scripts.md).
 
 `npm run check` lee además un `.check-forbidden.txt` local (no versionado) con palabras que nunca deben llegar
 al repo (tu empresa, tu usuario…). Estructura del código: [docs/arquitectura.md](docs/arquitectura.md).

@@ -1,0 +1,275 @@
+#!/usr/bin/env node
+/**
+ * End-to-end smoke gate: starts the real server (src/dashboard.mjs) on a free port against a GENERATED Claude home
+ * and data folder, probes the page, every static asset, the API, one real write and adversarial input, runs the CLI,
+ * then stops the server. Nothing of yours is read or written: ~/.claude, your config.json and your data folder are
+ * never touched.
+ *
+ *   npm run smoke                       (= node scripts/smoke.mjs)
+ *   node scripts/smoke.mjs --keep       keep the temporary folder for inspection
+ *
+ * Isolation: CLAUDE_CONFIG_DIR, PANEL_CONFIG (a file that does not exist), PANEL_DATA_DIR and TEMP/TMP all point into
+ * one temporary folder under os.tmpdir() (set TEMP/TMP before running to move it). Every inherited PANEL_* variable
+ * is dropped. The scribe (claude -p), the keyboard / UI Automation, GitHub and Azure DevOps lookups and the projects
+ * git history are switched off, so the run never drives VS Code, calls a model or goes to the network.
+ *
+ * Exit code: 0 when every probe passes, 1 otherwise (the server's stderr tail is printed on failure).
+ */
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const KEEP = process.argv.includes("--keep");
+const REQUEST_TIMEOUT_MS = 10_000;
+const BOOT_TIMEOUT_MS = 15_000;
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "panel-smoke-"));
+const claudeHome = path.join(tmp, "claude");
+const dataDir = path.join(tmp, "data");
+const workRoot = path.join(tmp, "work");
+const workDir = path.join(workRoot, "smoke-repo");
+const sid = crypto.randomUUID();
+
+// ---------- fixture: one live VS Code session with a two-turn transcript ----------
+function writeFixture() {
+  fs.mkdirSync(path.join(claudeHome, "sessions"), { recursive: true });
+  fs.mkdirSync(workDir, { recursive: true });
+  const now = Date.now();
+  // pid = this process, so the server sees a live session (src/core.mjs readLiveRegistry checks the pid).
+  fs.writeFileSync(path.join(claudeHome, "sessions", `${process.pid}.json`), JSON.stringify({
+    pid: process.pid, sessionId: sid, cwd: workDir, startedAt: now - 120_000, kind: "interactive",
+    entrypoint: "claude-vscode", name: "Smoke session", status: "idle", statusUpdatedAt: now, updatedAt: now,
+  }));
+  const slug = path.resolve(workDir).replace(/[^A-Za-z0-9]/g, "-");
+  const dir = path.join(claudeHome, "projects", slug);
+  fs.mkdirSync(dir, { recursive: true });
+  const at = (agoMs) => new Date(now - agoMs).toISOString();
+  const base = { sessionId: sid, cwd: workDir, isSidechain: false };
+  const lines = [
+    { ...base, type: "user", uuid: crypto.randomUUID(), timestamp: at(90_000),
+      message: { role: "user", content: "Smoke check: describe the smoke repository" } },
+    { ...base, type: "assistant", uuid: crypto.randomUUID(), timestamp: at(80_000),
+      message: { role: "assistant", model: "claude-smoke", content: [{ type: "text", text: "The smoke repository holds one README file." }],
+        usage: { input_tokens: 12, output_tokens: 9, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } },
+  ];
+  fs.writeFileSync(path.join(dir, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+}
+
+// ---------- isolated environment ----------
+function isolatedEnv() {
+  const env = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^PANEL_/i.test(k) || /^(ADO_ORG_URL|CLAUDE_CONFIG_DIR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)$/i.test(k)) continue;
+    env[k] = v;
+  }
+  return Object.assign(env, {
+    CLAUDE_CONFIG_DIR: claudeHome,
+    PANEL_CONFIG: path.join(tmp, "no-config.json"),
+    PANEL_DATA_DIR: dataDir,
+    PANEL_WORKSPACE_ROOTS: workRoot,
+    PANEL_SCRIBE: "0",
+    PANEL_KEYBOARD: "0",
+    PANEL_GITHUB: "0",
+    PANEL_PROJECTS_GIT: "0",
+    TEMP: tmp,
+    TMP: tmp,
+  });
+}
+
+const freePort = () => new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.on("error", reject);
+  s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => resolve(port)); });
+});
+
+function request(port, { method = "GET", url = "/", headers = {}, body = null, host = null } = {}) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const req = http.request({ host: "127.0.0.1", port, method, path: url, timeout: REQUEST_TIMEOUT_MS,
+      headers: { host: host ?? `127.0.0.1:${port}`, ...(body != null ? { "content-type": "application/json" } : {}), ...headers } }, (res) => {
+      const chunks = [];
+      res.on("data", (c) => chunks.push(c));
+      res.on("end", () => {
+        const text = Buffer.concat(chunks).toString("utf8");
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        resolve({ status: res.statusCode, type: String(res.headers["content-type"] ?? ""), text, json, ms: Date.now() - t0 });
+      });
+    });
+    req.on("timeout", () => req.destroy(Object.assign(new Error("timeout"), { code: "TIMEOUT" })));
+    req.on("error", (e) => resolve({ status: 0, error: e.code ?? e.message, ms: Date.now() - t0 }));
+    if (body != null) req.write(body);
+    req.end();
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitForHealth(port, child) {
+  const until = Date.now() + BOOT_TIMEOUT_MS;
+  while (Date.now() < until) {
+    if (child.exitCode !== null) return false;
+    const r = await request(port, { url: "/health" });
+    if (r.status === 200 && r.text === "ok") return true;
+    await sleep(200);
+  }
+  return false;
+}
+
+/** Relative module imports of the front end ("./x.js"): each one must exist and be served. */
+function staticFiles() {
+  const dir = path.join(ROOT, "src", "static");
+  const files = fs.readdirSync(dir).filter((f) => /^[a-z0-9_-]+\.(js|css|svg)$/i.test(f));
+  const missing = new Set();
+  for (const f of files.filter((x) => x.endsWith(".js"))) {
+    const src = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g)) if (!files.includes(m[1])) missing.add(`${f} -> ./${m[1]}`);
+  }
+  return { files, missing: [...missing] };
+}
+
+// ---------- probes ----------
+const results = [];
+function record(name, r, verdict) {
+  const ok = verdict === true;
+  results.push({ name, ok, status: r?.status ?? "-", ms: r?.ms ?? "-", why: ok ? "" : (verdict || "unexpected response") });
+}
+const isJson = (r) => r.status === 200 && r.json !== null;
+
+async function probe(port) {
+  // Page and token.
+  const health = await request(port, { url: "/health" });
+  record("GET /health returns ok", health, health.status === 200 && health.text === "ok");
+
+  const page = await request(port, { url: "/" });
+  const token = page.text?.match(/<meta name="monitor-token" content="([0-9a-f]{48})">/)?.[1] ?? null;
+  record("GET / serves the panel with a per-boot token", page,
+    page.status === 200 && page.type.startsWith("text/html") && !!token && !page.text.includes("{{") || `token=${!!token}`);
+  if (!token) return;
+  const auth = { "x-monitor-token": token };
+
+  // Static assets.
+  const { files, missing } = staticFiles();
+  record(`front-end module imports resolve (${files.length} files)`, { status: "-", ms: 0 }, missing.length === 0 || `missing: ${missing.join(", ")}`);
+  for (const f of files) {
+    const r = await request(port, { url: `/static/${f}` });
+    const want = f.endsWith(".css") ? "text/css" : f.endsWith(".svg") ? "image/svg+xml" : "text/javascript";
+    record(`GET /static/${f}`, r, r.status === 200 && r.type.startsWith(want) || `type=${r.type}`);
+  }
+
+  // Read API against the fixture.
+  const cfg = await request(port, { url: "/api/config" });
+  record("GET /api/config reports scribe and keyboard off", cfg, isJson(cfg) && cfg.json.escriba === false && cfg.json.teclado === false);
+
+  const diag = await request(port, { url: "/api/diagnostico" });
+  record("GET /api/diagnostico points at the isolated folders", diag, isJson(diag)
+    && path.resolve(diag.json.claude_home) === path.resolve(claudeHome) && path.resolve(diag.json.data_dir) === path.resolve(dataDir)
+    || `claude_home=${diag.json?.claude_home} data_dir=${diag.json?.data_dir}`);
+
+  const ses = await request(port, { url: "/api/sesiones?hours=1" });
+  const row = ses.json?.sessions?.find((s) => s.session_id === sid);
+  record("GET /api/sesiones lists the fixture session", ses, isJson(ses) && !!row || `sessions=${ses.json?.sessions?.length}`);
+
+  const det = await request(port, { url: `/api/sesiones/${sid}/detalle` });
+  record("GET /api/sesiones/<id>/detalle returns its turns", det, isJson(det) && Array.isArray(det.json.turns) && det.json.turns.length > 0
+    || `turns=${det.json?.turns?.length}`);
+
+  for (const url of [`/api/sesiones/${sid}/fila`, `/api/sesiones/${sid}/pendiente`, "/api/flujos", "/api/flujos/sesiones",
+    "/api/actividad", "/api/buscar?q=smoke", "/api/git", "/api/pendientes", "/api/permisos", "/api/choques"]) {
+    const r = await request(port, { url });
+    record(`GET ${url}`, r, isJson(r));
+  }
+  const hoy = await request(port, { url: "/api/hoy" });
+  record("GET /api/hoy", hoy, hoy.status === 200 && hoy.type.startsWith("text/markdown"));
+
+  // One real write into the isolated database.
+  const meta = await request(port, { method: "POST", url: `/api/sesiones/${sid}/meta`, headers: auth, body: JSON.stringify({ note: "smoke" }) });
+  record("POST /api/sesiones/<id>/meta with the token writes", meta, isJson(meta) && meta.json.note === "smoke" || meta.text?.slice(0, 120));
+
+  // Adversarial input: always a 4xx (or a refusal), never a 500 or a hang.
+  const metaUrl = `/api/sesiones/${sid}/meta`;
+  const cases = [
+    ["foreign Host header is refused (DNS rebinding)", { url: "/health", host: "evil.example" }, (r) => r.status === 421],
+    ["POST without the token is refused", { method: "POST", url: metaUrl, body: "{}" }, (r) => r.status === 403],
+    ["POST with a wrong token is refused", { method: "POST", url: metaUrl, headers: { "x-monitor-token": "0".repeat(48) }, body: "{}" }, (r) => r.status === 403],
+    ["POST with malformed JSON is refused", { method: "POST", url: metaUrl, headers: auth, body: "{not json" }, (r) => r.status === 400],
+    ["POST over the body limit is refused", { method: "POST", url: metaUrl, headers: auth, body: JSON.stringify({ note: "x".repeat(20_000) }) },
+      (r) => r.status === 413 || r.error === "ECONNRESET" || r.error === "EPIPE"],
+    ["static path traversal is not served", { url: "/static/..%2Fconfig.mjs" }, (r) => r.status === 404],
+    ["/ver refuses a file no session generated", { url: "/ver/C:/Windows/win.ini" }, (r) => r.status === 404],
+    ["project text refuses a traversal slug", { url: "/api/flujos/texto?project=..%2F..&file=x.md" }, (r) => r.status === 400],
+    ["a non-UUID session id has no route", { url: "/api/sesiones/not-a-session/detalle" }, (r) => r.status === 404],
+    ["a wrong method on a known path is 405", { method: "DELETE", url: "/health" }, (r) => r.status === 405],
+    ["an unknown path is 404", { url: "/does-not-exist" }, (r) => r.status === 404],
+    ["a 5000-character search is handled", { url: `/api/buscar?q=${"a".repeat(5000)}` }, (r) => isJson(r)],
+    ["open refuses a non-vscode:// URL", { method: "POST", url: "/api/abrir", headers: auth, body: JSON.stringify({ url: "file:///C:/Windows/System32/calc.exe", send: true }) },
+      (r) => isJson(r) && r.json.ok === false && r.json.reason === "url_no_permitida"],
+    ["send is off when the keyboard is disabled", { method: "POST", url: `/api/sesiones/${sid}/enviar`, headers: auth, body: JSON.stringify({ text: "hello" }) },
+      (r) => isJson(r) && r.json.ok === false && r.json.reason === "keyboard_disabled"],
+    ["reveal refuses a missing file", { method: "POST", url: "/api/revelar", headers: auth, body: JSON.stringify({ path: path.join(tmp, "missing.txt") }) },
+      (r) => isJson(r) && r.json.ok === false],
+    ["project creation refuses a traversal slug", { method: "POST", url: "/api/flujos/proyecto", headers: auth,
+      body: JSON.stringify({ slug: "../escape", title: "x", objetivo: "x", semillas: [] }) },
+      (r) => r.status < 500 && r.status !== 0 && r.json?.ok !== true && !fs.existsSync(path.join(dataDir, "escape"))],
+  ];
+  for (const [name, req, check] of cases) {
+    const r = await request(port, req);
+    record(name, r, check(r) || (r.error ? `error=${r.error}` : `status=${r.status} ${String(r.text ?? "").slice(0, 80)}`));
+  }
+
+  // No probe may have produced a server error or a hang.
+  const bad = results.filter((x) => x.status === 500 || (typeof x.ms === "number" && x.ms >= REQUEST_TIMEOUT_MS));
+  record("no 500 and no hang across all probes", { status: "-", ms: 0 }, bad.length === 0 || bad.map((b) => b.name).join("; "));
+}
+
+function runCli(env) {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "src", "cli.mjs"), "--json"], { cwd: ROOT, env, encoding: "utf8", timeout: 30_000, windowsHide: true });
+  let found = false;
+  try { found = JSON.stringify(JSON.parse(r.stdout)).includes(sid); } catch { /* not JSON */ }
+  record("node src/cli.mjs --json lists the fixture session", { status: r.status ?? "-", ms: "-" }, r.status === 0 && found || `exit=${r.status} ${String(r.stderr ?? "").slice(0, 120)}`);
+}
+
+// ---------- main ----------
+let child = null;
+let stderr = "";
+let exitCode = 1;
+try {
+  writeFixture();
+  const env = isolatedEnv();
+  const port = await freePort();
+  child = spawn(process.execPath, [path.join(ROOT, "src", "dashboard.mjs"), "--port", String(port)],
+    { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  child.stdout.on("data", () => {});
+  child.stderr.on("data", (d) => { stderr = (stderr + d).slice(-4000); });
+  console.log(`smoke: server PID ${child.pid} on 127.0.0.1:${port}, isolated folder ${tmp}`);
+
+  if (!(await waitForHealth(port, child))) {
+    record(`server answers /health within ${BOOT_TIMEOUT_MS / 1000} s`, { status: 0, ms: BOOT_TIMEOUT_MS }, `exit=${child.exitCode}`);
+  } else {
+    await probe(port);
+    runCli(env);
+  }
+  const failed = results.filter((r) => !r.ok);
+  for (const r of results) console.log(`  ${r.ok ? "PASS" : "FAIL"}  ${r.name}  (${r.status}, ${r.ms} ms)${r.ok ? "" : `  <- ${r.why}`}`);
+  console.log(`smoke: ${results.length - failed.length}/${results.length} passed`);
+  if (failed.length && stderr.trim()) console.error(`server stderr (tail):\n${stderr.trim()}`);
+  exitCode = failed.length ? 1 : 0;
+} catch (e) {
+  console.error(`smoke: ${e?.stack ?? e}`);
+  exitCode = 1;
+} finally {
+  if (child && child.exitCode === null) {
+    child.kill();
+    const until = Date.now() + 5000;
+    while (child.exitCode === null && child.signalCode === null && Date.now() < until) await sleep(100);
+  }
+  if (KEEP) console.log(`smoke: kept ${tmp}`);
+  else fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+process.exit(exitCode);

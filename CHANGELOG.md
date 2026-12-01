@@ -2,6 +2,22 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones: [SemVer](https://semver.org/lang/es/).
 
+## [Unreleased]
+
+### Added
+- `scripts/bootstrap.ps1`: checks the prerequisites without installing system software (Node >= 22.5, npm, git,
+  VS Code, the Claude Code extension against the tested version, the Claude home, the focus shortcut, gh, az with
+  azure-devops, the claude CLI for the scribe), writes `config.json` from `config.example.json` when missing
+  (`-DataDir`, `-WorkspaceRoots`, `-DeprioritizedRepos`, `-Port`, `-NoScribe`), shows the effective settings and runs
+  `npm test`, `npm run check` and `npm run smoke`.
+- `scripts/run_local.ps1`: runs the server in the current terminal (nothing outlives it) with per-run `-Port`,
+  `-Config`, `-NoScribe`, `-NoKeyboard`, `-TempDir` and `-Open`; `smoke` mode runs the smoke gate.
+- `scripts/smoke.mjs` (`npm run smoke`, also in CI): end-to-end gate on a generated, isolated Claude home: page and
+  token, every static asset, the read API, one write, adversarial input (Host, token, JSON, body size, traversal,
+  methods, URL allowlist, keyboard switch) and the CLI.
+- `panel.ps1 -Action Keybinding`: adds only the VS Code focus shortcut.
+- `docs/scripts.md`: every script, its options and what it changes outside the checkout.
+
 ## [0.1.0] - 2026-11-26
 
 Primera versión pública, **beta**. Probada en Windows 11 limpio con la extensión Claude Code 2.1.332.

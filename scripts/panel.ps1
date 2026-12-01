@@ -9,13 +9,14 @@
 #   Status     dice si esta arriba
 #   Install    registra una tarea programada que lo levanta al iniciar sesion en Windows (y lo levanta ahora)
 #   Uninstall  borra la tarea y lo detiene
+#   Keybinding only adds the Ctrl+Alt+Shift+F9 -> claude-vscode.focus VS Code shortcut (with a backup); used by bootstrap.ps1
 #
 # El servidor solo escucha en 127.0.0.1. Lee ~/.claude (sesiones y transcripciones) y escribe solo en su carpeta de
 # datos (%LOCALAPPDATA%\claude-session-panel) o donde diga el config.json. Varias instancias (p. ej. un sandbox):
 # una por config.json, cada una con su puerto.
 
 param(
-    [ValidateSet("Init", "Start", "Stop", "Restart", "Status", "Open", "Install", "Uninstall")]
+    [ValidateSet("Init", "Start", "Stop", "Restart", "Status", "Open", "Install", "Uninstall", "Keybinding")]
     [string]$Action = "Start",
     [int]$Port = 0,
     [string]$Config = ""
@@ -183,6 +184,7 @@ if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path 
 Write-Host ("== Claude session panel - puerto {0} ==" -f $Port) -ForegroundColor Cyan
 switch ($Action) {
     "Init"      { Install-FocusKeybinding; Initialize-Config }
+    "Keybinding" { Install-FocusKeybinding }
     "Install"   { Install-FocusKeybinding; Install-StartupTask; Start-Panel }
     "Uninstall" { Uninstall-StartupTask; Stop-Panel }
     "Stop"      { Stop-Panel }
