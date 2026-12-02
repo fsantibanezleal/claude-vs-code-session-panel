@@ -6,6 +6,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- Incognito deletion removed the transcript and subagents folder of every projects folder that held the session's id after
+  checking the mark of one copy only: a copy without the mark in another folder was deleted too. Each copy now goes only
+  when its own first prompt carries the mark (an unreadable head keeps it), and the result lists the copies it kept
+  (port review F3, 2026-12-02).
 - Panel-owned sessions: a message sent while a turn was ending (the CLI queues it and runs it next) left the session
   marked as waiting during that next turn, so an effort change restarted the process mid-turn and the restart never
   finished. The panel counts the queued messages, and a message the CLI folds into the running turn settles as waiting

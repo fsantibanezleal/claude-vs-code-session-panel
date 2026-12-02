@@ -26,18 +26,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { ATTACHMENTS, CLAUDE_HOME, DB_PATH } from "../config.mjs";
 import { errorField, errorMessage } from "../errors.mjs";
-import { collectSessions } from "./collect.mjs";
+import { collectSessions, INCOGNITO_RE } from "./collect.mjs";
 import { openSessionsDb } from "./db.mjs";
 import { processesOfSession } from "./registry.mjs";
 import { ms, UUID_RE } from "./text.mjs";
+import { summarizeTranscript } from "./transcript.mjs";
 
 /** @typedef {import("./collect.mjs").SessionRow} SessionRow */
 /**
  * What deleteTrace did. `borrados` lists what it removed (the key is part of the finish job the page reads);
  * `failed` what it could not. reason: session_invalida (not a UUID), no_incognito, sesion_viva, del_panel (a panel
  * process owns it), rastro_en_uso (something else of the trace is in use; the transcript was kept) or
- * transcripcion_en_uso (the transcript itself is in use).
- * @typedef {{ ok: boolean, sid: string, borrados: string[], failed: string[], reason?: string }} TraceResult
+ * transcripcion_en_uso (the transcript itself is in use). `kept` lists the copies of the same id in other projects
+ * folders that were left alone because their own transcript does not carry the mark.
+ * @typedef {{ ok: boolean, sid: string, borrados: string[], failed: string[], reason?: string, kept?: string[] }} TraceResult
  */
 /**
  * What the sweep did last (GET diagnostics may show it).
@@ -151,6 +153,21 @@ function projectFolders(hint) {
     if (real && path.dirname(real) === root) out.add(real);
   }
   return [...out];
+}
+
+/**
+ * Whether the transcript in `folder` proves the session was incognito: its own first human prompt (read from the head
+ * of that file) carries the mark. A transcript that cannot be read, or has no prompt, proves nothing.
+ * @param {string} folder a real path (projectFolders)
+ * @param {string} sid
+ */
+function transcriptIsMarked(folder, sid) {
+  try {
+    const info = summarizeTranscript(path.join(folder, `${sid}.jsonl`));
+    return INCOGNITO_RE.test(String(info?.first_prompt ?? ""));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -288,13 +305,26 @@ export function deleteTrace(sessionId, { transcript = null, isPanelOwned }) {
   cleanDb(sid, deleted, failed);
   // The transcript is the anchor a later sweep finds the session by: it stays while anything else is left.
   if (failed.length) return result(false, sid, deleted, failed, "rastro_en_uso");
+  // The fence is per copy: a transcript and its folder go only from a projects folder whose own transcript carries
+  // the mark, never on the strength of another copy's row. An unmarked or unreadable copy stays.
+  /** @type {string[]} */
+  const kept = [];
+  /** @type {string[]} */
+  const mine = [];
   for (const folder of folders) {
+    if (!present(path.join(folder, `${sid}.jsonl`))) continue;
+    if (transcriptIsMarked(folder, sid)) mine.push(folder);
+    else kept.push(path.join(folder, `${sid}.jsonl`));
+  }
+  for (const folder of mine) {
     const before = failed.length;
     removeNamed(folder, sid, deleted, failed); // the subagents folder
     if (failed.length === before) removeNamed(folder, `${sid}.jsonl`, deleted, failed);
   }
-  const pending = folders.some((f) => present(path.join(f, `${sid}.jsonl`)));
-  return result(!pending && !failed.length, sid, deleted, failed, pending ? "transcripcion_en_uso" : undefined);
+  const pending = mine.some((f) => present(path.join(f, `${sid}.jsonl`)));
+  const res = result(!pending && !failed.length, sid, deleted, failed, pending ? "transcripcion_en_uso" : undefined);
+  if (kept.length) res.kept = kept;
+  return res;
 }
 
 /**
