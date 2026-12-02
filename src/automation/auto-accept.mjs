@@ -312,16 +312,57 @@ export function setAutoAcceptAll(on) {
   return autoAcceptStatus();
 }
 
+// ---------- panel-owned sessions ----------
+// A panel-owned session (panel-cli/manager.mjs) answers its permission requests over the protocol: it needs no UI
+// worker and no registry polling, so the loop above never sees it. It auto-accepts under the same switches (its own
+// auto_accept flag, or the global switch) and records each approval here, so the page lists it with the others.
+
+/** Outcomes of the panel-owned sessions, oldest first. @type {AcceptEvent[]} */
+const panelEvents = [];
+
+/**
+ * Whether a tool permission of a panel-owned session is approved on its own: its auto_accept flag or the global switch.
+ * @param {string} sid
+ */
+export function isAutoAccepted(sid) {
+  const flags = readFlags();
+  return flags.all || flags.sessions.has(String(sid).toLowerCase());
+}
+
+/**
+ * Records one automatic approval of a panel-owned session, in the format of the VS Code outcomes.
+ * @param {string} sid
+ * @param {string} tool the tool that asked
+ * @param {string} requestId
+ */
+export function recordPanelAutoAccept(sid, tool, requestId) {
+  panelEvents.push({
+    at: new Date().toISOString(),
+    session_id: sid,
+    status: "approved",
+    reason: "panel_cli",
+    attempt: 1,
+    tool,
+    request_id: requestId,
+    window: null,
+    button: null,
+  });
+  if (panelEvents.length > EVENTS_KEEP) panelEvents.splice(0, panelEvents.length - EVENTS_KEEP);
+}
+
 /** State for GET /api/autoaccept: switches, open prompt instances and the latest outcomes. */
 /** @param {{ limit?: number }} [opts] */
 export function autoAcceptStatus({ limit = 50 } = {}) {
   const flags = readFlags();
+  const events = [...(accepter?.events(limit) ?? []), ...panelEvents.slice(-limit).reverse()]
+    .sort((x, y) => y.at.localeCompare(x.at))
+    .slice(0, limit);
   return {
     available: KEYBOARD_ON,
     running: !!timer,
     all: flags.all,
     sessions: [...flags.sessions],
     open: accepter?.open() ?? [],
-    events: accepter?.events(limit) ?? [],
+    events,
   };
 }
