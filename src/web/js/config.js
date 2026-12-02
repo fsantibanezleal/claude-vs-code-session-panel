@@ -22,6 +22,10 @@ try {
  * @property {string} locale
  * @property {boolean} sesiones_cli panel-owned sessions (claude -p without VS Code) are on (config cliSessions.enabled)
  * @property {string[]} roots the workspace roots of the config, offered as folders of a new session
+ * @property {boolean} jefe the "Jefe" (one message picks project and thread) is on (config jefe.enabled)
+ * @property {boolean} jarvis Jarvis (a panel session that runs the panel) is on (config jarvis.enabled)
+ * @property {boolean} voz voice with Jarvis is on (config voice.enabled, needs Jarvis)
+ * @property {boolean} voz_permisos answering permissions and questions by voice is on (config voice.approvals)
  */
 export const CFG = /** @type {PanelConfig} */ ({
   perfil: "default",
@@ -38,6 +42,10 @@ export const CFG = /** @type {PanelConfig} */ ({
   locale: "es-CL",
   sesiones_cli: false,
   roots: [],
+  jefe: false,
+  jarvis: false,
+  voz: false,
+  voz_permisos: false,
   ...cfg,
 });
 CFG.tags = { types: ["proyectos-de-mejora", "entregas", "soporte", "gestion"], groups: [], ...(cfg.tags ?? {}) };
