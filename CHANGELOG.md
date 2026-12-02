@@ -6,6 +6,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- Panel-owned sessions: a message sent while a turn was ending (the CLI queues it and runs it next) left the session
+  marked as waiting during that next turn, so an effort change restarted the process mid-turn and the restart never
+  finished. The panel counts the queued messages, and a message the CLI folds into the running turn settles as waiting
+  after 15 s with no new turn (found while porting upstream db69f00, where the same logic is).
 - The CLI marks "(esta sesión)" with `CLAUDE_CODE_SESSION_ID`, the variable Claude Code really exposes
   (`CLAUDE_SESSION_ID` was never set); the old name is still read as a fallback (upstream 0c4c0b8).
 - The Day view showed no sessions, tokens or cost for a day more than a week back (it only collected the last 168

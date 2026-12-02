@@ -1,6 +1,6 @@
 // Fake CLI for test/panel-cli/*.test.mjs: imitates the stream-json protocol of `claude -p` with no network and no model.
 // By the message text: PERMISO asks for a Bash permission, PREGUNTA uses AskUserQuestion, LARGO says "largo" and waits for an interrupt
-// and CONTROL sends an unsupported control request. Any other text is echoed back.
+// CONTROL sends an unsupported control request and PLEGADO gets no turn of its own. Any other text is echoed back.
 // Accepts --session-id / --resume / --model / --permission-mode / --effort and the control requests set_model and
 // set_permission_mode.
 import readline from "node:readline";
@@ -62,6 +62,8 @@ const pedir = (tool_name, input, permission_suggestions) =>
 
 /** @param {string} msg */
 async function turno(msg) {
+  // PLEGADO: a message the CLI folded into the turn before it, so it gets no turn (and no result) of its own.
+  if (msg.includes("PLEGADO")) return;
   out({ type: "system", subtype: "init", session_id: sessionId, model, permissionMode: modo, cwd: process.cwd() });
   if (msg.includes("PERMISO")) {
     out({

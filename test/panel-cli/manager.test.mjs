@@ -456,6 +456,37 @@ test("effort: --effort at launch; changing it relaunches the process (message qu
   await putToSleep(g, sid);
 });
 
+test("a message written before the previous turn ends keeps the session working until its own turn ends", async () => {
+  // The CLI queues a message that arrives during a turn and runs it next. The end of the first turn used to set the
+  // session to waiting while the second ran, so an effort change restarted the process in the middle of that turn.
+  const { g } = fresh();
+  const { session_id: sid } = g.create({ cwd: TMP, prompt: "uno", model: "sonnet", effort: "low" });
+  g.message(sid, "LARGO"); // written before the turn of "uno" ends
+  await waitFor(g, sid, isText("largo"));
+  assert.equal(g.state(sid)?.estado, "trabajando");
+  const before = lastSeq(g, sid);
+  g.configure(sid, { effort: "high" });
+  const notice = await waitFor(g, sid, (e) => e.tipo === "aviso" && !!e.texto?.startsWith("Esfuerzo"), before);
+  assert.equal(notice.texto, "Esfuerzo high: se aplica al terminar este turno");
+  g.interrupt(sid);
+  await waitFor(g, sid, (e) => e.tipo === "cerrada", before, 5000);
+  g.message(sid, "tres");
+  await waitFor(g, sid, isText("eco:tres"));
+  assert.equal(lastText(g, sid), "eco:tres|sonnet|default|resume|e=high");
+  await putToSleep(g, sid);
+});
+
+test("a message the CLI folded into the turn before settles as waiting", async () => {
+  const { g } = fresh({ settleMs: 150 });
+  const { session_id: sid } = g.create({ cwd: TMP, prompt: "uno" });
+  g.message(sid, "PLEGADO"); // no turn of its own: one result for both messages
+  await waitFor(g, sid, isTurnEnd);
+  assert.equal(g.state(sid)?.estado, "trabajando", "a second message is still counted right after the first result");
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(g.state(sid)?.estado, "esperando");
+  await putToSleep(g, sid);
+});
+
 test("opusplan is a valid model", async () => {
   const { g } = fresh();
   const { session_id: sid } = g.create({ cwd: TMP, prompt: "hola", model: "opusplan" });

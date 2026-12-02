@@ -163,6 +163,9 @@ import { UUID_RE } from "../sessions/text.mjs";
  * @property {Map<string, PermissionPrompt>} pendientes
  * @property {import("node:child_process").ChildProcessWithoutNullStreams | null} proc
  * @property {ReturnType<typeof setTimeout> | undefined} idle
+ * @property {number} enCurso user messages written to this process whose turn has not ended: the CLI queues a message
+ *   sent during a turn and runs it as the next turn, so the end of one turn does not mean the session is waiting
+ * @property {ReturnType<typeof setTimeout> | undefined} settle armed when a turn ends with messages still queued
  * @property {number | null} salida exit code of the last process
  * @property {string | null} fallo why the process could not start
  */
@@ -410,7 +413,7 @@ export function createRegistry({ memory = false, dbPath = DB_PATH } = {}) {
  * auto_accept flag and the global switch); onAutoAccept reports each automatic approval to the auto-accept outcomes.
  * @param {{ exe?: string, prefix?: string[], env?: NodeJS.ProcessEnv, registry?: Registry,
  *   autoAccept?: (sid: string) => boolean, onAutoAccept?: (sid: string, tool: string, requestId: string) => void,
- *   idleMs?: number }} [opts]
+ *   idleMs?: number, settleMs?: number }} [opts]
  */
 export function createManager({
   exe = SCRIBE.claude,
@@ -420,6 +423,9 @@ export function createManager({
   autoAccept = isAutoAccepted,
   onAutoAccept = recordPanelAutoAccept,
   idleMs = CLI_SESSIONS.idleMin * 60_000,
+  // A turn ended while a later message was still queued in the CLI: the next turn is expected at once. If nothing
+  // arrives for this long the CLI folded that message into the turn that ended, and the session is waiting after all.
+  settleMs = 15_000,
 } = {}) {
   /** @type {Map<string, LiveSession>} */
   const live = new Map(); // session_id -> process and state in memory
@@ -566,6 +572,11 @@ export function createManager({
       return;
     }
     for (const ev of normalizeLine(m)) {
+      if (v.settle && ev.tipo !== "fin_turno") {
+        // The queued message's turn is running: nothing to settle.
+        clearTimeout(v.settle);
+        v.settle = undefined;
+      }
       if (ev.tipo === "inicio") {
         if (ev.session_id && ev.session_id !== v.sid)
           emit(v, { tipo: "aviso", texto: `El CLI abrió otra sesión (${ev.session_id})` });
@@ -579,17 +590,44 @@ export function createManager({
       }
       if (ev.tipo === "fin_turno") {
         v.costo += ev.costo ?? 0;
-        v.estado = v.pendientes.size ? "permiso" : "esperando";
+        v.enCurso = Math.max(0, v.enCurso - 1);
+        v.estado = v.pendientes.size ? "permiso" : v.enCurso ? "trabajando" : "esperando";
       }
       emit(v, ev);
       if (ev.tipo === "fin_turno") {
-        rearm(v);
-        if (v.reiniciar && !v.pendientes.size) {
-          clearTimeout(v.idle);
-          v.proc?.stdin.end();
-        }
+        if (v.enCurso) settleLater(v);
+        else afterTurn(v);
       }
     }
+  }
+
+  /**
+   * The session has no turn left: arm the idle timer, and close the input for a pending relaunch (effort change).
+   * @param {LiveSession} v
+   */
+  function afterTurn(v) {
+    rearm(v);
+    if (v.reiniciar && !v.pendientes.size) {
+      clearTimeout(v.idle);
+      v.proc?.stdin.end();
+    }
+  }
+
+  /**
+   * A turn ended with messages still queued in the CLI: their turn should start at once. If it does not within
+   * settleMs, the CLI took them into the turn that ended: count none left and treat the session as waiting.
+   * @param {LiveSession} v
+   */
+  function settleLater(v) {
+    clearTimeout(v.settle);
+    v.settle = setTimeout(() => {
+      v.settle = undefined;
+      if (!v.proc || !v.enCurso) return;
+      v.enCurso = 0;
+      if (!v.pendientes.size) v.estado = "esperando";
+      afterTurn(v);
+    }, settleMs);
+    v.settle.unref?.();
   }
 
   /**
@@ -619,6 +657,8 @@ export function createManager({
       pendientes: new Map(),
       proc: null,
       idle: undefined,
+      enCurso: 0,
+      settle: undefined,
       salida: null,
       fallo: null,
     };
@@ -666,6 +706,8 @@ export function createManager({
     });
     proc.on("close", (code) => {
       clearTimeout(v.idle);
+      clearTimeout(v.settle);
+      v.enCurso = 0;
       v.estado = "dormida";
       v.salida = code;
       v.pendientes.clear();
@@ -681,7 +723,10 @@ export function createManager({
         if (reg2 && v.cola.length) {
           try {
             const nv = launch(reg2, { nueva: !reg2.iniciada });
-            for (const t of v.cola) write(nv, { type: "user", message: { role: "user", content: t } });
+            for (const t of v.cola) {
+              write(nv, { type: "user", message: { role: "user", content: t } });
+              nv.enCurso++;
+            }
           } catch (e) {
             emit(v, { tipo: "error", texto: `No se pudo relanzar: ${errorMessage(e)}` });
           }
@@ -799,6 +844,9 @@ export function createManager({
       return { ok: /** @type {const} */ (true), en_cola: true };
     }
     write(v, { type: "user", message: { role: "user", content: t } });
+    v.enCurso++;
+    clearTimeout(v.settle);
+    v.settle = undefined;
     if (v.estado !== "permiso") v.estado = "trabajando";
     clearTimeout(v.idle);
     emit(v, { tipo: "usuario", texto: cut(t, 300) });
