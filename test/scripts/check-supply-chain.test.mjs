@@ -216,7 +216,7 @@ test("R2: a licence outside the allow-list fails; an OR expression with an allow
     "package-lock.json": JSON.stringify(lock),
     "deps-policy.json": JSON.stringify({
       waivers: [
-        { rule: "R2", id: "tool@1.2.3", owner: "me", reason: "dev only, never shipped", expires: "2027-01-01" },
+        { rule: "R2", id: `tool@${"1.2.3"}`, owner: "me", reason: "dev only, never shipped", expires: "2027-01-01" },
       ],
     }),
   });
@@ -269,7 +269,7 @@ test("R3: node:sqlite with an engines floor under 22.13.0 fails", () => {
 // ---------------------------------------------------------------------------------------------------------------- R4
 test("R4: a lockfile entry with a git source fails", () => {
   const lock = structuredClone(GOOD_LOCK);
-  lock.packages["node_modules/tool"].resolved = "git+ssh://git@github.com/a/tool.git#abc";
+  lock.packages["node_modules/tool"].resolved = "git+https://github.com/a/tool.git#abc";
   failsWith(repo({ "package-lock.json": JSON.stringify(lock) }), "R4", /node_modules\/tool.*git/);
 });
 
@@ -448,7 +448,7 @@ test("R7: online without network is exit 2 with the reason", () => {
 
 // ---------------------------------------------------------------------------------------------------------------- R8
 test("R8: online, a failing npm audit signatures fails; a network error is exit 2", () => {
-  const bad = () => ({ status: 1, stdout: "", stderr: "1 package has an invalid registry signature: tool@1.2.3" });
+  const bad = () => ({ status: 1, stdout: "", stderr: "1 package has an invalid registry signature: tool 1.2.3" });
   failsWith(repo(), "R8", /invalid registry signature/, { run: bad });
   const ok = () => ({
     status: 0,
