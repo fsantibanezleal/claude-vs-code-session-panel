@@ -123,6 +123,25 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   re-writes after pauses, cost by context size, by day and model, the most expensive sessions, and by main model the
   share of prompts that correct Claude, a rough quality signal). `cacheTtlMinutes` sets the cache lifetime (60;
   `PANEL_CACHE_TTL_MIN`) (upstream db69f00).
+- **Panel-owned sessions in the page** (`src/web/js/panel-cli.js`): the "Nueva CLI" button and dialog (folder, first
+  message, task type, model, effort, mode and an optional verification command), "Pasar a CLI" / "Pasar a VS Code" /
+  "Continuar con CLI", interrupt, model, effort and mode selectors, the verifiable-task box (attempts, history,
+  "Reanudar" and "Detener verificación"), the **CLI**, "otro proceso" and "dos dueños" marks, the pending request of a
+  panel session answered in place (approve, reject, "approve and do not ask again", a plan, questions with several
+  options or several questions) and a live stream that reloads the row as the process reports. Every answer carries the
+  id of the request the person reviewed. The setting "Abrir los chats de Proyectos con el CLI" sends the chats of
+  Projects to "Nueva" instead of a VS Code tab. With `cliSessions.enabled` off the page shows none of it (the
+  "Nueva CLI" button stays hidden and the "otro proceso" notice is off too) (upstream db69f00).
+- **Task profiles** (`src/web/js/profiles.js`): "Nueva CLI" suggests model and effort from the first message (Mecánica:
+  Sonnet medium; Consulta: Sonnet low; Implementación: opusplan; Difícil: Opus high; General: Opus medium) and the
+  person can override it; a chat opened in VS Code from Projects says which `/model` and `/effort` to type, and a VS Code
+  session gets "Subir esfuerzo" (copies `/effort high`) (upstream db69f00).
+- **Cost and cache in the page**: "caché vence en N min" and "caché fría" pills in the list, the cache line in the
+  detail, the context warning (yellow from 250k, red from 400k) with "Seguir desde la ficha" (CLI or VS Code: finishes the
+  session, then opens a new one with the thread's message; it needs a project) and the "Costos del mes" tab of the Day
+  dialog (month navigation, where the cost goes, cache writes by pause, cost by context size, by day, by model, by main
+  model with corrections, the most expensive sessions). The top bar buttons shrink to their icons on narrow windows
+  (upstream db69f00).
 - **VS Code** button in the top bar: diagnoses a minimized, hidden, off-screen, other-desktop or "ghost" VS Code and
   offers "Traer al frente" or "Reiniciar VS Code" (with confirmation and a warning for the sessions that are working).
   `src/automation/vscode-rescue.mjs` + `powershell/vscode-rescue.ps1`; routes `GET /api/vscode`,
@@ -150,7 +169,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   (`POST /api/sesiones/<id>/abrir`), read-only `GET /api/sesiones/<id>/ubicacion` and `GET /api/automation/snapshot`,
   and `scripts/vscode-ui.ps1` (read-only diagnostics).
 - Unit tests for the sessions layer and the automation (window resolution, auto-accept state machine, worker protocol).
-- `scripts/bootstrap.ps1`: checks the prerequisites without installing system software (Node >= 22.5, npm, git,
+- `scripts/bootstrap.ps1`: checks the prerequisites without installing system software (Node >= 22.13, npm, git,
   VS Code, the Claude Code extension against the tested version, the Claude home, the focus shortcut, gh, az with
   azure-devops, the claude CLI for the scribe), writes `config.json` from `config.example.json` when missing
   (`-DataDir`, `-WorkspaceRoots`, `-DeprioritizedRepos`, `-Port`, `-NoScribe`), shows the effective settings and runs

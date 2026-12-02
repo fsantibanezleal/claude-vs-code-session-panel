@@ -27,7 +27,7 @@ Si usas uno o dos chats a la vez, probablemente no lo necesitas.
 
 ## Instalación (5 minutos)
 
-**Necesitas:** Windows 10 u 11, VS Code con la extensión **Claude Code**, [Node.js](https://nodejs.org) 22.5 o superior
+**Necesitas:** Windows 10 u 11, VS Code con la extensión **Claude Code**, [Node.js](https://nodejs.org) 22.13 o superior
 y [git](https://git-scm.com). Si te falta algo:
 
 ```powershell
@@ -135,6 +135,52 @@ la marca y la envía en VS Code. Si no puede (por ejemplo, la pregunta permite v
 
 Botón **VS Code** del detalle, o `Enter` sobre la sesión seleccionada.
 
+### Sesiones con el CLI, sin pestaña de VS Code
+
+Cada sesión tiene un **dueño**: VS Code (una pestaña, manejada con UI Automation) o el panel (`claude -p`, sin ventana, sin
+foco). Las dos se ven en la misma bandeja y con los mismos botones: enviar, aprobar, rechazar, responder preguntas
+(también varias preguntas y selección múltiple), aprobar planes e interrumpir. Las del CLI llevan la marca **CLI**.
+
+- **Nueva CLI** (barra superior): carpeta, primer mensaje, tipo de tarea, modelo, esfuerzo y modo. Con el ajuste
+  «Abrir los chats de Proyectos con el CLI» (Ajustes, Apariencia), los chats de Proyectos también se abren así; con
+  `Shift`+clic solo se copia el mensaje.
+- **Pasar a CLI** (cierra la pestaña en VS Code y la sigue el CLI) y **Pasar a VS Code** (el panel suelta la sesión).
+  Una sesión cerrada ofrece **Continuar con CLI**.
+- El proceso se duerme tras `cliSessions.idleMinutes` (15) sin uso; el próximo mensaje lo retoma con `--resume`.
+  Reiniciar el panel solo corta un turno en curso.
+- Modelo, esfuerzo y modo se cambian a mitad de sesión desde el detalle. **Aprobar y no volver a preguntar** crea una regla
+  que vale solo para esa sesión.
+- Si la sesión también está abierta en VS Code, el panel avisa **dos dueños**: dos procesos sobre la misma conversación
+  la parten en dos. Una sesión viva en otra parte (una terminal u otro panel) se marca **otro proceso** y no se responde
+  desde aquí.
+- Se apaga con `cliSessions.enabled: false` (o `PANEL_CLI_SESSIONS=0`): entonces el panel funciona como antes.
+
+### Elegir el modelo correcto por tarea
+
+En **Nueva CLI**, el **tipo de tarea** propone modelo y esfuerzo según tu primer mensaje (tú puedes cambiarlos):
+Mecánica (Sonnet, medio), Consulta (Sonnet, bajo), Implementación (opusplan: Opus planifica y Sonnet ejecuta), Difícil
+(Opus, alto) y General (Opus, medio). Conviene elegirlo **al empezar**: cambiar de modelo a mitad de sesión reescribe toda
+la caché; subir o bajar el esfuerzo no (en Opus 5.5 y Sonnet 5.5). Si abres el chat en VS Code, el aviso dice qué `/model` y
+`/effort` poner, y en una sesión de VS Code **Subir esfuerzo** copia `/effort high`.
+
+**Tarea verificable:** en «Nueva CLI» puedes dar un comando de verificación (por ejemplo `npm test`). Al terminar cada
+turno el panel lo corre; si falla, le pasa la salida a Claude y sube un peldaño: primero el esfuerzo (misma caché) y al
+final el modelo (Sonnet a Opus). El detalle muestra los intentos y el historial, con **Reanudar** y **Detener
+verificación**.
+
+### Costo y caché
+
+Cada sesión muestra cuánto cuesta volver a ella. La caché dura `cacheTtlMinutes` (60) desde la última respuesta:
+
+- **caché vence en N min** (en la lista): respóndela primero.
+- **caché fría · ~US$ X** (en la lista): lo que cuesta reescribir el contexto si respondes ahora.
+- En el detalle: **caché vigente · quedan N min** o **vencida hace N h · volver ~US$ X**.
+- Aviso de contexto: amarillo desde 250k tokens y rojo desde 400k, con lo que cuesta cada mensaje.
+
+Cuando el contexto es grande, o la caché venció con más de 150k, el aviso ofrece **Seguir desde la ficha** (CLI o VS Code):
+hace «Terminar» (el escribano guarda el hilo) y abre una sesión nueva con el mensaje del hilo o de la ficha. Pide que la
+sesión tenga un proyecto asignado.
+
 ### Ordenar tu lista
 
 | Acción            | Cómo             | Para qué                                                         |
@@ -155,7 +201,10 @@ Escribe en la caja de arriba (`/` para ir directo). Filtra la lista mientras esc
 ### Ver tu día
 
 Botón ☀ **Día** o tecla `h`: línea de tiempo de lo que hiciste hoy, por repo, con PRs y archivos. Sirve para el daily o
-para reportar avances. Con las flechas vas a cualquier día anterior, aunque sea de hace meses. Las horas salen en la zona
+para reportar avances. Con las flechas vas a cualquier día anterior, aunque sea de hace meses. La pestaña **Costos del
+mes** muestra en qué se va el costo (lectura y escritura de caché, salida), lo perdido por caché vencida, el costo según el
+tamaño del contexto, por día y por modelo, las sesiones más caras y, por modelo principal de la sesión, el costo por
+mensaje y el porcentaje de mensajes que corrigen a Claude. Las horas salen en la zona
 horaria de tu equipo y los números y fechas con el formato de `locale` (por defecto `es-CL`; ver la configuración en el
 README).
 

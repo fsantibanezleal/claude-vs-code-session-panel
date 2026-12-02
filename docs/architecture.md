@@ -176,6 +176,18 @@ by the session's main model, the cost per message and the share of prompts that 
 each turn ends the panel runs it in the session's folder; a failure sends Claude the output and goes up one rung of the
 ladder: first the effort (the cache is kept), then the model (Sonnet to Opus, new cache). The state is in memory.
 
+**Front end of panel-owned sessions** (`web/js`). The server marks every row with its engine (`motor`: `vscode`, `panel` or
+`otro`) and, on a panel session, `panel` (process alive, model, mode, effort, cost, verifiable task); the page never guesses.
+`panel-cli.js` holds everything that talks to the routes of these sessions: the actions of the header (to the panel, to
+VS Code, interrupt), the answers to a permission (every button carries the id of the request the person reviewed, which
+the server checks), the model, effort and mode selectors, the verifiable-task buttons, the "Nueva" dialog (folder, first
+message, task profile, optional verification command) and the live stream (`GET /api/sesiones/<id>/vivo`, a notice reloads
+the row at once). `profiles.js` has no DOM: the task profiles (model and effort per kind of work) and the suggestion
+from the first message, tested in `test/web/profiles.test.mjs`. `ui.js` draws the engine pill, the cache pill and the
+cost notice of a row and the pending request of a panel session; `day.js` has the "Costos del mes" tab over
+`GET /api/costos`. With `sesiones_cli` false in the page config nothing of this is wired: the "Nueva CLI" button stays
+hidden, the page ignores `motor` (not even the "otro proceso" notice is shown) and every button is the VS Code one.
+
 ## Driving VS Code
 
 All VS Code windows belong to one `Code.exe` process, and a `vscode://anthropic.claude-code/open?session=<id>`
