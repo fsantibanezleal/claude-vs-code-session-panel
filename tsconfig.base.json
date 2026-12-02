@@ -1,0 +1,24 @@
+{
+  // Shared compiler options of the TypeScript packages and apps under apps/ and packages/ (each extends this file).
+  // Sources run directly under Node native type stripping (Node 24), so only erasable syntax is allowed: no enum, no
+  // namespace with values, no parameter properties. The root tsconfig.json (JSDoc-typed JavaScript in src/) is separate
+  // and unchanged. A package adds "include", "types" and "outDir" (when it builds) in its own tsconfig.json.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "strict": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    // Type stripping cannot emit code for these: the compiler refuses them.
+    "erasableSyntaxOnly": true,
+    // Type-only imports are written `import type`, so stripping never leaves a runtime import behind.
+    "verbatimModuleSyntax": true,
+    // Imports name the .ts file (Node resolves what it runs).
+    "allowImportingTsExtensions": true
+  }
+}

@@ -15,6 +15,11 @@
   "os": [
     "win32"
   ],
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "packages/providers/*"
+  ],
   "bin": {
     "claude-session-panel": "src/server/main.mjs",
     "claude-sessions": "src/cli/sessions.mjs"
@@ -24,12 +29,13 @@
     "sessions": "node src/cli/sessions.mjs",
     "test": "node --test \"test/**/*.test.mjs\"",
     "check": "node scripts/check.mjs",
+    "check:supply": "node scripts/check-supply-chain.mjs --check all --local",
     "smoke": "node scripts/smoke.mjs",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json",
     "lint:ps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint-ps.ps1",
-    "verify": "npm run lint && npm run typecheck && npm run lint:ps && npm test && npm run check && npm run smoke"
+    "verify": "npm run lint && npm run typecheck && npm run lint:ps && npm test && npm run check && npm run check:supply && npm run smoke"
   },
   "files": [
     "src/",
