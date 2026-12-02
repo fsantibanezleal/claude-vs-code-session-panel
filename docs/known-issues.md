@@ -123,6 +123,20 @@ Un chat incógnito borra su rastro **local** (transcripción, subagentes, `debug
 Mientras el chat siga abierto, o si VS Code mantiene abierto el archivo, el borrado se reintenta solo (cada minuto) hasta
 que se libere; «Terminar» lo intenta 10 veces y, si no puede, lo deja para ese barrido.
 
+## El acceso desde el celular va sin cifrar
+
+**Ajustes › Celular** abre el panel en la IP privada del PC (Wi-Fi de casa) por HTTP plano: no hay HTTPS en una dirección
+privada sin un certificado que el celular no conoce. Por eso:
+
+- Es para una **red de confianza** (la de tu casa). No lo prendas en el Wi-Fi de una oficina, de un café o de un hotel: quien
+  esté en la misma red puede ver el tráfico, incluida la cookie del dispositivo, y con ella ver tus conversaciones y aprobar
+  permisos.
+- La cookie del dispositivo es `HttpOnly` y `SameSite=Strict`, pero no puede ser `Secure` (eso exige HTTPS).
+- Lo que el panel sí hace: escucha solo en una dirección privada de este PC (nunca en una pública, aunque el archivo `lan.json`
+  diga otra), exige que el `Host` sea esa dirección y puerto, pide un dispositivo emparejado en **cada** pedido (también en las
+  lecturas), canjea el código del QR una sola vez y con un límite de intentos por dirección, y guarda solo el hash del secreto.
+- Un celular perdido: **Revocar** en Ajustes › Celular lo deja fuera al instante; apagar el interruptor cierra el servidor.
+
 ## Los choques no ven ediciones hechas con comandos de terminal
 
 El panel detecta que dos sesiones editan el mismo archivo por las herramientas de edición de Claude (Edit, Write,

@@ -101,6 +101,30 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **Panel on the phone, on the home Wi-Fi** (`src/server/lan.mjs`, `routes/lan.mjs`, `qr.mjs`): an optional second
+  server on the PC's private address (same port), off by default and switched on from Ajustes > Celular (state in
+  `<data>/lan.json`, no restart). Every request from the network, reads included, needs a paired device: a one-use code
+  that expires in 5 minutes, shown as a QR, gives the phone an `HttpOnly` `SameSite=Strict` cookie for 90 days (only the
+  hash of its secret is stored; revocable). The `Host` must be that address and port; `/api/lan/*` only answers from the
+  PC. The QR encoder has no dependencies. Added here over upstream: the pairing exchange is rate limited per remote
+  address (5 a minute) and a used, an expired and an unknown code get the same refusal, the server never binds a
+  public, loopback or wildcard address even if `lan.json` names one, every answer carries the frame, content type and
+  referrer headers and a CSP, an error in a route is a generic 500 (the detail goes to the log), switching off cuts the
+  open connections, a malformed cookie is a 401 and not a 500, and a missing or corrupt `lan.json` means off (upstream
+  7a36f80).
+- **The phone version at `/m`** (`src/web/mobile.html`, `js/mobile.js`, `css/mobile.css`): a front end of its own for one
+  hand, under the page CSP (no inline script). Inicio is an inbox of what needs you (approve or reject with the command
+  in view and a risk warning, one button per option of a question, quick replies), then what is working and your turn;
+  Chats read like a messaging app (folded tool steps, older messages on demand, the pending request above the reply box,
+  a draft per chat, info sheet with the generated files); Proyectos with Pasos, Hilos, Chats and Ficha, Retomar and
+  Seguir este hilo; a new session through the panel CLI with task-type cards; search; and a menu with VS Code status,
+  bring to front, restart and the full version. A paired phone that opens `/` goes to `/m` (`?completo=1` keeps the
+  desktop version); the PC is never redirected. The search hits mark the person's own messages with "Tú:" (upstream
+  tested for a role that the server never sends) (upstream 4f7affb, 5a8933f, dde0495).
+- **Shared prompts** (`src/web/js/prompts.js`): the prompts of Retomar, Seguir hilo, Nuevo hilo, Consolidar and Condensar
+  live in one module that the desktop dialogs and the phone page both use (upstream 5a8933f).
+- Smoke gate: probes that the phone access is off and nothing listens beyond `127.0.0.1`, and a headless-browser run of
+  `/m` and of the Celular settings tab (upstream 7a36f80).
 - **Seguir desde la ficha inherits the attributes** (`src/projects/inheritance.mjs`): the new session gets the note and
   its kind, pinned, auto-accept, own title and the project and thread of the previous one (with the scribe seeded). The
   panel registers the inheritance (`POST /api/herencia`, `<data>/herencias.json`, which survives a restart) and

@@ -1,8 +1,9 @@
 # Architecture
 
-One Node process (no npm dependencies) listens on `127.0.0.1` only, reads what Claude Code and VS Code already
+One Node process (no npm dependencies) listens on `127.0.0.1`, reads what Claude Code and VS Code already
 write on the machine, and serves a plain JavaScript front end (ES modules, no build step). VS Code is driven through
-one long-lived Windows PowerShell worker that uses UI Automation.
+one long-lived Windows PowerShell worker that uses UI Automation. Optionally (Ajustes > Celular) a second server
+listens on the PC's private Wi-Fi address, only for phones paired with a QR code (see [Phone access](#phone-access)).
 
 ```mermaid
 flowchart LR
@@ -33,11 +34,14 @@ src/
   server/
     main.mjs                  entry point: HTTP server, Host check, background loops
     http.mjs                  responses, size-limited body, write token, minimal router
-    routes/page.mjs           HTML, web assets (/static/js, /static/css), /ver, /health, /api/config, /api/diagnostico,
-                              the VS Code rescue (/api/vscode)
+    routes/page.mjs           HTML, the phone page /m, web assets (/static/js, /static/css, /static/img), /ver, /health,
+                              /api/config, /api/diagnostico, the VS Code rescue (/api/vscode)
     routes/sessions.mjs       sessions, activity, costs, search, git, clashes, permissions, VS Code actions, auto-accept,
                               the panel-owned sessions (new, permission, interrupt, engine, to the panel, to VS Code, live)
     routes/projects.mjs       projects (card + threads), scribe, history, opening chats
+    lan.mjs                   the second server on the private address: paired devices, pairing codes, security headers
+    qr.mjs                    dependency-free QR encoder (byte mode, level M, versions 1 to 9) for the pairing URL
+    routes/lan.mjs            /api/lan (state, switch, pair, revoke): only from the PC
   sessions/                   index.mjs is the public API; the rest are internal
     registry.mjs              live registry (~/.claude/sessions/<pid>.json); never reads *.key
     transcript.mjs            locating and reading transcripts (head and tail, cached), written-file scans
@@ -81,7 +85,8 @@ src/
   cli/                        claude-sessions, the CLI for people and agents (npm run sessions)
     sessions.mjs              entry and usage; args.mjs (flags, `out`, `fail`, exit codes), summary.mjs (the session
                               summary), commands.mjs (choques, proyectos, ficha, vscode, terminar)
-  web/                        the front end: index.html, css/app.css, js/*.js
+  web/                        the front end: index.html, css/app.css, js/*.js; the phone version: mobile.html,
+                              css/mobile.css, js/mobile.js, img/mobile-icon.svg
 skill/SKILL.md                skill that teaches Claude chats to use the claude-sessions CLI
 scripts/                      bootstrap, run_local, panel, shortcut, smoke, check, vscode-ui, restart-vscode, dev/test-vm
 test/                         per area: sessions/, projects/, automation/, activity/, web/, shared/
@@ -102,6 +107,48 @@ Every change passes the same gates locally (`npm run verify`) and in CI: Biome l
 the plain JavaScript through JSDoc (two projects: Node for the server, scripts and tests; DOM for the front end), PSScriptAnalyzer
 on every PowerShell file, unit tests per area, the leak guard, and the smoke gate, which runs the real server on an isolated
 fixture and loads the page in a headless browser. Details and commands: [scripts.md](scripts.md#quality-gates).
+
+## Phone access
+
+`server/lan.mjs` can open a second HTTP server on the PC's private IPv4 address (same port), switched on and off at run
+time from Ajustes > Celular (state in `<data>/lan.json`: `enabled`, `address`, `dispositivos`). Both servers share one router
+(`main.mjs` `serve`), so every route, the write token and the page headers are the same; what differs is who may ask.
+
+```mermaid
+flowchart LR
+  PC["Browser on the PC"] -->|127.0.0.1:7820| L["Local server<br/>Host check"]
+  PH["Phone on the Wi-Fi"] -->|192.168.x.y:7820| N["Network server (lan.mjs)<br/>Host check, paired device,<br/>rate limit, headers"]
+  L --> R["Router<br/>routes/*.mjs"]
+  N -->|only paired devices| R
+```
+
+Rules, each with a test (`test/server/lan.test.mjs`, `lan-security.test.mjs`):
+
+- Off by default: with the switch off nothing listens beyond `127.0.0.1`. A missing or corrupt `lan.json` means off and no
+  devices. With no private address (or a failed bind) the switch reports it and stays off.
+- The server binds only a private address of this machine (192.168/16, 10/8, 172.16/12), chosen from the network
+  interfaces: a public, loopback or wildcard address named in `lan.json` or by a caller is ignored or refused.
+- The `Host` must be exactly that address and the panel port (DNS rebinding); anything else is a 421.
+- Every request from the network, reads included, needs a paired device: the `panel_disp` cookie (`<id>.<secret>`,
+  `HttpOnly`, `SameSite=Strict`, 90 days; it cannot be `Secure` over plain HTTP). Only the hash of the secret is stored.
+  Without one only the "not paired" page and the exchange of a pairing code answer (everything else is a 401).
+- Pairing: `POST /api/lan/emparejar` (PC only) makes a one-use code that expires in 5 minutes and returns the URL
+  `/emparejar?c=<code>` with its QR. The exchange is rate limited per remote address (5 a minute) and a used, an expired and
+  an unknown code get the same refusal.
+- `/api/lan/*` is never served from the network, even to a paired device; the routes check again through
+  `isNetworkRequest`, a mark only `lan.mjs` can put on a request.
+- Switching off closes the server and its open connections at once; revoking a device invalidates its cookie at once.
+- Every answer the network server writes carries the frame, content type and referrer headers and a restrictive CSP; the
+  pages the router serves keep their own CSP (script only from the panel, `connect-src 'self'`, `frame-ancestors 'none'`),
+  and an error in a route is a generic 500 with the detail in the log.
+- A paired phone that opens `/` is redirected to `/m` (cookie `panel_vista=completa` through `?completo=1` keeps the
+  full version); the PC is never redirected.
+
+The phone page `/m` (`web/mobile.html`, `js/mobile.js`, `css/mobile.css`) is a separate front end: it shares with the desktop
+one only the API, the prompts (`js/prompts.js`), the task profiles and the Markdown renderer. It has no inline script, so its
+CSP allows scripts from the panel only. Views by hash: Inicio (what needs you, with the action on the card), Chats (a
+conversation like a messaging app), Proyectos (steps, threads, chats, card), a new session, search, and sheets for VS Code
+and the chat info.
 
 ## Data sources (read only)
 
