@@ -42,6 +42,7 @@
  * @property {string} title
  * @property {string | null} auto_title
  * @property {boolean} pinned
+ * @property {string | null} custom_title the title the person set in the panel (what a continued session inherits)
  * @property {boolean} archived
  * @property {boolean} unseen
  * @property {string | null} finished_at

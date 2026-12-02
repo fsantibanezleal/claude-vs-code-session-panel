@@ -1114,6 +1114,17 @@ function testNotify() {
   settings.notify.onlyHidden = was;
 }
 
+// Alerts per project (proyecto.json -> /api/flujos/avisos): session id -> "turnos" | "solo_input" | "silencio".
+// A session with no entry follows the general alerts.
+/** @type {import("./project-types.js").AlertsPayload} */
+let projectAlerts = {};
+async function loadProjectAlerts() {
+  try {
+    const r = await fetch("/api/flujos/avisos", { cache: "no-store" });
+    if (r.ok) projectAlerts = await r.json();
+  } catch {}
+}
+
 function notify() {
   if (!state.data) return;
   const cur = new Map(state.data.sessions.map((r) => [r.session_id, r]));
@@ -1122,11 +1133,16 @@ function notify() {
       const before = state.prev.get(id);
       if (!before) continue;
       const n = settings.notify;
+      const mode = projectAlerts[id] ?? "normal";
+      if (mode === "silencio") continue;
+      const ended = r.state === "esperando" && before.state === "trabajando";
       if (r.state === "necesita_input" && before.state !== "necesita_input" && n.necesita)
         push(`Te necesita: ${r.title}`, r.needs_input_detail ?? "Necesita tu input", r, true);
-      else if (r.state === "esperando" && before.state === "trabajando") {
-        if (r.asks_question && n.pregunta) push(`Te preguntó: ${r.title}`, (r.last_response ?? "").slice(-180), r);
-        else if (n.termino) push(`Terminó: ${r.title}`, (r.last_response ?? "").slice(0, 180), r);
+      else if (mode === "solo_input") continue;
+      else if (ended) {
+        if (r.asks_question && (n.pregunta || mode === "turnos"))
+          push(`Te preguntó: ${r.title}`, (r.last_response ?? "").slice(-180), r);
+        else if (n.termino || mode === "turnos") push(`Terminó: ${r.title}`, (r.last_response ?? "").slice(0, 180), r);
       } else if (r.unseen && !before.unseen && n.sinver) push(`Sin ver: ${r.title}`, "Terminó y no la has visto", r);
     }
   }
@@ -1190,5 +1206,7 @@ load();
 setInterval(load, 4000);
 loadGit();
 setInterval(loadGit, 20000);
+loadProjectAlerts();
+setInterval(loadProjectAlerts, 30000);
 
 /** @typedef {import("./ui.js").Tgt} Tgt */

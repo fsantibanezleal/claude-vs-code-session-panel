@@ -67,6 +67,29 @@
  * @property {SessionInfo | null} session_info
  * @property {Chat[]} chats
  * @property {HiloEscriba} escriba
+ * @property {ThreadOverview} [overview] the thread's state (src/projects/thread-states.mjs threadState; GET /api/flujos adds it)
+ */
+
+/**
+ * A PR a thread's chats cite, with what the panel knows of it (src/projects/thread-states.mjs threadPrs; the state comes
+ * from src/integrations/git.mjs prInfo, read only).
+ * @typedef {object} ThreadPr
+ * @property {"ado" | "github"} provider
+ * @property {string} repo
+ * @property {number} id
+ * @property {string} [url]
+ * @property {string} key "repo#id"
+ * @property {{ key: string, label?: string, detail?: string } | null} state null while the PR cache has no data yet
+ * @property {string | null} title
+ */
+
+/**
+ * The state of a thread (src/projects/thread-states.mjs threadState): "te_espera" (a chat needs you), "trabajando",
+ * "revision" (a PR is open), "aterrizando" (a PR is approved), "quieto" or "resuelto".
+ * @typedef {object} ThreadOverview
+ * @property {"te_espera" | "trabajando" | "revision" | "aterrizando" | "quieto" | "resuelto"} estado
+ * @property {string} motivo why, in words
+ * @property {ThreadPr[]} prs
  */
 
 /**
@@ -85,6 +108,8 @@
  * @property {string | null} last_activity
  * @property {string | null} hilo
  * @property {string} first_prompt
+ * @property {boolean} asks_question the last turn ended with a question
+ * @property {{ provider: "ado" | "github", repo: string, id: number, url?: string }[]} prs the PRs the chat cites
  * @property {string | null} note
  * @property {string | null} note_kind "bloqueo", "validacion", "listo", "info" or null
  * @property {"asignada" | "origen" | "nombre" | "us" | "suelto"} via "suelto": in the "sueltos" project because no other took it
@@ -103,6 +128,11 @@
  * @property {string} hilo
  * @property {string} target
  * @property {string} motivo
+ */
+
+/**
+ * The fixed rules of a project (src/projects/model.mjs, instrucciones.md): the route leaves out the text.
+ * @typedef {{ path: string, exists: boolean, chars: number, mtime: string | null, over: boolean }} Instrucciones
  */
 
 /**
@@ -126,6 +156,12 @@
  * @property {string[]} etiquetas
  * @property {Story[]} historias
  * @property {{ id: string, hilo?: string | null, asignada?: string | null }[]} asignadas chats assigned from the panel (proyecto.json)
+ * @property {Record<string, { resuelto: string | null, reabierto: string | null }>} hilos_meta manual marks per thread (proyecto.json hilos)
+ * @property {string | null} archivado the day the project was archived (proyecto.json), or null
+ * @property {"normal" | "turnos" | "solo_input"} avisos alerts of the project's chats (proyecto.json)
+ * @property {string | null} perfil the project's default task profile id (proyecto.json), or null
+ * @property {Instrucciones} instrucciones instrucciones.md of the project (its text is asked apart: file "@instrucciones")
+ * @property {{ conteo: Record<"te_espera" | "trabajando" | "revision" | "aterrizando" | "quieto" | "resuelto", number>, te_espera: number }} [overview] how many threads are in each state
  * @property {Story[]} us_detectadas stories the card or threads quote and that are not linked
  * @property {true} [sueltos] the special project that gathers the chats no other project took; its `chats` are every chat of the index
  */
@@ -162,7 +198,7 @@
  * src/projects/scribe.mjs annotate).
  * @typedef {object} ProjectsPayload
  * @property {string} dir
- * @property {{ ficha: number, hilo: number }} limits
+ * @property {{ ficha: number, hilo: number, instrucciones: number }} limits
  * @property {number} stale_hours
  * @property {string} generated_at
  * @property {Project[]} projects
@@ -178,7 +214,25 @@
  */
 
 /**
- * GET /api/flujos/texto (src/server/routes/projects.mjs): the card (file "") or a thread.
+ * GET /api/flujos/costos (src/server/routes/projects.mjs groupCostsByProject): the month's equivalent API cost per
+ * project and per thread.
+ * @typedef {{ usd: number, mensajes: number, sesiones: number, usd_por_mensaje: number | null }} CostoHilo
+ */
+/**
+ * @typedef {{ usd: number, mensajes: number, recache_usd: number, sesiones: number, por_hilo: Record<string, CostoHilo>, sin_hilo_usd: number, usd_por_mensaje: number | null }} CostoProyecto
+ */
+/**
+ * @typedef {{ ok: true, mes: string, generado: string, total_usd: number, fuera_de_proyectos_usd: number, proyectos: Record<string, CostoProyecto> } | Failure} CostosPayload
+ */
+
+/**
+ * GET /api/flujos/avisos (src/server/routes/projects.mjs alertsBySession): the alerts of the sessions of projects whose
+ * alerts are not "normal"; "silencio" is an archived project.
+ * @typedef {Record<string, "turnos" | "solo_input" | "silencio">} AlertsPayload
+ */
+
+/**
+ * GET /api/flujos/texto (src/server/routes/projects.mjs): the card (file ""), a thread, or the instructions (file "@instrucciones").
  * @typedef {{ ok: true, text: string } | { ok: false, reason: string }} TextoReply
  */
 
@@ -256,6 +310,28 @@
 /**
  * POST /api/flujos/historia/refrescar (src/server/routes/projects.mjs).
  * @typedef {{ ok: true, n: number } | Failure} HistoriaRefrescarReply
+ */
+
+/**
+ * POST /api/flujos/hilo/estado (src/projects/changes.mjs setThreadResolved).
+ * @typedef {{ ok: true, hilo: string, resuelto: boolean } | Failure} EstadoHiloReply
+ */
+
+/**
+ * POST /api/flujos/ajustes (src/projects/changes.mjs setSettings).
+ * @typedef {{ ok: true, sin_cambios?: boolean, archivado?: string | null, avisos?: string, perfil?: string | null } | Failure} AjustesReply
+ */
+
+/**
+ * POST /api/flujos/instrucciones (src/projects/changes.mjs saveInstructions). Failure "cambio_en_disco": the file
+ * changed meanwhile and the reply carries its current `mtime` (null: it was deleted); "muy_largo" carries `max`.
+ * @typedef {{ ok: true, chars?: number, mtime?: string, borrado?: true, sin_cambios?: true } | (Failure & { mtime?: string | null, max?: number })} InstruccionesReply
+ */
+
+/**
+ * POST /api/herencia (src/projects/inheritance.mjs registerInheritance): `marca` is the text the new session's first
+ * message must carry.
+ * @typedef {{ ok: boolean, reason?: string, marca?: string }} HerenciaReply
  */
 
 /**
@@ -350,6 +426,10 @@
  *   "/api/flujos/sesion/terminar": FinishReply,
  *   "/api/escriba/ahora": EscribaAhoraReply,
  *   "/api/flujos/restaurar": RestaurarReply,
+ *   "/api/flujos/hilo/estado": EstadoHiloReply,
+ *   "/api/flujos/ajustes": AjustesReply,
+ *   "/api/flujos/instrucciones": InstruccionesReply,
+ *   "/api/herencia": HerenciaReply,
  * }} PostReplies
  */
 

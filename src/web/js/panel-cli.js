@@ -289,16 +289,22 @@ function suggest(form) {
 }
 
 /**
- * Opens "Nueva" with the message and the folder already set (from Projects).
- * @param {{ prompt?: string, cwd?: string }} [opts]
+ * Opens "Nueva" with the message and the folder already set (from Projects). `profileId`: the project's default task
+ * profile (proyecto.json), which wins over the suggestion by words.
+ * @param {{ prompt?: string, cwd?: string, profileId?: string | null }} [opts]
  */
-export function newWithText({ prompt = "", cwd = "" } = {}) {
+export function newWithText({ prompt = "", cwd = "", profileId = null } = {}) {
   newDialog();
   const f = /** @type {NewForm} */ ($("#nueva-form"));
   if (prompt) {
     f.prompt.value = prompt;
     delete f.dataset.manual;
     suggest(f);
+  }
+  // The project's default profile wins over the suggestion by words (the person can change it).
+  if (profileId) {
+    f.dataset.manual = "1";
+    applyProfile(f, profileId, "perfil del proyecto");
   }
   // Chats of Projects: by default the folder that holds the projects one (where VS Code opens those chats).
   const base = cwd || String(CFG.flujos_dir ?? "").replace(/[\\/][^\\/]+[\\/]?$/, "");

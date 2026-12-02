@@ -10,7 +10,7 @@ try {
  * @property {string} perfil
  * @property {string} vscode_label
  * @property {string} flujos_dir
- * @property {{ ficha: number, hilo: number }} limits
+ * @property {{ ficha: number, hilo: number, instrucciones: number }} limits
  * @property {string} brief_migracion
  * @property {string} extractor
  * @property {boolean} historial
@@ -27,7 +27,7 @@ export const CFG = /** @type {PanelConfig} */ ({
   perfil: "default",
   vscode_label: "VS Code",
   flujos_dir: "",
-  limits: { ficha: 4500, hilo: 5500 },
+  limits: { ficha: 4500, hilo: 5500, instrucciones: 16000 },
   brief_migracion: "",
   extractor: "",
   historial: false,
