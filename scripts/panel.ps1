@@ -109,9 +109,9 @@ function Start-Panel {
     $existing = Get-ListenerPid
     if ($existing) { Write-Host ("  el panel ya estaba arriba en {0} (PID {1})" -f $url, $existing) -ForegroundColor Yellow; return }
     if (-not (Test-Path -LiteralPath $server)) { throw "Falta $server." }
-    # Desde una consola de administrador, el panel heredaria la elevacion y con el todo lo que abre: VS Code
-    # ("Reiniciar"), las sesiones claude del panel y sus terminales. Se arranca con la tarea programada (RunLevel
-    # Limited), que corre sin elevar.
+    # From an administrator console the panel would inherit the elevation, and with it everything it opens: VS Code
+    # ("Reiniciar"), the panel's own claude sessions and their terminals. It is started through the scheduled task
+    # (RunLevel Limited), which runs without elevation.
     $elevated = Test-Elevated
     $taskInstalled = $elevated -and [bool](Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)
     $plan = Get-StartPlan $elevated $taskInstalled ([bool]($passPort -or $Config))

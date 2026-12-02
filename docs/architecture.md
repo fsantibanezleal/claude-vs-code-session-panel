@@ -293,6 +293,7 @@ Every project, thread and file that comes from a request goes through the same p
 writers (`SLUG`, no leading dot, no folder part): a `..` project or thread never builds a path, and the instructions
 write only `<projects>/<project>/instrucciones.md`. The page needs no inline script for any of it: the browser alerts
 of a project are `new Notification` calls made by `app.js`, and every dynamic value is escaped.
+`web/js/thread-name.js` has no DOM (the thread name the play button of a next step proposes) and is tested from Node.
 
 **Inheritance.** "Seguir desde la ficha" registers the parent before opening the new session (`POST /api/herencia`:
 note and kind, pinned, auto-accept and title come from `agent_session_meta`, the project and thread from the card), and

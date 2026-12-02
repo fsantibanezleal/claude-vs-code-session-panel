@@ -25,13 +25,13 @@
  *   GET  /api/flujos/historial/diff?hash=&file=        diff de un commit
  *   POST /api/flujos/restaurar                    { hash, file }  ficha, hilo o proyecto.json a su version en ese commit
  *   POST /api/abrir                               { url, send }   chat de Claude Code en VS Code (automation/open-chat.mjs)
- *   POST /api/flujos/hilo/estado                  { project, hilo, resuelto }   marca resuelto / reabre (projects/thread-states.mjs)
+ *   POST /api/flujos/hilo/estado                  { project, hilo, resuelto }   marks a thread resolved / reopens it (projects/thread-states.mjs)
  *   POST /api/flujos/ajustes                      { project, archivado?, avisos?, perfil? }   proyecto.json
- *   POST /api/flujos/instrucciones                { project, markdown, mtime }  instrucciones.md (reglas fijas)
- *   GET  /api/flujos/costos?mes=AAAA-MM           costo equivalente por proyecto e hilo (activity/costs.mjs + asignacion de chats)
- *   GET  /api/flujos/avisos                       { sid: "turnos" | "solo_input" | "silencio" } para los avisos del navegador
- *   POST /api/herencia                            { parent, project, hilo }  "Seguir desde la ficha": la sesion nueva hereda (projects/inheritance.mjs)
- *   GET  /api/herencia                            { hija: padre } de las ultimas herencias aplicadas
+ *   POST /api/flujos/instrucciones                { project, markdown, mtime }  instrucciones.md (the fixed rules)
+ *   GET  /api/flujos/costos?mes=AAAA-MM           cost equivalent to the API per project and thread (activity/costs.mjs + chat assignment)
+ *   GET  /api/flujos/avisos                       { sid: "turnos" | "solo_input" | "silencio" } for the browser alerts
+ *   POST /api/herencia                            { parent, project, hilo }  "Seguir desde la ficha": the new session inherits (projects/inheritance.mjs)
+ *   GET  /api/herencia                            { child: parent } of the last inheritances applied
  */
 import path from "node:path";
 import { detectClashes } from "../../activity/clashes.mjs";
