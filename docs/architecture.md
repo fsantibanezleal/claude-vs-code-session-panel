@@ -39,6 +39,8 @@ src/
     routes/sessions.mjs       sessions, activity, costs, search, git, clashes, permissions, VS Code actions, auto-accept,
                               the panel-owned sessions (new, permission, interrupt, engine, to the panel, to VS Code, live)
     routes/projects.mjs       projects (card + threads), scribe, history, opening chats
+    routes/jefe.mjs           the "Jefe": POST /api/jefe (route a message), /api/jefe/lanzar (launch or send); off by default
+    routes/jarvis.mjs         Jarvis: GET/POST /api/jarvis, /api/jarvis/nuevo; off by default
     lan.mjs                   the second server on the private address: paired devices, pairing codes, security headers
     qr.mjs                    dependency-free QR encoder (byte mode, level M, versions 1 to 9) for the pairing URL
     routes/lan.mjs            /api/lan (state, switch, pair, revoke): only from the PC
@@ -149,6 +151,43 @@ one only the API, the prompts (`js/prompts.js`), the task profiles and the Markd
 CSP allows scripts from the panel only. Views by hash: Inicio (what needs you, with the action on the card), Chats (a
 conversation like a messaging app), Proyectos (steps, threads, chats, card), a new session, search, and sheets for VS Code
 and the chat info.
+
+## Jefe, Jarvis and voice
+
+Three features ported from the unmerged upstream branch `feat/jefe` (head 0e4d190), each **off by default** behind its own
+setting (`jefe.enabled`, `jarvis.enabled`, `voice.enabled`, plus `voice.approvals`; `config.mjs` and `docs` in the README).
+With a setting off its routes answer 404 `jefe_desactivado` / `jarvis_desactivado` (or a refusal reason) and the page
+shows nothing of it: `publicConfig` carries `jefe`, `jarvis`, `voz`, `voz_permisos`.
+
+```
+message --> POST /api/jefe --> router.mjs: catalog of projects + hints + one query to the scribe's model (queryModel,
+            same isolation as the scribe) --> decision, alternatives, tasks, auto
+        --> web/js/jefe.js builds the first message with the prompts of Projects --> POST /api/jefe/lanzar
+        --> manager.create (a panel session) or, for "enviar_chat", manager.message / sendToSession
+```
+
+- **Router** (`projects/router.mjs`): validates the model's JSON against what exists (a real project, a real thread, a free
+  name), falls back to the hints of `suggest.mjs` when the model fails (confidence 0.4, the panel asks), and launches on its own
+  only with confidence at least 0.85, or 0.75 when no alternative points to another project; never to create a project and
+  never into a chat that is working.
+- **Planning functions** (`web/js/jefe.js`): `describe`, `promptFor`, `engineFor`, `launchOption`, `launchTasks`. Pure: they
+  import only `profiles.js` and `prompts-core.js`, so the CLI and the tests load them in Node. The suite moves this module to
+  a shared package (plan v2).
+- **CLI actions** (`cli/actions.mjs`): `pendientes`, `responder`, `enviar`, `archivar`, `hilo`, `nueva`, `derivar`. They talk
+  to `http://127.0.0.1:<port>` only and read the write token from the panel's own page. `responder` refuses the permission of the
+  calling session and every permission of Jarvis (`self_approval`).
+- **Jarvis** (`projects/jarvis.mjs`): a panel session (Sonnet, medium) created with `reglas`, the `--allowedTools` of the
+  read commands of our CLI (`node <repo>/src/cli/sessions.mjs sesiones|pendientes|proyectos|ficha|choques|vscode estado|ayuda`),
+  at the root of the repository; its id lives in `<data>/jarvis.json` (`projects/jarvis-state.mjs`, a leaf module). Whatever
+  acts goes through the normal permission prompt, the second confirmation.
+- **Never auto-accepted**: `automation/auto-accept.mjs` `isAutoAccepted` and the manager's `accepts` return false for the Jarvis
+  session whatever the flag or the global switch say; the status never lists it; `POST /api/sesiones/<id>/meta` refuses
+  `auto_accept`, `/permiso` refuses "do not ask again" and `/motor` refuses `acceptEdits` and `bypassPermissions` for it.
+- **Voice** (`web/js/voice.js` pure, `voice-pc.js` the microphone and the speakers): the browser's own dictation and voice, so
+  the audio goes to Google (Chrome) or Microsoft (Edge). It needs a secure context, which the phone page never has, and the phone
+  page does not import it. Hands-free is a second switch with a visible bubble. Answering by voice sends `por_voz: true` and the
+  request id (`expect`) to `POST /api/sesiones/<id>/responder`, which refuses it unless `voice.approvals` is on, the target is
+  Jarvis, the request comes from the PC and the id is the one in line (`changed` otherwise).
 
 ## Data sources (read only)
 

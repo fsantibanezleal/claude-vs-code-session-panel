@@ -70,6 +70,23 @@ powershell -ExecutionPolicy Bypass -File scripts\run_local.ps1 [-Port N] [-Confi
 
 If the panel already answers on that port, `run_local.ps1` says so and exits.
 
+## The CLI on the running panel
+
+`node src/cli/sessions.mjs <command>` (also `npm run sessions -- <command>`) is the panel in the terminal; every command accepts
+`--json` and ends with 0 ok, 1 error, 2 wrong usage, 3 something to attend. Besides the reads (`sesiones`, `choques`,
+`proyectos`, `ficha`, `vscode`), these act on the **running** panel (they talk to `127.0.0.1:<port>` with its write token and exit 1,
+`panel_caido`, when it is not running):
+
+| Command                                                           | Effect                                                                                                                     |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `pendientes`                                                      | Permissions and questions waiting for a decision.                                                                          |
+| `responder <id> --aprobar \| --rechazar \| --opcion "<label>"`    | Answers that permission or question. Refused (`self_approval`, exit 1) for the calling session and for the Jarvis session. |
+| `enviar <id> <text...>`                                           | Writes to an open chat (panel session or VS Code tab).                                                                     |
+| `archivar <id> [--no]`                                            | Archives or unarchives a chat.                                                                                             |
+| `hilo <project> <thread> --resuelto \| --reabrir`                 | Marks a thread resolved or reopens it.                                                                                     |
+| `nueva <text...> --cwd <dir> [--model m] [--effort e] [--modo m]` | Starts a panel session.                                                                                                    |
+| `derivar <text...> [--lanzar [--opcion N \| --todas]]`            | The "Jefe": where the message goes (needs `jefe.enabled`); with `--lanzar` it launches or sends it.                        |
+
 ## Quality gates
 
 The dev tools are dev-only dependencies with exact versions in `package-lock.json` (`npm ci` installs them; nothing is
@@ -145,6 +162,12 @@ It then checks:
    the fixture session, the top bar and the VS Code rescue button with its dialog must render. The browser is closed and every process carrying its unique
    profile path is stopped; a profile a closing browser still holds (a managed Edge can keep it locked for a while)
    is swept by a later run.
+
+9. the Jefe, Jarvis and voice: with the defaults, `/api/config` reports them off, `POST /api/jefe` and `GET /api/jarvis`
+   answer 404, an answer by voice is refused, and the page shows no Jefe button, microphone, dialog, voice tab or Jefe box
+   on the phone page; and a second server with all four settings on, whose page opens the Jefe dialog with both modes,
+   keeps hands-free off, shows the voice only where the browser can, and says where the audio goes (Google, Microsoft) in
+   the dialog and in Ajustes.
 
 `node scripts/smoke.mjs --keep` keeps the temporary folder for inspection. The UI worker protocol (start, ping,
 non-ASCII round trip, ordering, timeout and restart) is covered by `test/automation/ui-worker.test.mjs`.

@@ -101,6 +101,32 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **Jefe: one message picks the project and the thread** (`src/projects/router.mjs`, `routes/jefe.mjs`, `web/js/jefe.js`,
+  `jefe-dialog.js`; off by default, `jefe.enabled`): a free message becomes a decision (follow a thread, new thread,
+  resume the project, new project, loose chat) made by one isolated Haiku query like the scribe's, validated against the
+  projects that exist, with a fallback by hints when the model fails; the panel launches the panel session with the
+  usual first message and opens it, or shows 2 or 3 options when it doubts, and never creates a project on its own. It
+  can also write to an open chat instead of launching one (it always asks when that chat is working) and split a message
+  into several tasks that are confirmed together. Planning functions live in one module that imports nothing
+  browser-specific, so the CLI loads it in Node. The phone home gets the same box when it is on (upstream feat/jefe
+  0831575, 474a8da)
+- **CLI actions on the running panel** (`src/cli/actions.mjs`): `pendientes`, `responder`, `enviar`, `archivar`, `hilo`,
+  `nueva` and `derivar`, with the panel's write token and only on 127.0.0.1. Added here: `responder` refuses the
+  permission of the session that asks and every permission of Jarvis (`self_approval`) (upstream feat/jefe f32245e)
+- **Jarvis: a panel session that runs the panel** (`src/projects/jarvis.mjs`, `routes/jarvis.mjs`; off by default,
+  `jarvis.enabled`): Sonnet, kept alive between messages, its id in `<data>/jarvis.json`, the read commands of our CLI
+  allowed from the start (`reglas` of `manager.create`), everything that acts through the normal permission prompt.
+  Added here: it is never auto-accepted (neither its flag nor the global switch reach it, and the page cannot turn it on,
+  remember a permission or pick an approving mode for it); the links it leaves (`/?chat=<id>`) open the conversation on
+  the PC and on the phone (upstream feat/jefe 168db17)
+- **Voice with Jarvis on the PC** (`web/js/voice.js`, `voice-pc.js`; off by default, `voice.enabled`, which needs
+  Jarvis): push to talk with the microphone button or Alt+J, hands-free with the wake word "Jarvis", spoken replies with a
+  speed control. The browser's dictation sends the audio to Google (Chrome) or Microsoft (Edge): the settings dialog and
+  the user guide say so. Added here: hands-free is a second switch with a
+  visible bubble, answering permissions and questions by voice is a setting of its own (`voice.approvals`) and the answer
+  carries the request id it was asked about (the server refuses it with `changed` otherwise, and from the phone or for a
+  session that is not Jarvis), and the phone page carries no voice. The ported branch head is 0e4d190; the branch is
+  not merged upstream and may still change (upstream feat/jefe 61ce1ed, 0e4d190)
 - **Panel on the phone, on the home Wi-Fi** (`src/server/lan.mjs`, `routes/lan.mjs`, `qr.mjs`): an optional second
   server on the PC's private address (same port), off by default and switched on from Ajustes > Celular (state in
   `<data>/lan.json`, no restart). Every request from the network, reads included, needs a paired device: a one-use code
