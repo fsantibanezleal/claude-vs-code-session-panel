@@ -1,5 +1,5 @@
 /**
- * Pseudoproyectos — escrituras. Cada funcion escribe en disco y llama a recordChange() (historial.mjs), que deja
+ * Pseudoproyectos — escrituras. Cada funcion escribe en disco y llama a recordChange() (history.mjs), que deja
  * un commit con el actor (panel | escriba | chat | sistema), la accion, el proyecto y el hilo.
  *
  * Funciones (todas devuelven { ok, reason?, ... }):

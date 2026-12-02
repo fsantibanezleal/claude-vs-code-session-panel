@@ -18,13 +18,13 @@
  *   POST /api/flujos/desasignar                   { session }
  *   GET  /api/flujos/sesion/<id>                  estado del escribano para esa sesion
  *   POST /api/flujos/sesion/guardar               { session }  fuerza su pasada del escribano
- *   POST /api/flujos/sesion/terminar              { session, cerrar? }  hilo → ficha → cierra la pestaña (flujos/terminar.mjs)
+ *   POST /api/flujos/sesion/terminar              { session, cerrar? }  hilo → ficha → cierra la pestaña (projects/finish.mjs)
  *   GET  /api/flujos/sesion/<id>/terminar         progreso de ese cierre (paso, detalle, error)
  *   POST /api/escriba/ahora                       { project, hilo }
  *   GET  /api/flujos/historial?project=&file=&limit=   commits (actor, accion, archivos); file = ruta relativa a flujos/
  *   GET  /api/flujos/historial/diff?hash=&file=        diff de un commit
  *   POST /api/flujos/restaurar                    { hash, file }  ficha, hilo o proyecto.json a su version en ese commit
- *   POST /api/abrir                               { url, send }   chat de Claude Code en VS Code (flujos/abrir.mjs)
+ *   POST /api/abrir                               { url, send }   chat de Claude Code en VS Code (automation/open-chat.mjs)
  *   POST /api/flujos/hilo/estado                  { project, hilo, resuelto }   marca resuelto / reabre (projects/thread-states.mjs)
  *   POST /api/flujos/ajustes                      { project, archivado?, avisos?, perfil? }   proyecto.json
  *   POST /api/flujos/instrucciones                { project, markdown, mtime }  instrucciones.md (reglas fijas)

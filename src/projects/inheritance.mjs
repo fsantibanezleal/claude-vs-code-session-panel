@@ -7,7 +7,7 @@
  *   tickInheritance()                                every 5 s: looks for the child and copies the attributes
  *
  * How the child is recognised: its first message says "Continúa la sesión <first 8 characters of the parent>"
- * (promptSiguiente in web/js/session-project.js) and it started after the inheritance was registered. The pending
+ * (nextPrompt in web/js/session-project.js) and it started after the inheritance was registered. The pending
  * ones are kept in <data>/herencias.json (they survive a panel restart) and expire after PENDING_HOURS hours. The file
  * keys (pendientes, hechas, parent, hija...) are the disk format and stay in Spanish.
  */
