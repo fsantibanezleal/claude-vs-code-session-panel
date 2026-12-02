@@ -138,6 +138,7 @@ const freePort = () =>
  * @typedef {{ escriba?: boolean, teclado?: boolean, sesiones_cli?: boolean, roots?: unknown[], cli_sessions?: unknown,
  *   claude_home?: string, data_dir?: string, mes?: string, total_usd?: number, llamadas?: number,
  *   sessions?: { session_id: string, motor?: string | null, cache?: { ctx: number } | null }[], turns?: unknown[], note?: string, available?: boolean, keyboard?: boolean, all?: boolean,
+ *   enabled?: boolean, escuchando?: string[],
  *   ok?: boolean, reason?: string, choques?: unknown[], otras?: unknown[], text?: string, marca?: string,
  *   proyectos?: Record<string, unknown>, projects?: { slug: string, avisos?: string, perfil?: string | null,
  *   hilos?: { overview?: { estado?: string } }[], instrucciones?: Record<string, unknown> }[] }} ResponseJson
@@ -194,6 +195,26 @@ function request(port, { method = "GET", url = "/", headers = {}, body = null, h
 }
 
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Whether a TCP connection to host:port is accepted (a refused, dropped or unreachable one is false).
+ * @param {string} host
+ * @param {number} port
+ * @returns {Promise<boolean>}
+ */
+const tcpAccepts = (host, port) =>
+  new Promise((resolve) => {
+    const s = net.connect({ host, port, timeout: 1500 });
+    s.on("connect", () => {
+      s.destroy();
+      resolve(true);
+    });
+    s.on("timeout", () => {
+      s.destroy();
+      resolve(false);
+    });
+    s.on("error", () => resolve(false));
+  });
 
 /**
  * @param {number} port
@@ -322,6 +343,35 @@ async function probe(port) {
     diag,
     (isJson(diag) && typeof diag.json.cli_sessions === "object" && diag.json.cli_sessions !== null) ||
       `cli_sessions=${JSON.stringify(diag.json?.cli_sessions)}`,
+  );
+
+  // Phone access is off by default: the state says so and nothing listens beyond the loopback.
+  const lan = await request(port, { url: "/api/lan" });
+  record(
+    "GET /api/lan reports the phone access off and not listening",
+    lan,
+    (isJson(lan) &&
+      lan.json.enabled === false &&
+      Array.isArray(lan.json.escuchando) &&
+      lan.json.escuchando.length === 0) ||
+      `lan=${JSON.stringify(lan.json)}`,
+  );
+  const external = Object.values(os.networkInterfaces())
+    .flat()
+    .filter((i) => i && i.family === "IPv4" && !i.internal)
+    .map((i) => i?.address ?? "");
+  const open = [];
+  for (const address of external) if (await tcpAccepts(address, port)) open.push(address);
+  record(
+    `with the phone access off nothing listens beyond 127.0.0.1 (${external.length} other address(es) tried)`,
+    { status: "-", ms: 0 },
+    open.length === 0 || `accepted on ${open.join(", ")}`,
+  );
+  const foreign = await request(port, { url: "/api/lan", host: "192.168.1.50:7820" });
+  record(
+    "the PC server refuses a private-address Host (phone traffic only comes through the paired network server)",
+    foreign,
+    foreign.status === 421,
   );
 
   const ses = await request(port, { url: "/api/sesiones?hours=1" });
