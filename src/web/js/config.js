@@ -20,6 +20,8 @@ try {
  * @property {boolean} ado
  * @property {{ types: string[], groups: string[], groupsLabel?: string }} tags
  * @property {string} locale
+ * @property {boolean} sesiones_cli panel-owned sessions (claude -p without VS Code) are on (config cliSessions.enabled)
+ * @property {string[]} roots the workspace roots of the config, offered as folders of a new session
  */
 export const CFG = /** @type {PanelConfig} */ ({
   perfil: "default",
@@ -34,6 +36,8 @@ export const CFG = /** @type {PanelConfig} */ ({
   links_via_server: false,
   ado: false,
   locale: "es-CL",
+  sesiones_cli: false,
+  roots: [],
   ...cfg,
 });
 CFG.tags = { types: ["proyectos-de-mejora", "entregas", "soporte", "gestion"], groups: [], ...(cfg.tags ?? {}) };

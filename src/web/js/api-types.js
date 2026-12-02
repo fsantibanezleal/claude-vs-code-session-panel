@@ -78,6 +78,11 @@
  * @property {boolean} hooks_active
  * @property {RepoClash[]} [repo_choques] added by /api/sesiones and /api/sesiones/<id>/fila
  * @property {AutoAcceptEvent | null} [auto_last] set by the page after each poll (app.js load): the latest auto-accept outcome
+ * @property {number | null} [context_tokens] what the conversation occupies in the context window at its last call (src/sessions/collect.mjs)
+ * @property {string | null} [motor] "vscode" | "panel" | "otro" (alive in another process) | null; set by /api/sesiones and /fila (src/panel-cli/engine.mjs markEngine)
+ * @property {EnginePanel} [panel] only on panel-owned sessions
+ * @property {boolean} [dos_duenos] a VS Code tab is also open on a panel-owned session
+ * @property {CacheState | null} [cache] cache state of the session (src/activity/costs.mjs markCache)
  */
 
 /**
@@ -210,6 +215,7 @@
  * @property {PendingQuestion[] | null} questions
  * @property {boolean} risky
  * @property {string | null} risk_reason
+ * @property {string | null} [motor] "panel" for a panel-owned session (then `id` is the request id of its prompt)
  */
 
 /**
@@ -361,6 +367,182 @@
  * @property {number} [cerrados] processes closed by a restart
  * @property {number} [quedan] processes left after a failed close
  * @property {boolean} [abierto]
+ */
+
+// ---------- Panel-owned sessions (claude -p without VS Code) and cost and cache ----------
+
+/**
+ * What the row says about a panel-owned session (row.panel of GET /api/sesiones; src/panel-cli/engine.mjs EnginePanel).
+ * @typedef {object} EnginePanel
+ * @property {boolean} vivo the process runs
+ * @property {string} estado trabajando | esperando | permiso | dormida
+ * @property {string | null} model
+ * @property {string} modo
+ * @property {string | null} effort
+ * @property {number} costo
+ * @property {number} pendientes
+ * @property {string | null} ultimo_error
+ * @property {TaskState | null} tarea
+ */
+
+/**
+ * The state of a verifiable task (row.panel.tarea; src/panel-cli/escalation.mjs TaskState).
+ * @typedef {object} TaskState
+ * @property {string} cmd
+ * @property {string} estado trabajando | pausada | ok | fallo | detenida
+ * @property {string} detalle
+ * @property {number} intento
+ * @property {number} max_intentos
+ * @property {{ model: string, effort: string } | undefined} nivel
+ * @property {boolean} verificando
+ * @property {{ intento: number, model: string, effort: string, ok: boolean, codigo: number | string, ms: number, at: string }[]} historial
+ * @property {{ ok: boolean, codigo: number | string, salida: string } | null} ultima
+ */
+
+/**
+ * The cache of one session (row.cache of GET /api/sesiones; src/activity/costs.mjs CacheState).
+ * @typedef {object} CacheState
+ * @property {boolean} vigente the cache is still valid (or the session is working)
+ * @property {number | null} min_restantes minutes left, when valid
+ * @property {number | null} vencida_hace_min minutes since it expired, when expired
+ * @property {number} ctx context tokens at the last call
+ * @property {number} volver_usd what the next message costs to come back (a read when valid, a rewrite when expired)
+ * @property {number} reescribir_usd what rewriting the whole context costs
+ * @property {number} mensaje_usd what each message costs at this context size
+ * @property {"ok" | "amarillo" | "rojo"} nivel_ctx context size warning level
+ * @property {boolean} seguir_ficha following from the project card is worth it
+ * @property {number} inicio_usd what a new session from the card costs to start
+ */
+
+/**
+ * One of the most expensive sessions of the month (src/activity/costs.mjs TopSession).
+ * @typedef {object} TopSession
+ * @property {string} session_id
+ * @property {string | null} titulo
+ * @property {number} usd
+ * @property {number} mensajes
+ * @property {number | null} usd_por_mensaje
+ * @property {number} lectura
+ * @property {number} escritura
+ * @property {number} salida
+ * @property {number} subagentes
+ * @property {number} recache
+ * @property {number} recache_usd
+ * @property {number} ctx_max
+ * @property {string} desde
+ * @property {string} hasta
+ */
+
+/**
+ * Cost and corrections by the main model of the session (src/activity/costs.mjs MainModelCost).
+ * @typedef {object} MainModelCost
+ * @property {string} modelo
+ * @property {number} sesiones
+ * @property {number} mensajes
+ * @property {number} usd
+ * @property {number | null} usd_por_mensaje
+ * @property {number} correcciones
+ * @property {number | null} correcciones_pct
+ */
+
+/**
+ * GET /api/costos?mes=YYYY-MM (src/activity/costs.mjs MonthAnalysis).
+ * @typedef {object} MonthAnalysis
+ * @property {string} mes
+ * @property {string} generado ISO time
+ * @property {number} ttl_min
+ * @property {number} total_usd
+ * @property {number} mensajes
+ * @property {number | null} usd_por_mensaje
+ * @property {number} llamadas
+ * @property {number} sesiones
+ * @property {{ lectura_cache: number, escritura_cache: number, salida: number, entrada: number }} categorias
+ * @property {{ eventos: number, usd: number, perdido_usd: number }} recache
+ * @property {Record<string, number>} escritura_por_pausa cache writes by the pause before the call: inicio, "≤5 min", "5-60 min", ">60 min"
+ * @property {Record<string, { llamadas: number, usd: number }>} por_contexto by context size
+ * @property {Record<string, number>} por_dia
+ * @property {Record<string, number>} por_modelo
+ * @property {TopSession[]} top_sesiones
+ * @property {MainModelCost[]} por_modelo_principal
+ * @property {number} concentracion_top10_pct
+ */
+
+/**
+ * The pending request of a panel-owned session: GET /api/sesiones/<id>/pendiente (src/panel-cli/engine.mjs
+ * PanelPending). The format of PendingRequest plus the request id and whether "do not ask again" is possible; or
+ * { pending: false } when nothing waits.
+ * @typedef {{ pending: false, motor: "panel" } | (PendingRequest & { motor: "panel", request_id: string, recordable: boolean, en_cola: number })} PanelPending
+ */
+
+/**
+ * A tool permission the CLI asked for (src/panel-cli/manager.mjs PermissionPrompt).
+ * @typedef {object} PermissionPrompt
+ * @property {string} request_id
+ * @property {string} herramienta the tool that asks
+ * @property {Record<string, unknown>} input the tool's input (src/sessions/text.mjs ToolInput)
+ * @property {string} descripcion
+ * @property {Record<string, unknown>[]} sugerencias the rules or modes the CLI suggests (PermissionSuggestion)
+ * @property {boolean} decision a decision of the person (AskUserQuestion, ExitPlanMode): auto-accept never answers it
+ * @property {string} at ISO time
+ */
+
+/**
+ * The panel state of a session: the reply of POST /api/sesiones/<id>/motor (src/panel-cli/manager.mjs PanelState).
+ * @typedef {object} PanelState
+ * @property {string} session_id
+ * @property {string} cwd
+ * @property {string | null} model
+ * @property {string} modo
+ * @property {string | null} effort
+ * @property {boolean} vivo the process runs
+ * @property {number | null} pid
+ * @property {string} estado trabajando | esperando | permiso | dormida
+ * @property {number} costo USD of the turns this panel ran
+ * @property {PermissionPrompt[]} pendientes
+ * @property {string[]} reglas "do not ask again" rules (for --allowedTools)
+ * @property {string | null} ultimo_error why the process last ended badly, while asleep
+ */
+
+/**
+ * What GET /api/sesiones/<id>/vivo pushes for each event of the process (Server-Sent Events, one JSON per message;
+ * src/server/routes/sessions.mjs LiveNotice). The page only reloads on a message and does not read the fields.
+ * @typedef {{ seq: number, tipo: string, texto: string | null }} LiveNotice
+ */
+
+/**
+ * The answer of the panel-session actions that fail; the page words `reason` (panel-cli.js REASONS). A `reason`
+ * "cli_desactivado" comes with a 404 (src/server/routes/sessions.mjs PanelFailure).
+ * @typedef {{ ok: false, reason: string, error?: string }} PanelFailure
+ */
+
+/**
+ * POST /api/sesiones/nueva; with `verificacion` the first state of the task comes back in `tarea`
+ * (src/server/routes/sessions.mjs NewSessionReply).
+ * @typedef {{ ok: true, session_id: string, tarea?: TaskState }} NewSessionReply
+ */
+
+/**
+ * POST /api/sesiones/<id>/a-vscode: the panel let the session go; the page opens `open_url`
+ * (src/server/routes/sessions.mjs ToVscodeReply).
+ * @typedef {{ ok: true, open_url: string }} ToVscodeReply
+ */
+
+/**
+ * POST /api/sesiones/<id>/al-panel: adopted (or `ya`, already the panel's); `procesos` lists what is still open when
+ * the reason is "sigue_abierta" (src/server/routes/sessions.mjs ToPanelReply).
+ * @typedef {{ ok: true, ya?: true } | { ok: false, reason: string, error?: string, procesos?: { pid: number, entrypoint: string | null }[] }} ToPanelReply
+ */
+
+/**
+ * The reply of the other panel-session routes: `enviar`, `responder`, `permiso`, `interrumpir` and `tarea` answer
+ * { ok: true } or a PanelFailure; `responder` can also answer { ok: false, reason: "changed", now }
+ * (src/server/routes/sessions.mjs).
+ * @typedef {{ ok: true } | (PanelFailure & { now?: string | null })} PanelReply
+ */
+
+/**
+ * POST /api/sesiones/<id>/motor: the PanelState after the change, or a PanelFailure.
+ * @typedef {PanelState | PanelFailure} MotorReply
  */
 
 export {};

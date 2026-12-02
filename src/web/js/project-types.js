@@ -283,6 +283,7 @@
  * @property {string | null} hiloFile
  * @property {string | null} transcript
  * @property {boolean} live
+ * @property {boolean} [panel] the session is a panel-owned one: closing it closes its process, there is no tab
  * @property {boolean} cerrar
  * @property {"inicio" | "hilo" | "ficha" | "cerrar" | "listo" | "error"} paso
  * @property {string | null} detalle
