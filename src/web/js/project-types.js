@@ -329,6 +329,12 @@
  */
 
 /**
+ * POST /api/flujos/instrucciones/proponer (src/projects/scribe.mjs proposeInstructions): the draft text, saved nowhere.
+ * Failures: "escriba_ocupado", "escriba_apagado", "sin_ficha", "modelo" (with `error`), "respuesta_no_valida", "parametros".
+ * @typedef {{ ok: true, markdown: string, chars: number, cost: number } | (Failure & { error?: string })} ProponerReply
+ */
+
+/**
  * POST /api/herencia (src/projects/inheritance.mjs registerInheritance): `marca` is the text the new session's first
  * message must carry.
  * @typedef {{ ok: boolean, reason?: string, marca?: string }} HerenciaReply
@@ -430,6 +436,7 @@
  *   "/api/flujos/hilo/estado": EstadoHiloReply,
  *   "/api/flujos/ajustes": AjustesReply,
  *   "/api/flujos/instrucciones": InstruccionesReply,
+ *   "/api/flujos/instrucciones/proponer": ProponerReply,
  *   "/api/herencia": HerenciaReply,
  * }} PostReplies
  */

@@ -515,6 +515,18 @@ async function probe(port) {
     (isJson(saveIns) && saveIns.json.ok === true && isJson(readIns) && readIns.json.text === "- regla\n") ||
       `${saveIns.text?.slice(0, 80)} ${readIns.text?.slice(0, 80)}`,
   );
+  // The scribe is off in the smoke run: the proposal route answers that, and a traversal name is a 400 before anything.
+  const proposeOff = await postJson("/api/flujos/instrucciones/proponer", { project: "smoke_v2" });
+  const proposeBad = await postJson("/api/flujos/instrucciones/proponer", { project: "../escape" });
+  record(
+    "POST /api/flujos/instrucciones/proponer answers escriba_apagado with the scribe off and refuses a traversal project",
+    proposeOff,
+    (isJson(proposeOff) &&
+      proposeOff.json.reason === "escriba_apagado" &&
+      proposeBad.status === 400 &&
+      proposeBad.json?.ok === false) ||
+      `${proposeOff.text?.slice(0, 80)} ${proposeBad.status}`,
+  );
   const settings = await postJson("/api/flujos/ajustes", {
     project: "smoke_v2",
     avisos: "solo_input",
@@ -818,6 +830,7 @@ const FACTS = `(async () => {
   document.querySelector("[data-insedit]")?.click();
   for (let i = 0; i < 20 && !document.querySelector("#pjins [data-ta]"); i++) await wait(150);
   out.instructionsText = document.querySelector("#pjins [data-ta]")?.value ?? null;
+  out.proposeButton = !!document.querySelector("#pjins [data-proponer]");
   document.querySelector("#pjins")?.close();
   const alertsSel = document.querySelector('.pj-ajustes select[data-ajuste="avisos"]');
   if (alertsSel) {
@@ -891,7 +904,7 @@ async function frontEndProbe(port) {
   if (!page) return;
   const { at, problems: p } = page;
   const f =
-    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, alertsSaved?: string | null } | null} */ (
+    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, proposeButton?: boolean, alertsSaved?: string | null } | null} */ (
       page.facts
     );
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
@@ -937,6 +950,11 @@ async function frontEndProbe(port) {
     "front end: the play button of a next step prefills Nuevo hilo and the instructions editor opens with the saved text",
     at,
     (f?.playPrefill === "definir-primer-hilo-trabajo" && f?.instructionsText === "- regla\n") || JSON.stringify(f),
+  );
+  record(
+    "front end: the instructions editor has the Proponer button (the scribe's draft, saved only with Guardar)",
+    at,
+    !!f?.proposeButton || JSON.stringify(f),
   );
   record(
     "front end: changing the alerts select of a project writes proyecto.json",

@@ -9,9 +9,9 @@
  *
  * Estado: <flujos>/.escriba.json  ·  Copias previas: <flujos>/<proyecto>/.escriba/<hilo>/<fecha>.md (ultimas 10)
  * Cada escritura queda ademas en el historial git de flujos/ con actor "escriba" (changes.writeThreadByScribe).
- * Con menos prioridad que los hilos, lee los chats de cada proyecto para sus aprendizajes (learnings.mjs): errores
- * de la sesion principal -> «No repetir» de la ficha; reglas que dijo el usuario -> «Reglas aprendidas» de
- * instrucciones.md. Cuando no queda nada de eso, mantiene el indice de los chats sin proyecto (unassigned.mjs).
+ * With less priority than the threads, it reads the chats of each project for their learnings (learnings.mjs): errors
+ * of the main session go to "No repetir" in the card, rules the user said go to "Reglas aprendidas" in
+ * instrucciones.md. When none of that is left it keeps the index of the chats without a project (unassigned.mjs).
  * Configuracion: config.SCRIBE (PANEL_SCRIBE=0 o scribe.enabled=false lo apaga; scribe.model, scribe.claudeExe, scribe.cwd).
  */
 import { spawn } from "node:child_process";

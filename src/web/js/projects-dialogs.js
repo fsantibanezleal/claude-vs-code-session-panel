@@ -185,11 +185,13 @@ export function editInstructions(p, text, onDone) {
     "pj-edit",
     `${dhead("note", `Instrucciones de <span class="mono">${esc(p.slug)}</span>`)}
     <p class="muted small pjn-body">Reglas fijas que todo chat nuevo del proyecto debe seguir (convenciones, rutas, qué no tocar, cómo probar).
-      No es el estado: eso va en la ficha. El escribano no las reescribe. Los prompts de «Retomar», «Seguir hilo» y «Nuevo hilo» las citan.
+      No es el estado: eso va en la ficha. El escribano solo agrega a «Reglas aprendidas» lo que dijiste explícitamente en los chats; lo demás no lo toca.
+      Los prompts de «Retomar», «Seguir hilo» y «Nuevo hilo» las citan.
       Llegan a los chats nuevos, no a los que ya están abiertos.</p>
     <div class="pje-body"><textarea class="mono" spellcheck="false" data-ta placeholder="- Responde en español.&#10;- Antes de editar, corre el control de choques.&#10;- Pruebas: npm test"></textarea></div>
     <div class="pjn-err" data-err hidden></div>
     <div class="pjn-foot"><span class="muted small" data-count></span><span class="spacer"></span>
+      <button type="button" class="btn" data-proponer title="El escribano arma un borrador con la ficha, los hilos y lo que ya hay. No guarda: lo revisas y pulsas Guardar">${icon("zap")}Proponer</button>
       <button type="button" class="btn" data-close>Cancelar</button>
       <button type="button" class="btn" data-force hidden>Sobrescribir igual</button>
       <button type="button" class="btn primary" data-save>${icon("check")}Guardar</button></div>`,
@@ -198,12 +200,46 @@ export function editInstructions(p, text, onDone) {
   const ta = /** @type {HTMLTextAreaElement} */ (d.querySelector("[data-ta]")),
     err = /** @type {HTMLElement} */ (d.querySelector("[data-err]")),
     cnt = /** @type {HTMLElement} */ (d.querySelector("[data-count]")),
-    force = /** @type {HTMLElement} */ (d.querySelector("[data-force]"));
+    force = /** @type {HTMLElement} */ (d.querySelector("[data-force]")),
+    prop = /** @type {HTMLButtonElement} */ (d.querySelector("[data-proponer]")); // in the template above
   ta.value = text ?? "";
   const count = () => {
     const n = ta.value.length;
     cnt.innerHTML = `${n.toLocaleString(LOCALE)} / ${max.toLocaleString(LOCALE)} caracteres${n > max ? " · <b>sobre el límite</b>" : ""}`;
   };
+  // "Proponer": the scribe's draft replaces the editor's text; nothing is saved until "Guardar".
+  prop.addEventListener("click", async () => {
+    if (
+      ta.value.trim() &&
+      ta.dataset.propuesto !== "1" &&
+      !confirm("El borrador reemplaza el texto del editor (lo guardado no cambia hasta que pulses Guardar). ¿Seguir?")
+    )
+      return;
+    prop.disabled = true;
+    const label = prop.innerHTML;
+    prop.innerHTML = `${icon("rotate")}Redactando…`;
+    err.hidden = true;
+    try {
+      const r = await api("/api/flujos/instrucciones/proponer", { project: p.slug });
+      if (r.ok) {
+        ta.value = r.markdown;
+        ta.dataset.propuesto = "1";
+        count();
+        toast("Borrador listo: revísalo y pulsa Guardar", "check");
+      } else {
+        err.hidden = false;
+        err.textContent =
+          r.reason === "escriba_ocupado"
+            ? "El escribano está ocupado; prueba en un minuto."
+            : r.reason === "escriba_apagado"
+              ? "El escribano está apagado (scribe.enabled)."
+              : `No se pudo proponer (${r.reason ?? "error"}${r.error ? `: ${r.error}` : ""}).`;
+      }
+    } finally {
+      prop.disabled = false;
+      prop.innerHTML = label;
+    }
+  });
   ta.addEventListener("input", count);
   count();
   ta.focus();

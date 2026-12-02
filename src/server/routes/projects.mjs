@@ -28,6 +28,7 @@
  *   POST /api/flujos/hilo/estado                  { project, hilo, resuelto }   marks a thread resolved / reopens it (projects/thread-states.mjs)
  *   POST /api/flujos/ajustes                      { project, archivado?, avisos?, perfil? }   proyecto.json
  *   POST /api/flujos/instrucciones                { project, markdown, mtime }  instrucciones.md (the fixed rules)
+ *   POST /api/flujos/instrucciones/proponer       { project }  a draft by the scribe (saves nothing)
  *   GET  /api/flujos/costos?mes=AAAA-MM           cost equivalent to the API per project and thread (activity/costs.mjs + chat assignment)
  *   GET  /api/flujos/avisos                       { sid: "turnos" | "solo_input" | "silencio" } for the browser alerts
  *   POST /api/herencia                            { parent, project, hilo }  "Seguir desde la ficha": the new session inherits (projects/inheritance.mjs)
@@ -62,7 +63,14 @@ import { finishSession, finishStatus } from "../../projects/finish.mjs";
 import { diffCommit, historyStatus, listHistory } from "../../projects/history.mjs";
 import { inheritances, registerInheritance } from "../../projects/inheritance.mjs";
 import { INSTRUCTIONS_FILE, listProjects, PROJECTS_DIR, read, SLUG } from "../../projects/model.mjs";
-import { annotate, forceSession, forceThread, seedSession, sessionScribeStatus } from "../../projects/scribe.mjs";
+import {
+  annotate,
+  forceSession,
+  forceThread,
+  proposeInstructions,
+  seedSession,
+  sessionScribeStatus,
+} from "../../projects/scribe.mjs";
 import { suggestAssignments } from "../../projects/suggest.mjs";
 import { annotateStates, citedPrs } from "../../projects/thread-states.mjs";
 import { collectSessions, isIncognito } from "../../sessions/index.mjs";
@@ -283,6 +291,12 @@ export function register(router) {
     (c) => c.json(200, saveInstructions(c.body.project, c.body.markdown, c.body.mtime ?? null)),
     { limit: 80_000 },
   );
+  // A draft of instrucciones.md from the card, the threads and the current text; the editor saves it only on "Guardar".
+  router.post("/api/flujos/instrucciones/proponer", async (c) => {
+    const project = String(c.body.project ?? "");
+    if (!SLUG.test(project) || project.startsWith(".")) return c.json(400, { ok: false, reason: "parametros" });
+    c.json(200, await proposeInstructions(project));
+  });
   router.get("/api/flujos/costos", (c) => {
     const month = c.query.get("mes") || new Date().toISOString().slice(0, 7);
     // The same text analyzeMonth throws for a bad month: the answer never carries an exception message.
