@@ -333,6 +333,19 @@ function runClaude(prompt, system = SYSTEM, timeoutMs = 180_000) {
   });
 }
 
+/**
+ * A one-off query to the scribe's model (same isolation as the scribe: no tools, no MCP, no CLAUDE.md), for example the
+ * "Jefe" router (router.mjs). { ok: false, error: "escriba_apagado" } while the scribe is switched off.
+ * @param {string} prompt
+ * @param {string} system
+ * @param {number} [timeoutMs]
+ * @returns {Promise<RunResult>}
+ */
+export function queryModel(prompt, system, timeoutMs = 90_000) {
+  if (!SCRIBE_ON) return Promise.resolve({ ok: false, error: "escriba_apagado" });
+  return runClaude(prompt, system, timeoutMs);
+}
+
 // ---------- escritura del hilo ----------
 /**
  * @param {string} project
