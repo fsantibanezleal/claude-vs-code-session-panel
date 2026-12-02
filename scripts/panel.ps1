@@ -55,10 +55,10 @@ $taskName = if ($Port -eq 7820) { "Claude Session Panel" } else { "Claude Sessio
 
 function Resolve-NodePath {
     $cmd = Get-Command node -ErrorAction SilentlyContinue
-    if (-not $cmd) { throw "No se encontro node.exe. Instala Node.js 22.5 o superior (https://nodejs.org) y vuelve a intentar." }
+    if (-not $cmd) { throw "No se encontro node.exe. Instala Node.js 22.13 o superior (https://nodejs.org) y vuelve a intentar." }
     $v = (& $cmd.Source --version).TrimStart("v").Split(".")
-    if ([int]$v[0] -lt 22 -or ([int]$v[0] -eq 22 -and [int]$v[1] -lt 5)) {
-        throw ("Node {0} es muy antiguo: el panel necesita 22.5 o superior (usa node:sqlite)." -f ($v -join "."))
+    if ([int]$v[0] -lt 22 -or ([int]$v[0] -eq 22 -and [int]$v[1] -lt 13)) {
+        throw ("Node {0} es muy antiguo: el panel necesita 22.13 o superior (usa node:sqlite)." -f ($v -join "."))
     }
     return $cmd.Source
 }

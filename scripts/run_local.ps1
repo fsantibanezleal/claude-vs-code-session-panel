@@ -29,8 +29,8 @@ $root = Split-Path -Parent $PSScriptRoot
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) { Write-Host "node.exe not found: run scripts\bootstrap.ps1 first." -ForegroundColor Red; exit 1 }
 $v = (& $node.Source --version).TrimStart("v").Split(".")
-if ([int]$v[0] -lt 22 -or ([int]$v[0] -eq 22 -and [int]$v[1] -lt 5)) {
-    Write-Host ("Node {0} is too old: the panel needs 22.5 or later (node:sqlite)." -f ($v -join ".")) -ForegroundColor Red; exit 1
+if ([int]$v[0] -lt 22 -or ([int]$v[0] -eq 22 -and [int]$v[1] -lt 13)) {
+    Write-Host ("Node {0} is too old: the panel needs 22.13 or later (node:sqlite)." -f ($v -join ".")) -ForegroundColor Red; exit 1
 }
 
 # Environment for this run only; restored in finally.

@@ -10,7 +10,7 @@
     "url": "https://github.com/JosephFloresA/claude-vs-code-session-panel.git"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=22.13.0"
   },
   "os": [
     "win32"

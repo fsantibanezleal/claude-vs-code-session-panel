@@ -18,7 +18,7 @@
 #   -SkipTests                   skip the validation (lint, typecheck, lint:ps, test, check, smoke)
 #
 # An existing config.json is never modified: edit it by hand, or delete it and re-run with the options you want.
-# Required: Node.js >= 22.5 (node:sqlite) and git. Expected: VS Code with the Claude Code extension. Optional: gh,
+# Required: Node.js >= 22.13 (node:sqlite) and git. Expected: VS Code with the Claude Code extension. Optional: gh,
 # az with the azure-devops extension, and the claude CLI for the scribe (the binary bundled with the extension works).
 # Exit code: 0 ready, 1 a required tool is missing or a validation step failed.
 param(
@@ -70,14 +70,14 @@ Write-Host "  checkout: $root"
 Write-Host "Required" -ForegroundColor Cyan
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) {
-    Write-Check MISS "Node.js >= 22.5" "not found: install Node.js LTS from https://nodejs.org (or winget install OpenJS.NodeJS.LTS)"
+    Write-Check MISS "Node.js >= 22.13" "not found: install Node.js LTS from https://nodejs.org (or winget install OpenJS.NodeJS.LTS)"
     $problems++
 } else {
     $v = (Invoke-Native $node.Source @("--version")).Text.TrimStart("v").Split(".")
-    if ([int]$v[0] -lt 22 -or ([int]$v[0] -eq 22 -and [int]$v[1] -lt 5)) {
-        Write-Check MISS "Node.js >= 22.5" ("found {0}: too old, the panel uses node:sqlite" -f ($v -join "."))
+    if ([int]$v[0] -lt 22 -or ([int]$v[0] -eq 22 -and [int]$v[1] -lt 13)) {
+        Write-Check MISS "Node.js >= 22.13" ("found {0}: too old, the panel uses node:sqlite" -f ($v -join "."))
         $problems++
-    } else { Write-Check OK "Node.js >= 22.5" ("{0} ({1})" -f ($v -join "."), $node.Source) }
+    } else { Write-Check OK "Node.js >= 22.13" ("{0} ({1})" -f ($v -join "."), $node.Source) }
 }
 $npm = Get-Command npm -ErrorAction SilentlyContinue
 if ($node -and -not $npm) { Write-Check MISS "npm" "not found next to node: reinstall Node.js"; $problems++ }

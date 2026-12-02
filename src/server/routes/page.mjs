@@ -11,6 +11,7 @@
  *   POST /api/vscode/reiniciar  { confirmar: true, force? }  cierra todos los Code.exe y lo abre de nuevo
  *       (mostrar y reiniciar pasan por la cola unica de UI y se niegan con el teclado apagado)
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -57,6 +58,45 @@ const VIEW_MIME = {
 const attr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 /**
+ * Content security policy of the panel page. Scripts only from the panel itself plus the inline scripts of
+ * index.html, allowed by their hash (computed from the page as served, so editing the page keeps it valid): an HTML
+ * injection through transcript text cannot run script that reads the write token. Images only from the panel (no
+ * remote image can carry data out), connections only to the panel, frames only of /ver (sandboxed previews), and the
+ * page itself cannot be framed by another site (clickjacking). Styles stay inline-capable: the page sets style
+ * attributes (project colors) that a hash cannot cover.
+ * @param {string} html
+ */
+function pageCsp(html) {
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
+    (m) =>
+      `'sha256-${crypto
+        .createHash("sha256")
+        .update(m[1] ?? "")
+        .digest("base64")}'`,
+  );
+  return [
+    "default-src 'self'",
+    `script-src 'self' ${hashes.join(" ")}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+/** Headers every panel page carries besides its CSP. */
+const PAGE_HEADERS = {
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+
+/**
  * @param {Router} router
  * @param {{ token: { value: string } }} deps
  */
@@ -73,9 +113,7 @@ export function register(router, { token }) {
         "<title>Sesiones de Claude</title>",
         `<title>${attr(cfg.perfil.toUpperCase())} · Sesiones de Claude</title>`,
       );
-    // Images only from the panel itself (and data:/blob: for generated previews): no remote image can be loaded, so
-    // transcript text cannot turn into a request to another host. Scripts and styles are not restricted here.
-    c.send(200, "text/html; charset=utf-8", html, { "content-security-policy": "img-src 'self' data: blob:" });
+    c.send(200, "text/html; charset=utf-8", html, { "content-security-policy": pageCsp(html), ...PAGE_HEADERS });
   };
   router.get("/", page);
   router.get("/index.html", page);
@@ -125,24 +163,44 @@ export function register(router, { token }) {
 
   // /ver/C:/ruta/al/archivo.html. Las rutas relativas de un HTML (css, imagenes) caen en la misma ruta.
   router.get(/^\/ver\/(.+)$/, (c) => {
-    const requested = decodeURIComponent(c.url.pathname.slice(5));
-    const real = resolveServable(requested, collectSessions({ hours: 168, includeArchived: true }).sessions);
-    if (!real) {
+    const notAvailable = () =>
       c.send(
         404,
         "text/plain; charset=utf-8",
         "No disponible: el archivo no fue generado por una sesión, no existe o no se permite.",
       );
+    /** @type {string} */
+    let requested;
+    try {
+      requested = decodeURIComponent(c.url.pathname.slice(5));
+    } catch {
+      notAvailable(); // a malformed percent sequence is a bad path, not a server error
+      return;
+    }
+    const real = resolveServable(requested, collectSessions({ hours: 168, includeArchived: true }).sessions);
+    if (!real) {
+      notAvailable();
       return;
     }
     const ext = path.extname(real).slice(1).toLowerCase();
-    c.res.writeHead(200, {
-      "content-type": VIEW_MIME[ext] ?? "text/plain; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      // El contenido corre en un origen opaco: no puede llamar a la API del panel.
-      "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals",
+    // The file can vanish or be locked between the check and the read (a session deleting its output, an antivirus
+    // scan): an unhandled stream error would crash the whole server. Headers go out only once the file is open.
+    const stream = fs.createReadStream(real);
+    stream.on("error", () => {
+      if (!c.res.headersSent) notAvailable();
+      else c.res.destroy();
     });
-    fs.createReadStream(real).pipe(c.res);
+    stream.on("open", () => {
+      c.res.writeHead(200, {
+        "content-type": VIEW_MIME[ext] ?? "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        // The content runs in an opaque origin (it cannot call the panel's API) and only the panel may frame it.
+        "content-security-policy":
+          "sandbox allow-scripts allow-popups allow-forms allow-modals; frame-ancestors 'self'",
+        "x-frame-options": "SAMEORIGIN",
+      });
+      stream.pipe(c.res);
+    });
   });
 }

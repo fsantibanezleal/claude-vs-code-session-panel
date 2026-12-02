@@ -71,7 +71,9 @@ const server = http.createServer(async (req, res) => {
   try {
     if (!(await router.handle(req, res, url))) send(res, 404, "text/plain", "no encontrado");
   } catch (e) {
-    if (!res.headersSent) send(res, 500, "text/plain; charset=utf-8", `error: ${errorMessage(e)}`);
+    // The detail goes to the log, not to the client: error text can carry internal paths.
+    console.error(`[${new Date().toISOString()}] ${req.method} ${url.pathname}: ${errorMessage(e)}`);
+    if (!res.headersSent) send(res, 500, "text/plain; charset=utf-8", "error interno del panel");
   }
 });
 
@@ -94,6 +96,13 @@ killPanelProcessesOnExit(); // and none survives any other way out either (an un
 process.on("unhandledRejection", (e) =>
   console.error(`[${new Date().toISOString()}] promesa rechazada sin manejar:`, e),
 );
+// An error nobody caught leaves the process in an unknown state: log it and shut down cleanly (panel-owned processes
+// and the UI worker are stopped), so the launcher can start a clean panel, instead of dying with children left behind.
+process.on("uncaughtException", (e) => {
+  console.error(`[${new Date().toISOString()}] error sin manejar, el panel se cierra:`, e);
+  process.exitCode = 1;
+  shutdown();
+});
 
 server.listen(PORT, "127.0.0.1", () => {
   console.log(
