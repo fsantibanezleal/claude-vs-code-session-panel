@@ -2,7 +2,7 @@
 
 import { attsHtml, hasAtts } from "./attachments.js";
 import { outcomeText } from "./auto-accept.js";
-import { LOCALE } from "./config.js";
+import { CFG, LOCALE } from "./config.js";
 import { getDraft } from "./drafts.js";
 import { icon, STATE_ICON } from "./icons.js";
 import { lru } from "./lru.js";
@@ -20,6 +20,18 @@ import { assetList } from "./viewer.js";
 /** @typedef {import("./api-types.js").PendingNone} PendingNone */
 /** @typedef {import("./api-types.js").PendingDetail} PendingDetail */
 /** @typedef {import("./api-types.js").SessionDetail} SessionDetail */
+/** @typedef {import("./api-types.js").PanelPending} PanelPending */
+/** @typedef {import("./api-types.js").CacheState} CacheState */
+/** @typedef {import("./api-types.js").TaskState} TaskState */
+
+// Panel-owned sessions (claude -p without VS Code): the server marks each row with its engine (src/panel-cli/engine.mjs).
+export const CLI_ON = !!CFG.sesiones_cli;
+/** @param {SessionRow | undefined | null} r */
+export const isPanel = (r) => CLI_ON && r?.motor === "panel";
+/** Alive in another process (a terminal or another panel instance): neither this panel nor VS Code can answer it. @param {SessionRow | undefined | null} r */
+export const isOther = (r) => CLI_ON && r?.motor === "otro";
+export const OTHER_NOTICE =
+  "Esta sesión la maneja otro proceso (una terminal u otra instancia del panel), no VS Code ni el CLI de este panel: respóndela ahí.";
 
 /** @typedef {Omit<HTMLElement, "closest"> & { closest(selector: string): HTMLElement | null }} Tgt A click or input target as the handlers use it (closest returns an HTMLElement). */
 
@@ -94,6 +106,57 @@ export function statePill(r) {
   return `<span class="pill ${r.state}">${icon(STATE_ICON[r.state], { size: 13 })}${STATE_LABEL[r.state]}</span>`;
 }
 
+// ---------- Cache and context (src/activity/costs.mjs, r.cache) ----------
+/** @param {number | null | undefined} n */
+export const usd = (n) =>
+  `US$ ${Number(n ?? 0).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** @param {number | null | undefined} n */
+export const ktok = (n) => `${Math.round((n ?? 0) / 1000)}k`;
+/** @param {number | null} min */
+const agoText = (min) => {
+  const m = min ?? 0;
+  return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
+};
+/** List: "caché vence en N min" (answer before) or "caché fría" with what coming back costs. @param {SessionRow} r */
+function cachePill(r) {
+  const c = r.cache;
+  if (!c || r.state === "trabajando") return "";
+  if (c.vigente && (c.min_restantes ?? 0) <= 10) {
+    return `<span class="pill cachewarn" title="La caché dura 1 h desde la última respuesta. Si respondes después, tu próximo mensaje reescribe ${ktok(c.ctx)} tokens (~${usd(c.reescribir_usd)}); ahora cuesta ~${usd(c.volver_usd)}.">${icon("clock", { size: 13 })}caché vence en ${c.min_restantes} min</span>`;
+  }
+  if (!c.vigente && r.state !== "cerrada" && c.reescribir_usd >= 0.5) {
+    return `<span class="pill cachecold" title="La caché venció hace ${agoText(c.vencida_hace_min)}: tu próximo mensaje reescribe ${ktok(c.ctx)} tokens (~${usd(c.reescribir_usd)}).${c.seguir_ficha ? ` Conviene «Seguir desde la ficha» (~${usd(c.inicio_usd)}).` : ""}">${icon("clock", { size: 13 })}caché fría · ~${usd(c.reescribir_usd)}</span>`;
+  }
+  return "";
+}
+/** Detail: the state of the cache in the metadata line. @param {SessionRow} r */
+function cacheMeta(r) {
+  const c = r.cache;
+  if (!c) return "";
+  if (r.state === "trabajando")
+    return `<span class="cachemeta ok" title="Mientras trabaja, la caché se renueva sola">${icon("clock", { size: 12 })}caché activa</span>`;
+  if (c.vigente)
+    return `<span class="cachemeta ${(c.min_restantes ?? 0) <= 10 ? "warn" : "ok"}" title="Dura 1 h desde la última respuesta. Ahora tu próximo mensaje lee ${ktok(c.ctx)} (~${usd(c.volver_usd)}); vencida, los reescribe (~${usd(c.reescribir_usd)}).">${icon("clock", { size: 12 })}caché vigente · quedan ${c.min_restantes} min</span>`;
+  return `<span class="cachemeta cold" title="Tu próximo mensaje reescribe ${ktok(c.ctx)} tokens de contexto.">${icon("clock", { size: 12 })}caché vencida hace ${agoText(c.vencida_hace_min)} · volver ~${usd(c.reescribir_usd)}</span>`;
+}
+/**
+ * Cost notice: a big context (yellow from 250k, red from 400k) and/or an expired cache over a lot of context. Offers
+ * "Seguir desde la ficha": Terminar (the scribe saves) plus a new session with the thread's message.
+ * @param {SessionRow} r
+ */
+function costNotice(r) {
+  const c = r.cache;
+  if (!c?.seguir_ficha || r.state === "trabajando") return "";
+  const parts = [];
+  if (c.nivel_ctx !== "ok")
+    parts.push(`<b>Contexto de ${ktok(c.ctx)} tokens:</b> cada mensaje aquí cuesta ~${usd(c.mensaje_usd)}.`);
+  if (!c.vigente) parts.push(`<b>La caché venció:</b> tu próximo mensaje reescribe todo (~${usd(c.reescribir_usd)}).`);
+  parts.push(`Seguir en una sesión nueva desde la ficha arranca en ~${usd(c.inicio_usd)}.`);
+  return `<div class="costaviso ${c.nivel_ctx === "rojo" ? "rojo" : "amarillo"}">${icon("alert")}<span>${parts.join(" ")}</span><span class="spacer"></span>
+    ${CLI_ON ? `<button class="btn small" data-act="seguir-cli" title="Terminar (el escribano guarda el hilo) y seguir con el CLI de Claude">${icon("terminal", { size: 13 })}Seguir desde la ficha (CLI)</button>` : ""}
+    <button class="btn small" data-act="seguir-vscode" title="Terminar (el escribano guarda el hilo) y seguir en una pestaña nueva de VS Code">${icon("external", { size: 13 })}Seguir desde la ficha (VS Code)</button></div>`;
+}
+
 /** @param {SessionRow} r @param {{ pin?: boolean }} [opts] */
 export function badges(r, { pin = true } = {}) {
   let h = "";
@@ -106,6 +169,13 @@ export function badges(r, { pin = true } = {}) {
   else if (r.repo_choques?.length)
     h += `<span class="pill esperando" title="Otra sesión abierta edita el mismo repo (${esc(r.repo_choques.map((c) => c.repo).join(", "))}): comparten árbol de trabajo y rama">${icon("branch", { size: 13 })}mismo repo</span>`;
   if (pin && r.pinned) h += `<span class="pill pinned" title="Fijada">${icon("pin", { size: 13 })}fijada</span>`;
+  if (isOther(r))
+    h += `<span class="pill" title="${esc(OTHER_NOTICE)}">${icon("terminal", { size: 13 })}otro proceso</span>`;
+  if (isPanel(r))
+    h += `<span class="pill panelpill" title="Corre con el CLI de Claude (claude -p) en segundo plano, no en VS Code${r.panel?.vivo ? "" : ". Proceso dormido: tu próximo mensaje lo retoma"}">${icon("terminal", { size: 13 })}CLI${r.panel?.vivo ? "" : " · dormida"}</span>`;
+  if (r.dos_duenos)
+    h += `<span class="pill conflict" title="Corre con el CLI y también está abierta en VS Code: dos procesos sobre la misma sesión parten la conversación. Cierra una.">${icon("alert", { size: 13 })}dos dueños</span>`;
+  h += cachePill(r);
   if (r.auto_accept)
     h += `<span class="pill autoacc" title="Aceptación automática activa: aprueba sola los permisos (menos preguntas)${r.auto_last ? `&#10;Último: ${esc(outcomeText(r.auto_last))}` : ""}">${icon("zap", { size: 13 })}auto${r.auto_last?.status === "failed" ? " !" : ""}</span>`;
   return h;
@@ -220,10 +290,17 @@ export const replyUrl = (r, text) => `${r.open_url}&prompt=${encodeURIComponent(
 /** Caja de respuesta fija bajo la conversacion (como un chat). @param {SessionRow} r */
 function composer(r) {
   if (r.state === "cerrada" || r.state === "vacia") {
-    return `<div class="composer closed"><span class="muted">La sesión está cerrada.</span><a class="btn" href="${esc(r.open_url)}" data-act="open">${icon("external")}Reabrir en VS Code</a></div>`;
+    return `<div class="composer closed"><span class="muted">La sesión está cerrada.</span>${CLI_ON ? `<button class="btn" data-act="al-panel" title="La retoma el CLI de Claude (claude -p) en segundo plano; la sigues desde aquí">${icon("terminal")}Continuar con CLI</button>` : ""}<a class="btn" href="${esc(r.open_url)}" data-act="open">${icon("external")}Reabrir en VS Code</a></div>`;
   }
   const quick = settings.quickReplies ?? [];
   const live = !!r.pid && r.entrypoint === "claude-vscode";
+  const hint = isPanel(r)
+    ? r.panel?.vivo
+      ? "va directo al CLI de Claude"
+      : "el CLI está dormido: este mensaje lo retoma"
+    : live
+      ? "se pega sola en la pestaña de VS Code"
+      : "se abre en VS Code con el texto escrito";
   return `<div class="composer">
     ${r.state === "necesita_input" ? `<div class="permreq loading" data-permreq>${icon("hand", { size: 16 })}<span>${esc(r.needs_input_detail ?? "Esperando tu decisión")}…</span></div>` : ""}
     ${quick.length ? `<div class="quick">${quick.map((q, i) => `<button class="chipfilter" data-reply="${i}" title="Enviar: ${esc(q)}">${esc(q)}</button>`).join("")}</div>` : ""}
@@ -234,7 +311,7 @@ function composer(r) {
       <textarea class="input" rows="1" placeholder="Responder a «${esc(r.title)}»…" data-replytext aria-label="Tu respuesta">${esc(getDraft(r.session_id))}</textarea>
       <button class="btn primary sendbtn" type="submit" title="Enviar (Enter)">${icon("send")}<span>Enviar</span></button>
     </form>
-    <div class="c-hint muted"><kbd>Enter</kbd> envía · <kbd>Shift</kbd>+<kbd>Enter</kbd> nueva línea · <kbd>Ctrl</kbd>+<kbd>V</kbd> o arrastrar adjunta · ${live ? "se pega sola en la pestaña de VS Code" : "se abre en VS Code con el texto escrito"}</div>
+    <div class="c-hint muted"><kbd>Enter</kbd> envía · <kbd>Shift</kbd>+<kbd>Enter</kbd> nueva línea · <kbd>Ctrl</kbd>+<kbd>V</kbd> o arrastrar adjunta · ${hint}</div>
   </div>`;
 }
 
@@ -255,12 +332,21 @@ function diffHtml(d) {
 
 /**
  * Pinta el pedido pendiente en el hueco del composer, según su clasificación.
- * @param {PendingRequest | PendingNone | null | undefined} p
+ * @param {PendingRequest | PendingNone | PanelPending | null | undefined} p
  * @param {HTMLElement | null} el
  * @param {SessionRow} r
  */
 export function renderPending(p, el, r) {
   if (!el) return;
+  if (isPanelPending(p)) {
+    renderPendingPanel(p, el, r);
+    return;
+  }
+  if (isOther(r)) {
+    el.className = "permreq";
+    el.innerHTML = `${icon("hand", { size: 16 })}<span>${esc(OTHER_NOTICE)}</span>`;
+    return;
+  }
   const live = !!r?.pid && r?.entrypoint === "claude-vscode";
   if (!p || p.pending === false) {
     // No se pudo leer un pedido del transcript: deja el aviso simple y dónde resolverlo.
@@ -334,6 +420,66 @@ export function renderPending(p, el, r) {
       ${p.manual ? `<span class="pr-you" title="Es una preferencia: la decides tú">tú decides</span>` : ""}</div>
     ${body ? `<div class="pr-body">${body}</div>` : ""}
     <div class="pr-actions">${actions}</div>${dbg}`;
+}
+
+/** Whether the server answered this pending request for a panel-owned session. @param {unknown} p @returns {p is PanelPending} */
+const isPanelPending = (p) => !!p && typeof p === "object" && /** @type {{ motor?: unknown }} */ (p).motor === "panel";
+
+/** The body of a request (command, diff, plan or input), common to both engines. @param {PendingRequest} p */
+function pendingBody(p) {
+  if (p.kind === "command") return `<pre class="cmd">${esc(p.detail?.command ?? "")}</pre>`;
+  if (p.kind === "edit") return diffHtml(p.detail);
+  if (p.kind === "plan") return `<div class="md planmd">${md(p.detail?.plan ?? "", undefined)}</div>`;
+  if (p.kind === "tool") return `<pre class="cmd">${esc(p.detail?.input ?? "")}</pre>`;
+  return "";
+}
+
+/**
+ * The request of a panel-owned session: answered straight over the protocol (no VS Code), including the questions
+ * with several options or several questions, the plan and "do not ask again" (rules for this session only). Every
+ * button carries the request id the person is looking at; the server refuses an id that is no longer pending.
+ * @param {PanelPending} p
+ * @param {HTMLElement} el
+ * @param {SessionRow | undefined} r
+ */
+function renderPendingPanel(p, el, r) {
+  if (p.pending === false) {
+    el.className = "permreq";
+    el.innerHTML = `${icon("hand", { size: 16 })}<span>${esc(r?.needs_input_detail ?? "Esperando tu decisión")}…</span>`;
+    return;
+  }
+  const req = esc(p.request_id);
+  let body = pendingBody(p);
+  let actions;
+  if (p.kind === "choice") {
+    body = `<form class="pform" data-panelanswer data-req="${req}">${(p.questions ?? [])
+      .map(
+        (
+          q,
+          i,
+        ) => `<fieldset class="pq"><legend>${esc(q.header ?? "")}</legend><b>${esc(q.question)}</b>${q.multiSelect ? ` <span class="muted">(elige varias)</span>` : ""}
+      ${q.options.map((o) => `<label class="popt"><input type="${q.multiSelect ? "checkbox" : "radio"}" name="q${i}" value="${esc(o.label)}"><span><b>${esc(o.label)}</b>${o.description ? ` <span class="muted">${esc(o.description)}</span>` : ""}</span></label>`).join("")}
+      <label class="popt otro"><span>Otro:</span><input class="input" data-otro="${i}" placeholder="tu propia respuesta"></label></fieldset>`,
+      )
+      .join("")}
+      <div class="pr-actions"><button class="btn primary" type="submit">${icon("send")}Responder</button>
+      <button class="btn" type="button" data-panelperm="deny" data-req="${req}">${icon("x")}No responder</button></div></form>`;
+    actions = "";
+  } else if (p.kind === "plan") {
+    actions = `<button class="btn primary" data-panelperm="allow" data-req="${req}">${icon("check")}Aprobar el plan</button>
+      <input class="input pr-motivo" data-motivo placeholder="Qué cambiar del plan…">
+      <button class="btn" data-panelperm="deny" data-req="${req}">${icon("pencil")}Seguir planeando</button>`;
+  } else {
+    actions = `<button class="btn primary" data-panelperm="allow" data-req="${req}">${icon("check")}Aprobar</button>
+      ${p.recordable ? `<button class="btn" data-panelperm="allow" data-recordar="1" data-req="${req}" title="Aprueba y agrega la regla sugerida solo para esta sesión: no vuelve a preguntar lo mismo">${icon("checkAll")}Aprobar y no volver a preguntar</button>` : ""}
+      <input class="input pr-motivo" data-motivo placeholder="Motivo (opcional)">
+      <button class="btn danger" data-panelperm="deny" data-req="${req}">${icon("x")}Rechazar</button>`;
+  }
+  el.className = `permreq ${p.kind}`;
+  el.innerHTML = `<div class="pr-top">${icon("hand", { size: 16 })}<b>${esc(p.summary)}</b>
+      <span class="pr-kind">${KIND_LABEL[p.kind] ?? esc(p.tool)}</span>${p.en_cola > 1 ? `<span class="pr-you">${p.en_cola} en cola</span>` : ""}</div>
+    ${body ? `<div class="pr-body">${body}</div>` : ""}
+    ${actions ? `<div class="pr-actions">${actions}<span class="pr-tip">Se responde directo al CLI de Claude.</span></div>` : ""}`;
 }
 
 /** Muestra al instante tu mensaje en el chat mientras se envia (se reemplaza al releer la conversacion). @param {string} text */
@@ -418,6 +564,76 @@ export function setReading(on) {
 /** @param {string} act @param {string} ico @param {string} label @param {string} key @param {string} [extra] */
 const ibtn = (act, ico, label, key, extra = "") =>
   `<button class="btn ghost icon" data-act="${esc(act)}" title="${esc(label)}${key ? ` (${esc(key)})` : ""}" aria-label="${esc(label)}" ${extra}>${icon(ico)}</button>`;
+
+/** @type {[string, string][]} */
+const MODELS = [
+  ["", "Modelo predeterminado"],
+  ["sonnet", "sonnet"],
+  ["opusplan", "opusplan"],
+  ["opus", "opus"],
+  ["haiku", "haiku"],
+  ["fable", "fable"],
+];
+/** @type {[string, string][]} */
+const EFFORTS = [
+  ["", "Esfuerzo predeterminado"],
+  ["low", "esfuerzo low"],
+  ["medium", "esfuerzo medium"],
+  ["high", "esfuerzo high"],
+  ["xhigh", "esfuerzo xhigh"],
+];
+/** @type {[string, string][]} */
+const MODES = [
+  ["default", "Pedir permisos"],
+  ["acceptEdits", "Aceptar ediciones"],
+  ["plan", "Plan"],
+];
+/** The select value of a model id: opusplan before opus. @param {string | null | undefined} m */
+const modelAlias = (m) =>
+  /opusplan/.test(m ?? "")
+    ? "opusplan"
+    : /opus/.test(m ?? "")
+      ? "opus"
+      : /sonnet/.test(m ?? "")
+        ? "sonnet"
+        : /haiku/.test(m ?? "")
+          ? "haiku"
+          : /fable/.test(m ?? "")
+            ? "fable"
+            : "";
+/** Model, effort and mode of a panel-owned session: changed mid-session (at once when the process lives). @param {SessionRow} r */
+function engineSelects(r) {
+  /** @param {[string, string][]} list @param {string | null | undefined} cur */
+  const opt = (list, cur) =>
+    list.map(([v, l]) => `<option value="${v}" ${v === (cur ?? "") ? "selected" : ""}>${l}</option>`).join("");
+  return `<span class="motorsel"><select class="input" data-motor="model" title="Modelo de esta sesión. Cambiarlo a mitad de sesión reescribe toda la caché: mejor elegirlo al empezar">${opt(MODELS, modelAlias(r.panel?.model))}</select>
+    <select class="input" data-motor="effort" title="Esfuerzo (razonamiento). Subirlo o bajarlo no pierde la caché en Opus 5.5 y Sonnet 5.5: se aplica al terminar el turno en curso">${opt(EFFORTS, r.panel?.effort)}</select>
+    <select class="input" data-motor="modo" title="Modo de permisos de esta sesión">${opt(MODES, r.panel?.modo)}</select>${r.panel?.costo ? `<span class="muted mono" title="Costo de este proceso del CLI desde que se lanzó">US$ ${r.panel.costo.toFixed(2)}</span>` : ""}</span>`;
+}
+
+/** @type {Record<string, string>} */
+const TASK_STATE = {
+  trabajando: "trabajando",
+  ok: "verificación OK",
+  fallo: "sigue fallando",
+  pausada: "en pausa",
+  detenida: "detenida",
+};
+/** Verifiable task with escalation (src/panel-cli/escalation.mjs): command, attempt, current rung and last result. @param {TaskState} t */
+function taskBox(t) {
+  const cls = t.estado === "ok" ? "ok" : t.estado === "fallo" ? "fallo" : "";
+  const hist = (t.historial ?? [])
+    .map((h) => `${h.intento}: ${h.model} · ${h.effort} → ${h.ok ? "pasa" : `falla (${h.codigo})`}`)
+    .join(" · ");
+  return `<div class="tareabox ${cls}">${icon(t.estado === "ok" ? "check" : t.estado === "fallo" ? "alert" : "shieldCheck")}
+    <div class="tb-main"><b>Tarea verificable · ${esc(TASK_STATE[t.estado] ?? t.estado)}${t.verificando ? " (verificando…)" : ""}</b>
+      <span class="muted small"><code>${esc(t.cmd)}</code> · intento ${t.intento}/${t.max_intentos} · ahora ${esc(t.nivel?.model ?? "")} · ${esc(t.nivel?.effort ?? "")}</span>
+      ${t.detalle ? `<span class="small">${esc(t.detalle)}</span>` : ""}${hist ? `<span class="muted small">${esc(hist)}</span>` : ""}
+      ${t.ultima && !t.ultima.ok ? `<details><summary class="small">Última salida</summary><pre class="cmd">${esc(t.ultima.salida)}</pre></details>` : ""}</div>
+    <span class="spacer"></span>
+    ${["fallo", "pausada", "detenida"].includes(t.estado) ? `<button class="btn small" data-tarea="reanudar" title="Vuelve a verificar al terminar el próximo turno (escribe abajo qué intentar)">Reanudar</button>` : ""}
+    ${t.estado === "trabajando" ? `<button class="btn small" data-tarea="detener">Detener verificación</button>` : ""}</div>`;
+}
 
 /** @param {SessionRow | undefined} r @param {HTMLElement} host */
 export function renderDetail(r, host) {
@@ -536,11 +752,21 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
           ${ibtn(r.archived ? "unarchive" : "archive", r.archived ? "unarchive" : "archive", r.archived ? "Desarchivar" : "Archivar", "a")}
           ${ibtn("copy", "copy", `Copiar claude --resume ${r.session_id}`, "c")}
           <button class="btn ghost icon readbtn" data-act="read" title="${reading ? "Salir del modo lectura (f o Esc)" : "Modo lectura: conversación a pantalla completa (f)"}" aria-label="Modo lectura">${icon(reading ? "minimize" : "maximize")}</button>
-          <button class="btn" data-act="terminar" title="Terminé con esta sesión: ${r.pid && r.entrypoint === "claude-vscode" ? "cierra la pestaña en VS Code al instante y después " : ""}guarda la conversación en su hilo o directo en la ficha del proyecto">${icon("flag")}Terminar</button>
-          <a class="btn primary" href="${esc(r.open_url)}" data-act="open" title="Abrir en VS Code (Enter en la lista)">${icon("external")}VS Code</a>
+          ${isPanel(r) && r.state === "trabajando" ? ibtn("interrumpir", "pause", "Interrumpir el turno en curso (como Esc en VS Code)", "") : ""}
+          <button class="btn" data-act="terminar" title="Terminé con esta sesión: ${isPanel(r) ? "cierra su proceso del CLI y después " : r.pid && r.entrypoint === "claude-vscode" ? "cierra la pestaña en VS Code al instante y después " : ""}guarda la conversación en su hilo o directo en la ficha del proyecto">${icon("flag")}Terminar</button>
+          ${
+            isPanel(r)
+              ? `<button class="btn primary" data-act="a-vscode" title="Cierra el proceso del CLI y la abre en VS Code con toda la conversación">${icon("external")}Pasar a VS Code</button>`
+              : `${CLI_ON ? `<button class="btn" data-act="al-panel" title="${r.pid && r.entrypoint === "claude-vscode" ? "Cierra la pestaña en VS Code y " : ""}la sigue el CLI de Claude (claude -p) en segundo plano: la ves y respondes desde aquí, sin UI Automation">${icon("terminal")}Pasar a CLI</button>` : ""}
+          <a class="btn primary" href="${esc(r.open_url)}" data-act="open" title="Abrir en VS Code (Enter en la lista)">${icon("external")}VS Code</a>`
+          }
         </div>
       </div>
-      <div class="d-meta">${meta}<span class="d-chips">${chips(r)}</span></div>
+      <div class="d-meta">${meta}${cacheMeta(r)}${isPanel(r) ? engineSelects(r) : r.pid && r.entrypoint === "claude-vscode" ? `<button class="btn ghost small" data-act="subir-esfuerzo" title="Copia /effort high para pegarlo en la pestaña de VS Code. Subir el esfuerzo no pierde la caché (Opus 5.5 y Sonnet 5.5); bájalo con /effort medium cuando se destrabe.">${icon("zap", { size: 12 })}Subir esfuerzo</button>` : ""}<span class="d-chips">${chips(r)}</span></div>
+      ${isPanel(r) && r.panel?.tarea ? taskBox(r.panel.tarea) : ""}
+      ${costNotice(r)}
+      ${r.dos_duenos ? `<div class="banner">${icon("alert")}<span>Esta sesión también está abierta en VS Code. Dos procesos sobre la misma conversación la parten en dos: ciérrala en VS Code o usa «Pasar a VS Code».</span></div>` : ""}
+      ${isPanel(r) && r.panel?.ultimo_error ? `<div class="banner">${icon("alert")}<span>El CLI terminó con error: ${esc(r.panel.ultimo_error)}</span></div>` : ""}
       ${spBarHtml(r)}
       <nav class="d-tabs" role="tablist">${tabs.map(([k, l, n]) => `<button role="tab" data-dtab="${k}" class="${k === dTab ? "on" : ""}" aria-selected="${k === dTab}">${l}${n !== "" ? `<span class="n${n === "!" ? " warn" : ""}">${n}</span>` : ""}</button>`).join("")}</nav>
     </header>
@@ -558,16 +784,16 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
   } else if (scroll) bodyEl.scrollTop = scroll.top;
 }
 
-/** @type {Map<string, PendingRequest | PendingNone | null>} */
+/** @type {Map<string, PendingRequest | PendingNone | PanelPending | null>} */
 const pendingCache = new Map();
 /** @param {SessionRow} r @param {HTMLElement | null} el */
 async function loadPending(r, el) {
   if (!el) return;
   // Cache corta por última actividad: el pedido no cambia hasta que la sesión avanza.
-  const key = `${r.session_id}:${r.last_activity}`;
+  const key = `${r.session_id}:${r.last_activity}:${r.panel?.estado ?? ""}:${r.panel?.pendientes ?? ""}`; // a panel session can ask again with no new transcript line
   let p = pendingCache.get(key);
   if (p === undefined) {
-    /** @type {PendingRequest | PendingNone | null} */
+    /** @type {PendingRequest | PendingNone | PanelPending | null} */
     let fresh;
     try {
       fresh = await (await fetch(`/api/sesiones/${r.session_id}/pendiente`, { cache: "no-store" })).json();
