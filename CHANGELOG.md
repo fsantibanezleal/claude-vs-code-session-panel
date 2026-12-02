@@ -6,6 +6,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- The phone page approved, rejected and chose without the id of the request on screen, so a tap after the session moved on
+  answered a prompt nobody had seen. Every control now carries the request id and sends it as `expect`, as the desktop page
+  does; a stale tap answers "changed" and the page shows the new prompt (port review F1, 2026-12-02).
 - "Conversación nueva" in Jarvis forgot the old session but left its process running, and the old id was no longer
   seen as Jarvis, so the global auto-accept approved its next tool calls. The reset now ends the old process first, keeps
   the former ids (at most 20, in `jarvis.json` as `anteriores`) among those never auto-accepted, and an unreadable
