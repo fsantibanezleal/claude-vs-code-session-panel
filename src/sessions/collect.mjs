@@ -57,6 +57,7 @@ import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
  * @property {number | null} transcript_mb
  * @property {string | null} transcript_path
  * @property {boolean} hooks_active
+ * @property {boolean} incognito the first message starts with "[incognito]": kept out of projects and the scribe, deleted once closed (incognito.mjs)
  */
 
 /**
@@ -92,6 +93,15 @@ function repoFromCwd(cwd) {
 /** Enlace que abre la conversacion en la extension de VS Code (handler /open de anthropic.claude-code). */
 /** @param {string} id */
 export const openUrl = (id) => `vscode://anthropic.claude-code/open?session=${encodeURIComponent(id)}`;
+
+/** Chat incógnito: el primer mensaje empieza con «[incognito]» (incognito.mjs). No entra a proyectos ni al escribano. */
+export const INCOGNITO_RE = /^\s*\[inc[oó]gnito\]/i;
+/**
+ * Whether a session is an incognito chat: its row says so, or its first message starts with the mark.
+ * @param {{ incognito?: boolean, first_prompt?: string | null } | null | undefined} s
+ * @returns {boolean}
+ */
+export const isIncognito = (s) => !!s?.incognito || INCOGNITO_RE.test(String(s?.first_prompt ?? ""));
 
 /**
  * Lista unificada de sesiones. `hours`: ventana para incluir sesiones cerradas recientes.
@@ -196,6 +206,7 @@ export function collectSessions({
       transcript_mb: tr?.size_mb ?? null,
       transcript_path: tp ?? null,
       hooks_active: !!h,
+      incognito: INCOGNITO_RE.test(String(tr?.first_prompt ?? h?.first_prompt ?? "")),
     });
   }
   markConflicts(rows, conflictHours);

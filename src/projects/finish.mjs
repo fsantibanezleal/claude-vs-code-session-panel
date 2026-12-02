@@ -11,6 +11,8 @@
  *        modo "ficha"  (proyecto sin hilo, la sesion principal): el escribano integra lo reciente de la conversacion
  *                      directamente en ficha.md.
  *        modo "cerrar" (sin proyecto): solo se cierra y archiva; no hay donde guardar.
+ *        modo "incognito" (primer mensaje «[incognito]»): se cierra y se borra su rastro local (sessions/incognito.mjs);
+ *                      no se archiva (la sesion desaparece) ni se guarda nada.
  * Si el guardado falla, la sesion ya quedo cerrada: el error se muestra y «Terminar» se puede repetir (solo guarda;
  * el escribano recuerda lo avanzado). Corre en el servidor; estado en memoria: GET /api/flujos/sesion/<id>/terminar.
  */
@@ -19,18 +21,19 @@ import { closeSession } from "../automation/actions.mjs";
 import { errorMessage } from "../errors.mjs";
 import { isPanelSession } from "../panel-cli/engine.mjs";
 import { manager } from "../panel-cli/manager.mjs";
-import { collectSessions, setSessionMeta } from "../sessions/index.mjs";
+import { deleteTrace } from "../sessions/incognito.mjs";
+import { collectSessions, isIncognito, setSessionMeta } from "../sessions/index.mjs";
 import { listProjects } from "./model.mjs";
 import { consolidateCard, forceSession, refresh, sessionScribeStatus } from "./scribe.mjs";
 import { suggestAssignments } from "./suggest.mjs";
 
 /**
  * The state of one close-out (GET /api/flujos/sesion/<id>/terminar): where it is, what each step returned.
- * modo: "hilo" (project and thread), "ficha" (project, no thread) or "cerrar" (no project).
- * @typedef {{ sid: string, modo: "hilo" | "ficha" | "cerrar", project: string | null, hilo: string | null, hiloFile: string | null,
+ * modo: "hilo" (project and thread), "ficha" (project, no thread), "cerrar" (no project) or "incognito" (close and delete the trace).
+ * @typedef {{ sid: string, modo: "hilo" | "ficha" | "cerrar" | "incognito", project: string | null, hilo: string | null, hiloFile: string | null,
  *   transcript: string | null, live: boolean, panel?: boolean, cerrar: boolean, paso: string, detalle: string | null, inicio: string,
  *   fin: string | null, error: string | null, hilo_result?: string | null, ficha_result?: import("./scribe.mjs").CardResult,
- *   cerrar_result?: unknown, archivada?: boolean }} FinishJob
+ *   cerrar_result?: unknown, archivada?: boolean, borrar_result?: import("../sessions/incognito.mjs").TraceResult }} FinishJob
  */
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
 /** @typedef {{ ok: false, error: string } | { ok: true, modo: FinishJob["modo"], live: boolean, panel: boolean, transcript: string | null, project: string | null, hilo: string | null, hiloFile: string | null }} Resolved */
@@ -55,6 +58,8 @@ function resolver(sid) {
     panel: isPanelSession(sid),
     transcript: s.transcript_path ?? null,
   };
+  // An incognito chat never reaches a project: it is closed and its trace deleted.
+  if (isIncognito(s)) return { ...base, modo: "incognito", project: null, hilo: null, hiloFile: null };
   const flujos = listProjects(sessions);
   const a = suggestAssignments(sessions, flujos)[sid];
   if (!a?.project) return { ...base, modo: "cerrar", project: null, hilo: null, hiloFile: null };
@@ -117,7 +122,8 @@ export async function closeAndArchive(job, deps = { closeSession, setSessionMeta
     closed = !!r?.ok;
   }
   job.archivada = false;
-  if (!closed) return;
+  // An incognito chat is not archived: its trace is deleted next and the session disappears.
+  if (!closed || job.modo === "incognito") return;
   try {
     deps.setSessionMeta(job.sid, { archived: true });
     job.archivada = true;
@@ -131,12 +137,44 @@ const fallaFicha = (f) =>
 /**
  * @typedef {{ closeSession: (sid: string) => Promise<{ ok: boolean }>, setSessionMeta: (sid: string, meta: { archived: boolean }) => unknown,
  *   releasePanelSession?: (sid: string) => { ok: boolean },
+ *   deleteTrace?: (sid: string, transcript: string | null) => import("../sessions/incognito.mjs").TraceResult,
+ *   pause?: (ms: number) => Promise<void>,
  *   saveThread: (job: FinishJob) => Promise<void>,
  *   consolidateCard: (project: string, hiloFile: string | null, opts: { sid: string, transcript?: string | null }) => Promise<import("./scribe.mjs").CardResult> }} FinishDeps
  */
 
 /** @type {FinishDeps} */
-const realDeps = { closeSession, setSessionMeta, saveThread: pasoHilo, consolidateCard };
+const realDeps = {
+  closeSession,
+  setSessionMeta,
+  saveThread: pasoHilo,
+  consolidateCard,
+  deleteTrace: (sid, transcript) => deleteTrace(sid, { transcript, isPanelOwned: (s) => isPanelSession(s) }),
+  pause: sleep,
+};
+
+/**
+ * Deletes the local trace of a closed incognito chat, with nothing saved. VS Code lets go of the file a few seconds
+ * after the tab closes, so it is retried; if it stays in use the job ends in an error and the minute sweep of
+ * sessions/incognito.mjs deletes it as soon as it is free.
+ * @param {FinishJob} job
+ * @param {FinishDeps} deps
+ */
+async function deleteIncognitoTrace(job, deps) {
+  const del = deps.deleteTrace ?? realDeps.deleteTrace;
+  const pause = deps.pause ?? sleep;
+  job.paso = "borrar";
+  job.detalle = "borrando la transcripción y el rastro local";
+  /** @type {import("../sessions/incognito.mjs").TraceResult | undefined} */
+  let r;
+  for (let i = 0; i < 10; i++) {
+    await pause(i ? 3000 : 1500);
+    r = del?.(job.sid, job.transcript);
+    if (r?.ok) break;
+  }
+  job.borrar_result = r;
+  if (!r?.ok) throw new Error("no se pudo borrar la transcripción (sigue en uso); se reintenta sola al cerrarse");
+}
 
 /**
  * Runs one close-out: close first, then save. A failed close does not stop the save (the tab can be closed by hand);
@@ -147,7 +185,9 @@ const realDeps = { closeSession, setSessionMeta, saveThread: pasoHilo, consolida
 export async function runFinish(job, deps = realDeps) {
   try {
     await closeAndArchive(job, deps);
-    if (job.modo === "hilo" && job.project && job.hiloFile) {
+    if (job.modo === "incognito") {
+      if (job.cerrar) await deleteIncognitoTrace(job, deps);
+    } else if (job.modo === "hilo" && job.project && job.hiloFile) {
       job.paso = "hilo";
       job.detalle = null;
       await deps.saveThread(job);
@@ -184,7 +224,8 @@ export function finishSession(sessionId, { cerrar = true } = {}) {
   if (prev && !prev.fin) return { ok: true, ya: true, ...prev };
   const r = resolver(sid);
   if (!r.ok) return { ok: false, reason: r.error };
-  if (r.modo === "cerrar" && !cerrar) return { ok: false, reason: "sin_proyecto" };
+  if ((r.modo === "cerrar" || r.modo === "incognito") && !cerrar)
+    return { ok: false, reason: r.modo === "incognito" ? "incognito" : "sin_proyecto" };
   /** @type {FinishJob} */
   const job = {
     sid,

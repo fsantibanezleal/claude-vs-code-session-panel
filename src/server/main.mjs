@@ -14,7 +14,7 @@
  *   server/routes/page.mjs     HTML, web assets, /ver, /health, /api/config, /api/diagnostico
  *   server/routes/sessions.mjs sessions, activity, search, git, permissions, VS Code actions, auto-accept
  *   server/routes/projects.mjs projects (card + threads), scribe, history, opening chats
- *   sessions/                  live registry, transcripts, state, detail, pending request, assets, panel.db
+ *   sessions/                  live registry, transcripts, state, detail, pending request, assets, panel.db, incognito chats
  *   activity/                  day activity, search, daily summary, clashes
  *   projects/                  model (read), changes (write), history (git), scribe, suggestions, finish
  *   automation/                VS Code actions and auto-accept through one UI Automation worker (powershell/)
@@ -41,9 +41,11 @@ import {
   WORKSPACE_ROOTS,
 } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
+import { isPanelSession } from "../panel-cli/engine.mjs";
 import { cliVersion, closeAllPanelProcesses, killPanelProcessesOnExit } from "../panel-cli/manager.mjs";
 import { startHistory } from "../projects/history.mjs";
 import { startScribe } from "../projects/scribe.mjs";
+import { startIncognito } from "../sessions/incognito.mjs";
 import { openSessionsDb } from "../sessions/index.mjs";
 import { createRouter, createToken, send } from "./http.mjs";
 import * as pageRoutes from "./routes/page.mjs";
@@ -117,6 +119,7 @@ server.listen(PORT, "127.0.0.1", () => {
   startHistory(); // projects folder in git: one commit per change + a sweep of external edits every minute
   startScribe(); // keeps hilos/*.md up to date from the transcripts
   startAutoAccept(); // approves the permission prompts of the chats it is switched on for
+  startIncognito({ isPanelOwned: (sid) => isPanelSession(sid) }); // deletes the incognito chats once they are closed
   // Panel-owned sessions: the claude -p protocol is not a public API, so warn when the CLI is not the tested version.
   if (CLI_SESSIONS.on)
     cliVersion().then((v) => {
