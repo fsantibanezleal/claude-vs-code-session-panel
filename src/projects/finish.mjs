@@ -3,7 +3,8 @@
  * Orden (decidido por el usuario el 2026-11-27): PRIMERO se cierra, despues se guarda.
  *   1. cerrar — cierra la pestaña en VS Code (cerrar_pestana.ps1, UI Automation) y archiva la sesion en el panel, pero
  *               solo si el cierre se confirmo o no habia pestaña viva (hallazgo L6). Lo que sigue sale de la
- *               transcripcion, que queda en disco.
+ *               transcripcion, que queda en disco. A panel-owned session (panel-cli/manager.mjs) has no tab: its
+ *               process is closed and the panel lets it go, which counts as a confirmed close.
  *   2. guardar, segun la sesion:
  *        modo "hilo"   (tiene proyecto + hilo): el escribano resume lo pendiente en hilos/<hilo>.md y luego integra
  *                      ese hilo en ficha.md.
@@ -16,6 +17,8 @@
 
 import { closeSession } from "../automation/actions.mjs";
 import { errorMessage } from "../errors.mjs";
+import { isPanelSession } from "../panel-cli/engine.mjs";
+import { manager } from "../panel-cli/manager.mjs";
 import { collectSessions, setSessionMeta } from "../sessions/index.mjs";
 import { listProjects } from "./model.mjs";
 import { consolidateCard, forceSession, refresh, sessionScribeStatus } from "./scribe.mjs";
@@ -25,12 +28,12 @@ import { suggestAssignments } from "./suggest.mjs";
  * The state of one close-out (GET /api/flujos/sesion/<id>/terminar): where it is, what each step returned.
  * modo: "hilo" (project and thread), "ficha" (project, no thread) or "cerrar" (no project).
  * @typedef {{ sid: string, modo: "hilo" | "ficha" | "cerrar", project: string | null, hilo: string | null, hiloFile: string | null,
- *   transcript: string | null, live: boolean, cerrar: boolean, paso: string, detalle: string | null, inicio: string,
+ *   transcript: string | null, live: boolean, panel?: boolean, cerrar: boolean, paso: string, detalle: string | null, inicio: string,
  *   fin: string | null, error: string | null, hilo_result?: string | null, ficha_result?: import("./scribe.mjs").CardResult,
  *   cerrar_result?: unknown, archivada?: boolean }} FinishJob
  */
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
-/** @typedef {{ ok: false, error: string } | { ok: true, modo: FinishJob["modo"], live: boolean, transcript: string | null, project: string | null, hilo: string | null, hiloFile: string | null }} Resolved */
+/** @typedef {{ ok: false, error: string } | { ok: true, modo: FinishJob["modo"], live: boolean, panel: boolean, transcript: string | null, project: string | null, hilo: string | null, hiloFile: string | null }} Resolved */
 
 /** @type {Map<string, FinishJob>} */
 const jobs = new Map(); // sid -> estado
@@ -46,7 +49,12 @@ function resolver(sid) {
   const s = sessions.find((x) => x.session_id === sid);
   if (!s) return { ok: false, error: "not_found" };
   const live = !!s.pid && s.entrypoint === "claude-vscode";
-  const base = { ok: /** @type {const} */ (true), live, transcript: s.transcript_path ?? null };
+  const base = {
+    ok: /** @type {const} */ (true),
+    live,
+    panel: isPanelSession(sid),
+    transcript: s.transcript_path ?? null,
+  };
   const flujos = listProjects(sessions);
   const a = suggestAssignments(sessions, flujos)[sid];
   if (!a?.project) return { ...base, modo: "cerrar", project: null, hilo: null, hiloFile: null };
@@ -90,12 +98,18 @@ async function pasoHilo(job) {
  * A failed close still ends the job (thread and card are saved): the result stays in `cerrar_result` and the session
  * stays unarchived, so the panel shows its warning.
  * @param {FinishJob} job
- * @param {{ closeSession: (sid: string) => Promise<{ ok: boolean }>, setSessionMeta: (sid: string, meta: { archived: boolean }) => unknown }} [deps]
+ * @param {{ closeSession: (sid: string) => Promise<{ ok: boolean }>, setSessionMeta: (sid: string, meta: { archived: boolean }) => unknown,
+ *   releasePanelSession?: (sid: string) => { ok: boolean } }} [deps] releasePanelSession closes and lets go of a panel-owned session (default: the panel's manager)
  */
 export async function closeAndArchive(job, deps = { closeSession, setSessionMeta }) {
   if (!job.cerrar) return;
   let closed = true;
-  if (job.live) {
+  if (job.panel) {
+    // A panel-owned session has no tab: its process is closed and the panel lets it go (the transcript stays on disk).
+    job.paso = "cerrar";
+    job.detalle = "cerrando la sesión del panel";
+    job.cerrar_result = (deps.releasePanelSession ?? ((sid) => manager.release(sid)))(job.sid);
+  } else if (job.live) {
     job.paso = "cerrar";
     job.detalle = "cerrando la pestaña en VS Code";
     const r = await deps.closeSession(job.sid);
@@ -116,6 +130,7 @@ const fallaFicha = (f) =>
 
 /**
  * @typedef {{ closeSession: (sid: string) => Promise<{ ok: boolean }>, setSessionMeta: (sid: string, meta: { archived: boolean }) => unknown,
+ *   releasePanelSession?: (sid: string) => { ok: boolean },
  *   saveThread: (job: FinishJob) => Promise<void>,
  *   consolidateCard: (project: string, hiloFile: string | null, opts: { sid: string, transcript?: string | null }) => Promise<import("./scribe.mjs").CardResult> }} FinishDeps
  */
@@ -179,6 +194,7 @@ export function finishSession(sessionId, { cerrar = true } = {}) {
     hiloFile: r.hiloFile,
     transcript: r.transcript,
     live: r.live,
+    panel: r.panel,
     cerrar: !!cerrar,
     paso: "inicio",
     detalle: null,
