@@ -19,24 +19,24 @@ Con `npm link` en el repo del panel queda también como `claude-sessions`.
 
 ## Órdenes
 
-| Orden                                                             | Para qué                                                                                               | Salida                  |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ----------------------- |
-| `choques <ruta>`                                                  | **Antes de editar**: ¿otra sesión abierta editó esa ruta (o, viva, otro archivo del mismo repo)?       | 0 libre · 3 ocupado     |
-| `sesiones --activas`                                              | Sesiones abiertas que importan ahora (sin pausadas, vacías ni cerradas)                                | 0                       |
-| `sesiones --md`                                                   | Resumen en Markdown con pendientes y choques                                                           | 0                       |
-| `proyectos`                                                       | Pseudoproyectos: tamaño de la ficha, hilos y reservas                                                  | 0                       |
-| `ficha <proyecto>`                                                | Texto de la ficha; con `--json`: bloqueos, inconsistencias, próximos pasos, reservas e hilos           | 0 · 1 no existe         |
-| `vscode estado`                                                   | ¿VS Code está visible, minimizado, oculto, en otro escritorio o «fantasma»?                            | 0 ok · 3 hay que actuar |
-| `vscode mostrar`                                                  | Hace visibles, restaura y trae al frente las ventanas de VS Code (no corta nada)                       | 0 · 1                   |
-| `vscode reiniciar --si`                                           | Cierra todos los `Code.exe` y abre VS Code de nuevo                                                    | 0 · 1                   |
-| `terminar <id>`                                                   | Lo mismo que el botón «Terminar» del panel (cerrar la pestaña y guardar hilo y ficha en segundo plano) | 0 · 1                   |
-| `pendientes`                                                      | Permisos y preguntas que esperan decisión (sesión, qué piden y el id del pedido: «pedido <id>»)        | 0 · 1                   |
-| `responder <id> --aprobar \| --rechazar \| --opcion "<etiqueta>" --expect <id del pedido>` | Responde ese permiso o esa pregunta (nunca el de Jarvis ni el de la sesión que llama); aprobar y elegir exigen `--expect` | 0 · 1 · 2 |
-| `enviar <id> <texto…>`                                            | Escribe en un chat abierto (sesión del panel o pestaña de VS Code)                                     | 0 · 1                   |
-| `archivar <id> [--no]`                                            | Archiva o desarchiva un chat en el panel                                                               | 0 · 1                   |
-| `hilo <proyecto> <hilo> --resuelto \| --reabrir`                  | Marca un hilo como resuelto o lo reabre                                                                | 0 · 1                   |
-| `nueva <texto…> --cwd <dir> [--model] [--effort] [--modo]`        | Lanza una sesión del panel (CLI)                                                                       | 0 · 1                   |
-| `derivar <texto…> [--lanzar [--opcion N \| --todas]]`             | El «Jefe»: a qué proyecto, hilo o chat abierto va el mensaje; con `--lanzar`, lo lanza o lo envía      | 0 · 1                   |
+| Orden                                                                                      | Para qué                                                                                                                  | Salida                  |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| `choques <ruta>`                                                                           | **Antes de editar**: ¿otra sesión abierta editó esa ruta (o, viva, otro archivo del mismo repo)?                          | 0 libre · 3 ocupado     |
+| `sesiones --activas`                                                                       | Sesiones abiertas que importan ahora (sin pausadas, vacías ni cerradas)                                                   | 0                       |
+| `sesiones --md`                                                                            | Resumen en Markdown con pendientes y choques                                                                              | 0                       |
+| `proyectos`                                                                                | Pseudoproyectos: tamaño de la ficha, hilos y reservas                                                                     | 0                       |
+| `ficha <proyecto>`                                                                         | Texto de la ficha; con `--json`: bloqueos, inconsistencias, próximos pasos, reservas e hilos                              | 0 · 1 no existe         |
+| `vscode estado`                                                                            | ¿VS Code está visible, minimizado, oculto, en otro escritorio o «fantasma»?                                               | 0 ok · 3 hay que actuar |
+| `vscode mostrar`                                                                           | Hace visibles, restaura y trae al frente las ventanas de VS Code (no corta nada)                                          | 0 · 1                   |
+| `vscode reiniciar --si`                                                                    | Cierra todos los `Code.exe` y abre VS Code de nuevo                                                                       | 0 · 1                   |
+| `terminar <id>`                                                                            | Lo mismo que el botón «Terminar» del panel (cerrar la pestaña y guardar hilo y ficha en segundo plano)                    | 0 · 1                   |
+| `pendientes`                                                                               | Permisos y preguntas que esperan decisión (sesión, qué piden y el id del pedido: «pedido <id>»)                           | 0 · 1                   |
+| `responder <id> --aprobar \| --rechazar \| --opcion "<etiqueta>" --expect <id del pedido>` | Responde ese permiso o esa pregunta (nunca el de Jarvis ni el de la sesión que llama); aprobar y elegir exigen `--expect` | 0 · 1 · 2               |
+| `enviar <id> <texto…>`                                                                     | Escribe en un chat abierto (sesión del panel o pestaña de VS Code)                                                        | 0 · 1                   |
+| `archivar <id> [--no]`                                                                     | Archiva o desarchiva un chat en el panel                                                                                  | 0 · 1                   |
+| `hilo <proyecto> <hilo> --resuelto \| --reabrir`                                           | Marca un hilo como resuelto o lo reabre                                                                                   | 0 · 1                   |
+| `nueva <texto…> --cwd <dir> [--model] [--effort] [--modo]`                                 | Lanza una sesión del panel (CLI)                                                                                          | 0 · 1                   |
+| `derivar <texto…> [--lanzar [--opcion N \| --todas]]`                                      | El «Jefe»: a qué proyecto, hilo o chat abierto va el mensaje; con `--lanzar`, lo lanza o lo envía                         | 0 · 1                   |
 
 Códigos comunes: `1` error, `2` uso incorrecto.
 
