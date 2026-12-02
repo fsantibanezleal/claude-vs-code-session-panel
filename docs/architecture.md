@@ -60,7 +60,8 @@ src/
     engine.mjs                which engine drives each session; translates a panel session into the row and pending formats
     escalation.mjs            verifiable tasks: a verification command after each turn, effort then model escalation
   projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish,
-                              unassigned (the "sueltos" index of the chats without a project)
+                              unassigned (the "sueltos" index of the chats without a project),
+                              thread-states (the state of each thread), inheritance (attributes of a continued session)
   automation/                 everything that touches VS Code's UI
     windows.mjs               which VS Code window owns a session, from storage.json and workspace files (pure)
     ui-worker.mjs             client of the PowerShell worker: one queue (runExclusive, shared by every UI action),
@@ -117,6 +118,7 @@ fixture and loads the page in a headless browser. Details and commands: [scripts
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch; the panel-owned sessions (`panel_cli_sesiones`). |
 | Projects folder                    | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute.                                           |
+| `herencias.json` (data folder)     | The pending and the applied inheritances of "Seguir desde la ficha" (the last 50); pending ones expire after 2 hours.                                                      |
 | Attachments                        | Files you send to a chat from the panel; deleted after 30 days.                                                                                                            |
 | `sueltos/` of the projects folder  | The index of the chats without a project (`hilos/indice.md`, `ficha.md`); its state is `.sueltos.json` (outside the history).                                              |
 | Claude's own folders               | Only for an incognito chat once closed: its files are deleted (see "Incognito chats"). Nothing else under `~/.claude` is ever written or removed.                          |
@@ -258,6 +260,53 @@ Haiku call per chat with something new writes its topic and summary; when the in
 same commit (`changes.writeFilesByScribe`), and a topic map is asked for when nothing is left to summarize. The first pass
 seeds the old chats outside the 7 day window; a chat assigned to a project, or whose transcript is gone, leaves the index.
 The texts of the index, the card and the prompts are Spanish, like every project file.
+
+## Projects v2: thread states, instructions, settings, costs, inheritance
+
+**Thread state.** `projects/thread-states.mjs` (pure functions, no disk) gives each thread of `GET /api/flujos` an
+`overview` (`estado`, `motivo`, `prs`) and each project an `overview` (count per state): `te_espera` (a live chat needs
+input or ended with a question), `trabajando`, `aterrizando` (a cited PR is approved), `revision` (a cited PR is open),
+`resuelto` and `quieto`. The PRs are the ones the thread's chats cite (`sessions/transcript.mjs`, with their URL); their
+state is read through `integrations/git.mjs` `prInfo` (the PR part of `gitInfo`: cache of 5 minutes, refreshed in the
+background, read only). A thread resolves by hand (`proyecto.json` `hilos.<hilo>.resuelto|reabierto`), when all its PRs
+are completed and no chat is open, when the card table says closed, or after 7 days without activity; a chat that works
+again after a manual mark reopens it.
+
+**`proyecto.json` fields** (written only when set, so the file is unchanged for projects that do not use them):
+`hilos` (the marks above), `archivado` (the day), `avisos` (`normal`, `turnos`, `solo_input`), `perfil` (a task profile
+id). `readMeta` validates each one and falls back to its default. `instrucciones.md` sits next to `ficha.md`: the
+project's fixed rules, up to 16 000 characters (`limits.instrucciones`), never rewritten by the scribe, saved only if its
+mtime is the one the editor opened (`cambio_en_disco` otherwise), deleted by saving empty text, and in the history and
+restore like the card. Its text is asked apart (`GET /api/flujos/texto?file=@instrucciones`: `@` is outside the alphabet
+of a thread file name, so it can never name one).
+
+| Route                                     | What it does                                                                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/flujos/hilo/estado`            | `{ project, hilo, resuelto }`: `changes.setThreadResolved`                                                                                   |
+| `POST /api/flujos/ajustes`                | `{ project, archivado?, avisos?, perfil? }`: `changes.setSettings`                                                                           |
+| `POST /api/flujos/instrucciones`          | `{ project, markdown, mtime }`: `changes.saveInstructions` (body up to 80 KB)                                                                |
+| `GET /api/flujos/costos?mes=AAAA-MM`      | `activity/costs.mjs` `analyzeMonth` (`por_sesion`) grouped by project and thread; cached 2 minutes, a bad month is a 400 with a fixed reason |
+| `GET /api/flujos/avisos`                  | `{ session: "turnos" \| "solo_input" \| "silencio" }` for the browser notifications; an archived project is `silencio`; cached 30 s          |
+| `POST /api/herencia`, `GET /api/herencia` | register an inheritance; who each session inherited from                                                                                     |
+
+Every project, thread and file that comes from a request goes through the same plain-name check as the rest of the
+writers (`SLUG`, no leading dot, no folder part): a `..` project or thread never builds a path, and the instructions
+write only `<projects>/<project>/instrucciones.md`. The page needs no inline script for any of it: the browser alerts
+of a project are `new Notification` calls made by `app.js`, and every dynamic value is escaped.
+
+**Inheritance.** "Seguir desde la ficha" registers the parent before opening the new session (`POST /api/herencia`:
+note and kind, pinned, auto-accept and title come from `agent_session_meta`, the project and thread from the card), and
+the new session's first message ends in "Continúa la sesión <8 characters>". `projects/inheritance.mjs` ticks every 5
+seconds: the child is the session that carries the mark, is not the parent and started at most a minute before the
+registration; the attributes are copied, the child is assigned to the parent's project and thread (`assignChild` in
+`routes/projects.mjs`, which also seeds the scribe), and the entry moves from `pendientes` to `hechas` in
+`<data>/herencias.json`. A child that could not be written yet (database busy) stays pending and is retried.
+
+**Elevation.** A panel started from an administrator console would open VS Code, its own `claude` sessions and their
+terminals elevated. `config.mjs` `panelElevated` (`net session`, measured once) puts `elevated` in `/api/diagnostico`
+and the startup log warns; `scripts/panel.ps1` starts the panel through its scheduled task (RunLevel Limited) from an
+elevated console, and `automation/powershell/vscode-rescue.ps1` opens VS Code through `explorer.exe` when it is
+elevated (its answer has `elevado` and `abierto_sin_elevar`). See `known-issues.md`.
 
 ## Session states
 

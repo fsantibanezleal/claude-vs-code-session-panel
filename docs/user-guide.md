@@ -193,7 +193,9 @@ Cada sesión muestra cuánto cuesta volver a ella. La caché dura `cacheTtlMinut
 
 Cuando el contexto es grande, o la caché venció con más de 150k, el aviso ofrece **Seguir desde la ficha** (CLI o VS Code):
 hace «Terminar» (el escribano guarda el hilo) y abre una sesión nueva con el mensaje del hilo o de la ficha. Pide que la
-sesión tenga un proyecto asignado.
+sesión tenga un proyecto asignado. La sesión nueva **hereda** la nota y su tipo, si estaba fijada, el auto-aceptar, el
+título propio y el proyecto y el hilo de la anterior: el panel la reconoce por «Continúa la sesión …» en su primer
+mensaje y se lo copia en unos segundos (si no aparece en 2 horas, no hereda nada).
 
 ### Ordenar tu lista
 
@@ -260,6 +262,22 @@ pasar el cursor. Al asignar un chat a un proyecto sale del índice solo. Los cha
 
 Cada cambio en fichas e hilos queda en un historial (git) con quién lo hizo: tú, el panel o el escribano. Desde el
 historial puedes ver diferencias y **restaurar** una versión anterior.
+
+**Qué más muestra cada proyecto:**
+
+- **Hilos por estado**: _Te espera_ (un chat pide permiso o te hizo una pregunta), _Trabajando_, _Listo para revisión_
+  (su PR está abierto), _Aterrizando_ (su PR está aprobado), _Quieto_ y _Resuelto_. Un hilo se resuelve con el botón
+  ✓✓, solo cuando sus PR se completan, o tras 7 días sin actividad. El punto rojo en la lista cuenta los que te esperan.
+- **Próximos pasos con ▶**: arranca un paso como hilo nuevo, con nombre y objetivo ya puestos.
+- **Instrucciones del proyecto** (`instrucciones.md`): reglas fijas (convenciones, qué no tocar, cómo probar). No es el
+  estado y no se pierde al consolidar la ficha. Los chats nuevos del proyecto las reciben en su primer mensaje.
+- **Uso del mes**: cuánto costó cada proyecto e hilo (equivalente a la API).
+- **Avisos y perfil** del proyecto: elige si sus chats avisan como siempre, en cada turno o solo cuando te necesitan, y
+  qué modelo se sugiere para sus chats nuevos.
+- **Archivar**: oculta el proyecto y silencia sus avisos; se recupera desde el chip «Archivados».
+- **Errores y lo que se probó**: el escribano guarda en cada hilo qué falló, qué se intentó y qué hacer (incluye tus
+  correcciones) y, en la ficha, hasta 6 lecciones del proyecto en «No repetir». Los chats nuevos reciben el aviso de
+  revisarlas antes de proponer.
 
 ## Atajos de teclado
 

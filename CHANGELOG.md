@@ -101,6 +101,37 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **Seguir desde la ficha inherits the attributes** (`src/projects/inheritance.mjs`): the new session gets the note and
+  its kind, pinned, auto-accept, own title and the project and thread of the previous one (with the scribe seeded). The
+  panel registers the inheritance (`POST /api/herencia`, `<data>/herencias.json`, which survives a restart) and
+  recognises the child by "Continúa la sesión <8>" in its first message. It expires after 2 hours; a child that cannot
+  be written yet (database busy) is retried (upstream 302baab).
+- **Errors and what was tried**: the scribe keeps in each thread the section "Errores y lo que se probó (no repetir)"
+  (the literal error, the attempt, the result and what to do; it includes the person's corrections) and in the card
+  "No repetir" (up to 6 lessons of the project). The prompts of new chats ask to review them before proposing
+  (upstream 302baab).
+- **Projects v2** (what is useful of Claude Code Projects, without the cloud; upstream 03d684c, 302baab, a7bf41e):
+  - **Threads by state** (`src/projects/thread-states.mjs`): Te espera, Trabajando, Listo para revisión (open PR),
+    Aterrizando (approved PR), Quieto and Resuelto. Computed from the state of the thread's chats and the PRs they cite
+    (`integrations/git.mjs` `prInfo`, read only). The project list shows the counts and a red dot with the threads that
+    wait for you.
+  - **Resolve / reopen** a thread by hand (`proyecto.json` `hilos.<hilo>.resuelto|reabierto`). A thread also resolves
+    by itself when all its PRs complete (with no open chat), when the card says closed, or after 7 days without
+    activity; if one of its chats works again it leaves Resuelto. The resolved ones are folded.
+  - **Next steps with a play button**: each step of the card opens "Nuevo hilo" with name and goal already set.
+  - **Project instructions** (`<project>/instrucciones.md`, up to 16 000 characters): fixed rules apart from the state.
+    The scribe does not rewrite them; the prompts of Retomar, Seguir hilo, Nuevo hilo and "Seguir desde la ficha" cite
+    them. With history and restore. Writes are refused outside the project folder, like every other project write.
+  - **Usage of the month per project and thread** (`GET /api/flujos/costos?mes=`): cost equivalent to the API,
+    messages, USD per message and re-cache. A pill in the list and a card in the detail.
+  - **Alerts per project** (`proyecto.json` `avisos`): like the browser's, also every time a chat ends, or only when it
+    needs you. Archived projects do not alert. `GET /api/flujos/avisos`; the browser notifications need no inline script.
+  - **Archive a project** (`proyecto.json` `archivado`): it leaves the list (chip "Archivados") and its alerts go silent.
+  - **Default profile of the project** (`proyecto.json` `perfil`): wins over the suggestion by words when opening the
+    project's chats ("Nueva CLI" applies it; in VS Code it says which `/model` and `/effort` to set).
+  - `POST /api/flujos/hilo/estado`, `POST /api/flujos/ajustes`, `POST /api/flujos/instrucciones`; the PRs of the
+    sessions keep their URL. The Hilos por estado and Chats del proyecto cards are twice as wide when two columns fit.
+
 - **Loose chats** (`src/projects/unassigned.mjs`): the special project `sueltos` receives the chats no project took (not by
   assignment, name, story or origin session). When the scribe has no thread to summarize it writes one line per chat
   (topic and summary, with Haiku) in `sueltos/hilos/indice.md` and rebuilds the card as a map: chats grouped by topic and
