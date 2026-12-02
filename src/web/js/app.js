@@ -7,6 +7,7 @@ import { openDay } from "./day.js";
 import { clearDraft, setDraft } from "./drafts.js";
 import { errorMessage } from "./errors.js";
 import { icon, VIEW_ICON } from "./icons.js";
+import { initIncognito } from "./incognito.js";
 import { actionWhy, openVs } from "./open.js";
 import { answerPanel, followLive, initPanelCli, panelAction, sendToPanel } from "./panel-cli.js";
 import { initPerms, loadPerms, TOKEN } from "./permissions.js";
@@ -907,6 +908,7 @@ $("#scrim").addEventListener("click", () => {
 $("#drawer [data-close]").addEventListener("click", closeDrawer);
 $("#btn-hoy").addEventListener("click", openDay);
 initVscode();
+initIncognito();
 initPanelCli({
   current: () => current(),
   load: () => load(),

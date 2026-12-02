@@ -643,6 +643,22 @@ const FACTS = `(async () => {
     out.profile = [form.perfil.value, form.model.value, form.effort.value].join("/");
   }
   dlg?.close();
+  // Incognito chat: its button, its dialog with the panel-CLI choice (panel sessions on) and the mark put on the message.
+  out.incognitoButton = !!document.querySelector("#btn-incognito svg");
+  document.querySelector("#btn-incognito")?.click();
+  await wait(300);
+  const idlg = document.querySelector("#dlg-incognito");
+  const iform = document.querySelector("#incognito-form");
+  const icli = idlg?.querySelector("[data-inc=cli]");
+  out.incognitoDialog = !!idlg?.open && !!iform?.prompt && !!icli;
+  if (iform && icli) {
+    iform.prompt.value = "una pregunta privada";
+    icli.click();
+    await wait(300);
+    out.incognitoMark = document.querySelector("#nueva-form")?.prompt.value === "[incognito] una pregunta privada";
+  }
+  idlg?.close();
+  document.querySelector("#dlg-nueva")?.close();
   // The fixture session is a VS Code one: its detail offers "Pasar a CLI" (no claude runs in this fixture).
   document.querySelector(".item[data-id]")?.click();
   await wait(700);
@@ -661,11 +677,18 @@ const FACTS = `(async () => {
 // The same page with panel-owned sessions switched off: nothing of them shows and every button is the VS Code one.
 const FACTS_OFF = `(async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Incognito chat with panel sessions off: the button and the dialog stay, without the panel-CLI choice.
+  document.querySelector("#btn-incognito")?.click();
+  await wait(300);
+  const idlg = document.querySelector("#dlg-incognito");
+  const incognitoVs = !!document.querySelector("#btn-incognito svg") && !!idlg?.open && !!idlg.querySelector("[name=prompt]") && !idlg.querySelector("[data-inc=cli]");
+  idlg?.close();
   document.querySelector(".item[data-id]")?.click();
   await wait(700);
   const text = document.body.innerText;
   return {
     session: text.includes("Smoke check") || text.includes("Smoke session"),
+    incognitoVs,
     nuevaHidden: document.querySelector("#btn-nueva")?.hidden === true,
     noNuevaDialog: !document.querySelector("#dlg-nueva"),
     noPanelPill: !document.querySelector(".panelpill"),
@@ -712,7 +735,7 @@ async function frontEndProbe(port) {
   if (!page) return;
   const { at, problems: p } = page;
   const f =
-    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string } | null} */ (
+    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string } | null} */ (
       page.facts
     );
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
@@ -733,6 +756,11 @@ async function frontEndProbe(port) {
     "front end: the Nueva CLI button opens its dialog and the task profile follows the first message",
     at,
     (!!f?.nuevaVisible && !!f?.nuevaDialog && f?.profile === "implementacion/opusplan/medium") || JSON.stringify(f),
+  );
+  record(
+    "front end: the Incógnito button opens its dialog with the panel-CLI choice and the CLI path marks the message",
+    at,
+    (!!f?.incognitoButton && !!f?.incognitoDialog && !!f?.incognitoMark) || JSON.stringify(f),
   );
   record(
     "front end: a VS Code session offers Pasar a CLI next to VS Code (no claude runs in this fixture)",
@@ -780,6 +808,11 @@ async function frontEndOffProbe(env) {
       at,
       p.exceptions.length + p.console.length + p.failed.length + p.http.length === 0 ||
         list([...p.exceptions, ...p.console, ...p.failed, ...p.http]),
+    );
+    record(
+      "front end (panel sessions off): the Incógnito dialog opens with only the VS Code choice",
+      at,
+      !!f?.incognitoVs || JSON.stringify(f),
     );
     record(
       "front end (panel sessions off): no Nueva CLI, no CLI badge or button, the VS Code button stays",

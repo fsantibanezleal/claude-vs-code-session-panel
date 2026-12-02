@@ -87,8 +87,10 @@
  * @property {string} first_prompt
  * @property {string | null} note
  * @property {string | null} note_kind "bloqueo", "validacion", "listo", "info" or null
- * @property {"asignada" | "origen" | "nombre" | "us"} via
+ * @property {"asignada" | "origen" | "nombre" | "us" | "suelto"} via "suelto": in the "sueltos" project because no other took it
  * @property {number | null} [via_us] the linked story that brought it in (via "us")
+ * @property {string | null} [tema] "sueltos" only: the topic the index gives the chat (src/projects/unassigned.mjs)
+ * @property {string | null} [resumen] "sueltos" only: its one-line summary
  */
 
 /**
@@ -125,6 +127,7 @@
  * @property {Story[]} historias
  * @property {{ id: string, hilo?: string | null, asignada?: string | null }[]} asignadas chats assigned from the panel (proyecto.json)
  * @property {Story[]} us_detectadas stories the card or threads quote and that are not linked
+ * @property {true} [sueltos] the special project that gathers the chats no other project took; its `chats` are every chat of the index
  */
 
 /**
@@ -166,7 +169,12 @@
  * @property {HistoryStatus} historial
  * @property {string[]} etiquetas
  * @property {Choque[]} choques
- * @property {{ on: boolean, model: string, running: { sid: string, project: string, hilo: string, since: string } | null }} escriba
+ * @property {{ on: boolean, model: string, running: { sid: string, project: string, hilo: string, since: string } | null, sueltos: SueltosStatus }} escriba
+ */
+
+/**
+ * What the index of the chats without a project reports (src/projects/unassigned.mjs unassignedStatus).
+ * @typedef {{ chats: number, por_resumir: number, sin_resumir: number, antiguos: { at: string, sembrados: number } | null, costo_usd: number }} SueltosStatus
  */
 
 /**
@@ -181,8 +189,8 @@
 
 /**
  * Where a session belongs (src/projects/suggest.mjs suggestAssignments): its project (`via` says why) or, with no
- * project, the best suggestions.
- * @typedef {{ project: string, title: string, hilo: string | null, via: "asignada" | "origen" | "nombre" | "us" } | { project: null, sugerencias: Sugerencia[] }} Asignacion
+ * project, the best suggestions (an incognito chat has none: `incognito`).
+ * @typedef {{ project: string, title: string, hilo: string | null, via: "asignada" | "origen" | "nombre" | "us" } | { project: null, incognito?: true, sugerencias: Sugerencia[] }} Asignacion
  */
 
 /**
@@ -277,7 +285,7 @@
  * @property {true} ok
  * @property {boolean} [ya] a job for the session was already running
  * @property {string} sid
- * @property {"hilo" | "ficha" | "cerrar"} modo "hilo" (project and thread), "ficha" (project, no thread), "cerrar" (no project)
+ * @property {"hilo" | "ficha" | "cerrar" | "incognito"} modo "hilo" (project and thread), "ficha" (project, no thread), "cerrar" (no project), "incognito" (close and delete the local trace)
  * @property {string | null} project
  * @property {string | null} hilo
  * @property {string | null} hiloFile
@@ -285,7 +293,7 @@
  * @property {boolean} live
  * @property {boolean} [panel] the session is a panel-owned one: closing it closes its process, there is no tab
  * @property {boolean} cerrar
- * @property {"inicio" | "hilo" | "ficha" | "cerrar" | "listo" | "error"} paso
+ * @property {"inicio" | "hilo" | "ficha" | "cerrar" | "borrar" | "listo" | "error"} paso
  * @property {string | null} detalle
  * @property {string} inicio
  * @property {string | null} fin set when the job ended
@@ -293,11 +301,12 @@
  * @property {{ ok: boolean, result?: string, reason?: string } | null} [ficha_result] src/projects/scribe.mjs consolidateCard
  * @property {{ ok: boolean, reason?: string } | null} [cerrar_result] src/automation/actions.mjs closeSession
  * @property {boolean} [archivada]
+ * @property {{ ok: boolean, sid: string, borrados: string[], failed: string[], reason?: string } | null} [borrar_result] src/sessions/incognito.mjs deleteTrace (incognito mode)
  */
 
 /**
  * POST /api/flujos/sesion/terminar and GET /api/flujos/sesion/<id>/terminar: the job, or why there is none
- * (finishSession: "session_invalida", "not_found", "sin_proyecto" when only saving a session with no project;
+ * (finishSession: "session_invalida", "not_found", "sin_proyecto" when only saving a session with no project, "incognito" when only saving an incognito chat;
  * finishStatus: "sin_proceso").
  * @typedef {FinishJob | Failure} FinishReply
  */

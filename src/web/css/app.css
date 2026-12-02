@@ -3424,6 +3424,11 @@ mark {
 .pj-hrow.on {
   background: var(--hover);
 }
+/* «sueltos»: every chat of the index, scrollable */
+.pj-chatlist {
+  max-height: 460px;
+  overflow-y: auto;
+}
 .pj-hrow .muted {
   overflow: hidden;
   text-overflow: ellipsis;

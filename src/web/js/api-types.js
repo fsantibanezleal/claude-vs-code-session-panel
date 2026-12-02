@@ -76,6 +76,7 @@
  * @property {number | null} transcript_mb
  * @property {string | null} transcript_path
  * @property {boolean} hooks_active
+ * @property {boolean} incognito the first message starts with "[incognito]": kept out of projects and the scribe, deleted once closed (src/sessions/incognito.mjs)
  * @property {RepoClash[]} [repo_choques] added by /api/sesiones and /api/sesiones/<id>/fila
  * @property {AutoAcceptEvent | null} [auto_last] set by the page after each poll (app.js load): the latest auto-accept outcome
  * @property {number | null} [context_tokens] what the conversation occupies in the context window at its last call (src/sessions/collect.mjs)
