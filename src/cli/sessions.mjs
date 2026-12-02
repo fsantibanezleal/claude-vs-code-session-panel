@@ -16,6 +16,8 @@
  *       reiniciar exige --si (corta los turnos en curso); --force reinicia aunque haya una ventana sana
  *   claude-sessions terminar <id>          «Terminar» del panel: cierra la pestaña y guarda en segundo plano
  *       --sin-cerrar                       guarda sin cerrar la pestaña (necesita el panel corriendo)
+ *   claude-sessions pendientes | responder | enviar | archivar | hilo | nueva | derivar
+ *                                          act on the running panel (actions.mjs; Jarvis uses them)
  *   claude-sessions ayuda
  *
  * Codigos de salida: 0 ok o nada que atender · 1 error · 2 uso incorrecto · 3 hay algo que atender
@@ -23,7 +25,8 @@
  *
  * The code: args.mjs (command line, out, fail), summary.mjs (the session summary), commands.mjs (the other commands).
  */
-import { sub } from "./args.mjs";
+import { action } from "./actions.mjs";
+import { ACTION_COMMANDS, sub } from "./args.mjs";
 import { card, clashes, finish, projects, vscode } from "./commands.mjs";
 import { summary } from "./summary.mjs";
 
@@ -36,6 +39,15 @@ function usage() {
   ficha <proyecto>                                                  texto de la ficha
   vscode [estado|mostrar|reiniciar --si [--force]]                  VS Code oculto o «fantasma»
   terminar <id> [--sin-cerrar]                                      «Terminar» del panel (necesita el panel corriendo)
+
+Acciones sobre el panel en marcha:
+  pendientes                                                        permisos y preguntas que esperan decisión
+  responder <id> --aprobar | --rechazar | --opcion "<etiqueta>"     responde un permiso o una pregunta
+  enviar <id> <texto…>                                              escribe en un chat abierto (panel o VS Code)
+  archivar <id> [--no]                                              archiva o desarchiva un chat
+  hilo <proyecto> <hilo> --resuelto | --reabrir                     marca un hilo
+  nueva <texto…> --cwd <dir> [--model m] [--effort e] [--modo m]    sesión del panel (CLI)
+  derivar <texto…> [--lanzar [--opcion N | --todas]]                el Jefe: a qué proyecto/hilo/chat va; --lanzar lo lanza
 
 Salida: 0 ok · 1 error · 2 uso incorrecto · 3 hay algo que atender (choque, VS Code oculto)
 `);
@@ -63,5 +75,6 @@ switch (sub) {
     await finish();
     break;
   default:
-    await summary();
+    if (ACTION_COMMANDS.includes(sub)) await action(sub);
+    else await summary();
 }
