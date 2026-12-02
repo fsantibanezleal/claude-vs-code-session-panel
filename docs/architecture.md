@@ -59,7 +59,8 @@ src/
     manager.mjs               the processes, the stream-json protocol, the registry table in panel.db, closeAll
     engine.mjs                which engine drives each session; translates a panel session into the row and pending formats
     escalation.mjs            verifiable tasks: a verification command after each turn, effort then model escalation
-  projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish,
+  projects/                   model (read), changes (write), history (git), scribe (claude -p), learnings (No repetir
+                              and Reglas aprendidas: prompts, answer parsing and section edits), suggest, finish,
                               unassigned (the "sueltos" index of the chats without a project),
                               thread-states (the state of each thread), inheritance (attributes of a continued session)
   automation/                 everything that touches VS Code's UI
@@ -261,6 +262,20 @@ same commit (`changes.writeFilesByScribe`), and a topic map is asked for when no
 seeds the old chats outside the 7 day window; a chat assigned to a project, or whose transcript is gone, leaves the index.
 The texts of the index, the card and the prompts are Spanish, like every project file.
 
+**Learnings.** `projects/learnings.mjs` is pure (no model, no disk): it builds the prompts, reads the model's JSON answer
+and edits the text. `scribe.mjs` makes the call, with less priority than the threads and more than "sueltos": per
+project chat (never an incognito one or an archived project) it reads the transcript about every 40 KB of new text (or
+when the chat is closed, from 2 KB), asks Haiku and writes in one commit with actor `escriba` (`changes.writeFilesByScribe`,
+action `aprendizajes`). Errors of the main session (no thread) go to the "No repetir" section of `ficha.md`, up to 6 lines
+(a thread already keeps its own in "Errores y lo que se probó"); rules the user said explicitly go to "Reglas aprendidas"
+of `instrucciones.md`, up to 5 per pass: lines are only added, deduplicated against the whole file, the file is created on
+the first rule, and the hand-written text never changes. The answer is untrusted: a malformed one writes nothing and the
+chat is retried after 5 minutes, and a pass is skipped (redone later) when either file changed while the model worked.
+"Terminar" runs one final pass for its session after saving (`finish.mjs`, `learnSession`); a failure there never fails
+it. `POST /api/flujos/instrucciones/proponer` (`{ project }`) answers a draft of `instrucciones.md` built from the card,
+the six latest threads and the current text (`proposeInstructions`); it saves nothing, the editor's "Proponer" button
+puts it in the textarea and only "Guardar" writes it.
+
 ## Projects v2: thread states, instructions, settings, costs, inheritance
 
 **Thread state.** `projects/thread-states.mjs` (pure functions, no disk) gives each thread of `GET /api/flujos` an
@@ -275,7 +290,8 @@ again after a manual mark reopens it.
 **`proyecto.json` fields** (written only when set, so the file is unchanged for projects that do not use them):
 `hilos` (the marks above), `archivado` (the day), `avisos` (`normal`, `turnos`, `solo_input`), `perfil` (a task profile
 id). `readMeta` validates each one and falls back to its default. `instrucciones.md` sits next to `ficha.md`: the
-project's fixed rules, up to 16 000 characters (`limits.instrucciones`), never rewritten by the scribe, saved only if its
+project's fixed rules, up to 16 000 characters (`limits.instrucciones`), changed by the scribe only by adding lines to its
+"## Reglas aprendidas" section (see "Learnings" below), saved only if its
 mtime is the one the editor opened (`cambio_en_disco` otherwise), deleted by saving empty text, and in the history and
 restore like the card. Its text is asked apart (`GET /api/flujos/texto?file=@instrucciones`: `@` is outside the alphabet
 of a thread file name, so it can never name one).

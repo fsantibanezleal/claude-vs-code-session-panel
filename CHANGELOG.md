@@ -110,6 +110,15 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   (the literal error, the attempt, the result and what to do; it includes the person's corrections) and in the card
   "No repetir" (up to 6 lessons of the project). The prompts of new chats ask to review them before proposing
   (upstream 302baab).
+- **The scribe learns rules and errors from the project chats** (`src/projects/learnings.mjs`; upstream 38a6927): about
+  every 40 KB of a chat (or when it closes) it reads what is new and adds the main session's errors to "No repetir" in
+  the card and the rules the person said explicitly ("siempre…", "no toques…", "usa X") to "## Reglas aprendidas" in
+  `instrucciones.md`. Lines are only added (deduplicated, dated, with the chat), the hand-written text never changes, a
+  malformed model answer writes nothing, and each pass is one commit with actor `escriba`. "Terminar" runs a last pass
+  after saving; a failure there does not fail it (upstream 38a6927).
+- **Proponer instructions** (`POST /api/flujos/instrucciones/proponer` and a button in the instructions editor): the
+  scribe drafts `instrucciones.md` from the card, the latest threads and the current text; it is saved only when the
+  person presses Guardar (upstream 38a6927).
 - **Projects v2** (what is useful of Claude Code Projects, without the cloud; upstream 03d684c, 302baab, a7bf41e):
   - **Threads by state** (`src/projects/thread-states.mjs`): Te espera, Trabajando, Listo para revisión (open PR),
     Aterrizando (approved PR), Quieto and Resuelto. Computed from the state of the thread's chats and the PRs they cite
@@ -120,7 +129,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
     activity; if one of its chats works again it leaves Resuelto. The resolved ones are folded.
   - **Next steps with a play button**: each step of the card opens "Nuevo hilo" with name and goal already set.
   - **Project instructions** (`<project>/instrucciones.md`, up to 16 000 characters): fixed rules apart from the state.
-    The scribe does not rewrite them; the prompts of Retomar, Seguir hilo, Nuevo hilo and "Seguir desde la ficha" cite
+    The scribe only adds to "Reglas aprendidas" (upstream 38a6927); the prompts of Retomar, Seguir hilo, Nuevo hilo and "Seguir desde la ficha" cite
     them. With history and restore. Writes are refused outside the project folder, like every other project write.
   - **Usage of the month per project and thread** (`GET /api/flujos/costos?mes=`): cost equivalent to the API,
     messages, USD per message and re-cache. A pill in the list and a card in the detail.
