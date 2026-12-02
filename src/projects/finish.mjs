@@ -10,6 +10,8 @@
  *                      ese hilo en ficha.md.
  *        modo "ficha"  (proyecto sin hilo, la sesion principal): el escribano integra lo reciente de la conversacion
  *                      directamente en ficha.md.
+ *        En los dos modos, al final una pasada de aprendizajes (learnings.mjs): reglas que dijo el usuario a
+ *                      instrucciones.md y, en la principal, sus errores a «No repetir». No es fatal.
  *        modo "cerrar" (sin proyecto): solo se cierra y archiva; no hay donde guardar.
  *        modo "incognito" (primer mensaje «[incognito]»): se cierra y se borra su rastro local (sessions/incognito.mjs);
  *                      no se archiva (la sesion desaparece) ni se guarda nada.
@@ -24,7 +26,7 @@ import { manager } from "../panel-cli/manager.mjs";
 import { deleteTrace } from "../sessions/incognito.mjs";
 import { collectSessions, isIncognito, setSessionMeta } from "../sessions/index.mjs";
 import { listProjects } from "./model.mjs";
-import { consolidateCard, forceSession, refresh, sessionScribeStatus } from "./scribe.mjs";
+import { consolidateCard, forceSession, learnSession, refresh, sessionScribeStatus } from "./scribe.mjs";
 import { suggestAssignments } from "./suggest.mjs";
 
 /**
@@ -33,6 +35,7 @@ import { suggestAssignments } from "./suggest.mjs";
  * @typedef {{ sid: string, modo: "hilo" | "ficha" | "cerrar" | "incognito", project: string | null, hilo: string | null, hiloFile: string | null,
  *   transcript: string | null, live: boolean, panel?: boolean, cerrar: boolean, paso: string, detalle: string | null, inicio: string,
  *   fin: string | null, error: string | null, hilo_result?: string | null, ficha_result?: import("./scribe.mjs").CardResult,
+ *   aprendizajes_result?: import("./scribe.mjs").LearnResult,
  *   cerrar_result?: unknown, archivada?: boolean, borrar_result?: import("../sessions/incognito.mjs").TraceResult }} FinishJob
  */
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
@@ -140,7 +143,8 @@ const fallaFicha = (f) =>
  *   deleteTrace?: (sid: string, transcript: string | null) => import("../sessions/incognito.mjs").TraceResult,
  *   pause?: (ms: number) => Promise<void>,
  *   saveThread: (job: FinishJob) => Promise<void>,
- *   consolidateCard: (project: string, hiloFile: string | null, opts: { sid: string, transcript?: string | null }) => Promise<import("./scribe.mjs").CardResult> }} FinishDeps
+ *   consolidateCard: (project: string, hiloFile: string | null, opts: { sid: string, transcript?: string | null }) => Promise<import("./scribe.mjs").CardResult>,
+ *   learnSession?: (sid: string, opts: { project: string, hilo: string | null, transcript: string }) => Promise<import("./scribe.mjs").LearnResult> }} FinishDeps
  */
 
 /** @type {FinishDeps} */
@@ -149,6 +153,7 @@ const realDeps = {
   setSessionMeta,
   saveThread: pasoHilo,
   consolidateCard,
+  learnSession,
   deleteTrace: (sid, transcript) => deleteTrace(sid, { transcript, isPanelOwned: (s) => isPanelSession(s) }),
   pause: sleep,
 };
@@ -201,6 +206,20 @@ export async function runFinish(job, deps = realDeps) {
       job.detalle = "actualizando la ficha con la conversación";
       job.ficha_result = await deps.consolidateCard(job.project, null, { sid: job.sid, transcript: job.transcript });
       if (!job.ficha_result.ok) throw new Error(fallaFicha(job.ficha_result));
+    }
+    if ((job.modo === "hilo" || job.modo === "ficha") && job.project && job.transcript && deps.learnSession) {
+      // Rules the user said go to instrucciones.md; in the main session its errors also go to "No repetir". Not fatal.
+      job.paso = "aprendizajes";
+      job.detalle = "reglas y errores para los próximos chats";
+      try {
+        job.aprendizajes_result = await deps.learnSession(job.sid, {
+          project: job.project,
+          hilo: job.hilo,
+          transcript: job.transcript,
+        });
+      } catch (e) {
+        job.aprendizajes_result = { ok: false, reason: errorMessage(e) };
+      }
     }
     job.paso = "listo";
     job.detalle = null;

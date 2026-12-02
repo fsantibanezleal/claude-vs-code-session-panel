@@ -206,7 +206,7 @@ export function readMeta(slug) {
 }
 /** @type {AlertMode[]} The alert modes of a project: normal = the browser's own; turnos = also whenever a chat ends a turn; solo_input = only when it needs you. */
 export const ALERT_MODES = ["normal", "turnos", "solo_input"];
-/** The project's fixed rules (the scribe does not rewrite them); the prompts of new chats cite them. */
+/** The project's fixed rules. The scribe only ADDS to "## Reglas aprendidas"; the rest is by hand. The prompts of new chats cite them. */
 export const INSTRUCTIONS_FILE = "instrucciones.md";
 const SID_RE = /^[0-9a-f-]{36}$/i;
 const AB = /\bAB#(\d{4,7})\b/g;

@@ -9,7 +9,9 @@
  *
  * Estado: <flujos>/.escriba.json  ·  Copias previas: <flujos>/<proyecto>/.escriba/<hilo>/<fecha>.md (ultimas 10)
  * Cada escritura queda ademas en el historial git de flujos/ con actor "escriba" (changes.writeThreadByScribe).
- * Cuando no hay hilos por resumir, mantiene el indice de los chats sin proyecto (unassigned.mjs).
+ * Con menos prioridad que los hilos, lee los chats de cada proyecto para sus aprendizajes (learnings.mjs): errores
+ * de la sesion principal -> «No repetir» de la ficha; reglas que dijo el usuario -> «Reglas aprendidas» de
+ * instrucciones.md. Cuando no queda nada de eso, mantiene el indice de los chats sin proyecto (unassigned.mjs).
  * Configuracion: config.SCRIBE (PANEL_SCRIBE=0 o scribe.enabled=false lo apaga; scribe.model, scribe.claudeExe, scribe.cwd).
  */
 import { spawn } from "node:child_process";
@@ -17,10 +19,22 @@ import fs from "node:fs";
 import path from "node:path";
 import { SCRIBE } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
-import { collectSessions } from "../sessions/index.mjs";
-import { localMinute } from "../sessions/text.mjs";
-import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
-import { LIMITS, listProjects, PROJECTS_DIR } from "./model.mjs";
+import { collectSessions, isIncognito } from "../sessions/index.mjs";
+import { localDay, localMinute } from "../sessions/text.mjs";
+import { releaseReservation, writeCardByScribe, writeFilesByScribe, writeThreadByScribe } from "./changes.mjs";
+import {
+  applyDontRepeat,
+  applyRules,
+  buildLearningsPrompt,
+  buildProposalPrompt,
+  bullets,
+  cleanProposal,
+  LEARNINGS_SYSTEM,
+  PROPOSAL_SYSTEM,
+  parseLearnings,
+  RULES_SECTION,
+} from "./learnings.mjs";
+import { INSTRUCTIONS_FILE, LIMITS, listProjects, PROJECTS_DIR, UNASSIGNED } from "./model.mjs";
 import { unassignedChats, unassignedStatus, unassignedStep } from "./unassigned.mjs";
 
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
@@ -33,7 +47,14 @@ import { unassignedChats, unassignedStatus, unassignedStep } from "./unassigned.
  *   result?: string, last_run?: string, chars?: number, alive?: boolean, title?: string | null, was_alive?: boolean,
  *   released?: number, closed_at?: string, seeded?: string }} ScribeItem
  */
-/** @typedef {{ created_at: string, last_error?: string, items: Record<string, ScribeItem>, fichas?: Record<string, number> }} ScribeState fichas: per session, the transcript offset up to which the card integrated the main conversation. */
+/**
+ * What the scribe remembers of one project chat for its learnings (.escriba.json, `aprend`).
+ * @typedef {{ project: string, hilo?: string | null, offset: number, size?: number, status?: string, error?: string | null,
+ *   retry_at?: number | null, last_try?: string, cost_usd?: number, last_run?: string, result?: string, ultimo?: string | null }} LearnItem
+ */
+/** @typedef {{ created_at: string, last_error?: string, items: Record<string, ScribeItem>, fichas?: Record<string, number>, aprend?: Record<string, LearnItem>, aprend_desde?: string }} ScribeState fichas: per session, the transcript offset up to which the card integrated the main conversation; aprend: per project chat, how far its learnings were read (aprend_desde: when that began). */
+/** @typedef {{ ok: true, result: string, no_repetir?: number, reglas?: number, cost?: number } | { ok: false, reason: string, error?: string }} LearnResult What one learnings pass answered. */
+/** @typedef {{ ok: true, markdown: string, chars: number, cost: number } | { ok: false, reason: string, error?: string }} ProposalResult proposeInstructions()'s outcome (POST /api/flujos/instrucciones/proponer). */
 /**
  * One session to summarize into one thread.
  * @typedef {{ sid: string, s: SessionRow, project: string, hilo: string, hiloFile: string, transcript: string,
@@ -55,6 +76,8 @@ const TICK_MS = 20_000,
   MAX_DELTA = 60_000,
   BACKOFF_MS = 5 * 60_000,
   KEEP = 10;
+// Learnings: one pass for about every APR_MIN_BYTES of transcript (or when the chat closes), not on every turn.
+const APR_MIN_BYTES = 40_000;
 const BUSY_STATES = new Set(["trabajando", "necesita_input"]);
 
 /** @type {ScribeState} */
@@ -208,6 +231,17 @@ function readDelta(file, offset) {
 }
 
 // ---------- llamada a Haiku ----------
+/** @type {((prompt: string, system: string, timeoutMs: number) => Promise<RunResult>) | null} */
+let modelOverride = null;
+/**
+ * Test seam: answers every model call of the scribe with `fn` (null puts the real `claude -p` back), so the tests
+ * never start the real CLI.
+ * @param {((prompt: string, system: string, timeoutMs: number) => Promise<RunResult>) | null} fn
+ */
+export function setModelForTests(fn) {
+  modelOverride = fn;
+}
+
 const SYSTEM = `Eres el escribano de un pseudoproyecto de trabajo. Mantienes al dia la bitacora de UN hilo a partir de lo nuevo de una conversacion entre el usuario y Claude Code. Escribes en espanol, conciso, con datos literales. Nunca inventas ni deduces.`;
 
 /** @param {{ project: string, hilo: string, sid: string, transcript: string, current: string, delta: string }} args */
@@ -253,6 +287,7 @@ ${delta}
  * @returns {Promise<RunResult>}
  */
 function runClaude(prompt, system = SYSTEM, timeoutMs = 180_000) {
+  if (modelOverride) return modelOverride(prompt, system, timeoutMs);
   return new Promise((resolve) => {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(
@@ -501,8 +536,8 @@ export async function tick() {
       forced.delete(next.sid);
       await processOne(next);
     }
-    // No thread to summarize: the index of the chats without a project (unassigned.mjs).
-    else
+    // No thread to summarize: one learnings pass, else the index of the chats without a project (unassigned.mjs).
+    else if (!(await learningStep(flujos, sessions)))
       await unassignedStep(sessions, flujos, {
         runClaude,
         readDelta,
@@ -664,7 +699,25 @@ export function recentConversation(sid, transcript) {
   } catch {
     return { ok: false, reason: "sin_transcripcion" };
   }
-  let off = state.fichas?.[sid] ?? Math.max(0, size - RECENT_SPAN_BYTES);
+  const r = readFrom(transcript, state.fichas?.[sid] ?? Math.max(0, size - RECENT_SPAN_BYTES));
+  return r ? { ok: true, ...r } : { ok: false, reason: "sin_transcripcion" };
+}
+
+/**
+ * Reads the transcript from `offset` to its end (the last MAX_DELTA characters when there is more), or null when it
+ * cannot be read.
+ * @param {string} transcript
+ * @param {number} offset
+ * @returns {{ texto: string, next: number, size: number } | null}
+ */
+function readFrom(transcript, offset) {
+  let size = 0;
+  try {
+    size = fs.statSync(transcript).size;
+  } catch {
+    return null;
+  }
+  let off = offset;
   let texto = "";
   for (let i = 0; i < 200 && off < size; i++) {
     const d = readDelta(transcript, off);
@@ -673,7 +726,7 @@ export function recentConversation(sid, transcript) {
     if (texto.length > MAX_DELTA) texto = texto.slice(-MAX_DELTA);
     off = d.next;
   }
-  return { ok: true, texto, next: off, size };
+  return { texto, next: off, size };
 }
 /**
  * @param {string} sid
@@ -834,6 +887,271 @@ export async function consolidateCard(project, hiloFile, { sid = "", transcript 
     );
     if (conv?.ok) markCard(sid, conv.next);
     return { ok: true, result: "escrita", chars: md.length, over: md.length > LIMITS.ficha, cost: r.cost };
+  } finally {
+    running = null;
+  }
+}
+
+// ---------- learnings: "No repetir" (main session) and "Reglas aprendidas" (every chat of the project) ----------
+/**
+ * @param {string} p
+ * @returns {{ text: string | null, mtime: number }} the file's text (null when missing) and its modification time
+ */
+function readWithMtime(p) {
+  try {
+    return { text: fs.readFileSync(p, "utf8").replace(/\r/g, ""), mtime: fs.statSync(p).mtimeMs };
+  } catch {
+    return { text: null, mtime: 0 };
+  }
+}
+
+/**
+ * One learnings pass for a chat: reads what is new from state.aprend[sid], asks Haiku for the errors (main session
+ * only) and the explicit rules, and writes the card and/or the instructions in one commit of the scribe. A malformed
+ * answer writes nothing and the chat is tried again after BACKOFF_MS.
+ * @param {{ sid: string, project: string, hilo: string | null, transcript: string }} chat
+ * @returns {Promise<LearnResult>}
+ */
+async function learnChat({ sid, project, hilo, transcript }) {
+  state.aprend ??= {};
+  state.aprend[sid] ??= { project, offset: 0 };
+  const it = state.aprend[sid];
+  const d = readFrom(transcript, it.offset ?? 0);
+  if (!d) return { ok: false, reason: "sin_transcripcion" };
+  Object.assign(it, { project, hilo, size: d.size });
+  if (d.texto.trim().length < 200) {
+    it.offset = d.next;
+    saveState();
+    return { ok: true, result: "nada" };
+  }
+  const base = path.join(PROJECTS_DIR, project);
+  const fichaPath = path.join(base, "ficha.md");
+  const instrPath = path.join(base, INSTRUCTIONS_FILE);
+  const f0 = readWithMtime(fichaPath);
+  const i0 = readWithMtime(instrPath);
+  if (f0.text == null) return { ok: false, reason: "sin_ficha" };
+  const principal = !hilo;
+  const fecha = localDay();
+  const r = await runClaude(
+    buildLearningsPrompt({
+      project,
+      sid,
+      principal,
+      noRepetir: bullets(f0.text, "No repetir"),
+      reglas: bullets(i0.text ?? "", RULES_SECTION),
+      texto: d.texto,
+      fecha,
+    }),
+    LEARNINGS_SYSTEM,
+    180_000,
+  );
+  it.last_try = new Date().toISOString();
+  if (!r.ok) {
+    Object.assign(it, { status: "error", error: r.error, retry_at: Date.now() + BACKOFF_MS });
+    saveState();
+    return { ok: false, reason: "modelo", error: r.error };
+  }
+  it.cost_usd = Math.round(((it.cost_usd ?? 0) + r.cost) * 1e6) / 1e6;
+  const a = parseLearnings(r.text);
+  if (!a.ok) {
+    Object.assign(it, { status: "error", error: a.reason, retry_at: Date.now() + BACKOFF_MS });
+    saveState();
+    return { ok: false, reason: a.reason };
+  }
+  /** @type {{ rel: string, text: string }[]} */
+  const files = [];
+  /** @type {string[]} */
+  const det = [];
+  const ficha1 = principal ? applyDontRepeat(f0.text, a.no_repetir) : null;
+  if (ficha1) {
+    files.push({ rel: "ficha.md", text: ficha1.endsWith("\n") ? ficha1 : `${ficha1}\n` });
+    det.push(`no repetir ${a.no_repetir?.length ?? 0}`);
+  }
+  const instr1 = a.reglas.length
+    ? applyRules(i0.text, a.reglas, { project, fecha, sid, max: LIMITS.instrucciones })
+    : null;
+  if (instr1) {
+    files.push({ rel: INSTRUCTIONS_FILE, text: instr1.text });
+    det.push(`${instr1.added} regla(s)`);
+  }
+  if (files.length) {
+    // Another writer changed the files while the model worked: it is redone next pass (the offset does not move).
+    if (readWithMtime(fichaPath).mtime !== f0.mtime || readWithMtime(instrPath).mtime !== i0.mtime) {
+      Object.assign(it, { status: "reintento", error: "cambio en disco" });
+      saveState();
+      return { ok: false, reason: "cambio_en_disco" };
+    }
+    if (ficha1) backup(project, "_ficha.md", f0.text);
+    const w = writeFilesByScribe(
+      project,
+      files,
+      "aprendizajes",
+      `chat ${sid.slice(0, 8)} · ${det.join(" · ")} · US$ ${r.cost.toFixed(4)}`,
+    );
+    if (!w.ok) return { ok: false, reason: w.reason };
+  }
+  Object.assign(it, {
+    offset: d.next,
+    status: "ok",
+    error: null,
+    retry_at: null,
+    last_run: new Date().toISOString(),
+    result: files.length ? "escrito" : "sin_cambios",
+    ultimo: det.join(" · ") || null,
+  });
+  saveState();
+  return {
+    ok: true,
+    result: files.length ? "escrito" : "sin_cambios",
+    no_repetir: ficha1 ? (a.no_repetir?.length ?? 0) : 0,
+    reglas: instr1?.added ?? 0,
+    cost: r.cost,
+  };
+}
+
+/**
+ * Picks the project chat with the most pending learnings and runs one pass over it. True when it processed one.
+ * Incognito chats and archived projects are never read.
+ * @param {ProjectsList} flujos
+ * @param {SessionRow[]} sessions
+ * @returns {Promise<boolean>}
+ */
+async function learningStep(flujos, sessions) {
+  state.aprend ??= {};
+  const byId = new Map(sessions.map((s) => [s.session_id, s]));
+  state.aprend_desde ??= new Date().toISOString();
+  const createdMs = Date.parse(state.aprend_desde);
+  /** @type {{ sid: string, project: string, hilo: string | null, transcript: string, pending: number } | null} */
+  let best = null;
+  let changed = false;
+  for (const p of flujos.projects) {
+    if (p.slug === UNASSIGNED || p.archivado) continue;
+    for (const c of p.chats ?? []) {
+      const s = byId.get(c.session_id);
+      if (!s?.transcript_path || isIncognito(s)) continue;
+      let size = 0;
+      try {
+        size = fs.statSync(s.transcript_path).size;
+      } catch {
+        continue;
+      }
+      let it = state.aprend[c.session_id];
+      if (!it) {
+        // Chats that already existed when this was switched on start from their end ("Terminar" integrates the earlier part on request).
+        const started = Date.parse(s.started_at ?? s.last_activity ?? "0");
+        it = state.aprend[c.session_id] = { project: p.slug, offset: started && started >= createdMs ? 0 : size };
+        changed = true;
+      }
+      const pending = size - (it.offset ?? 0);
+      const idle = (Date.now() - Date.parse(s.last_activity ?? "0")) / 1000;
+      const ready =
+        (!it.retry_at || Date.now() > it.retry_at) &&
+        (!s.pid ? pending >= MIN_BYTES * 5 : pending >= APR_MIN_BYTES && !BUSY_STATES.has(s.state) && idle >= IDLE_S);
+      if (ready && (!best || pending > best.pending))
+        best = {
+          sid: c.session_id,
+          project: p.slug,
+          hilo: c.hilo ?? null,
+          transcript: s.transcript_path,
+          pending,
+        };
+    }
+  }
+  if (changed) saveState();
+  if (!best) return false;
+  running = {
+    sid: best.sid,
+    project: best.project,
+    hilo: `${best.hilo ?? "(principal)"} → aprendizajes`,
+    since: new Date().toISOString(),
+  };
+  try {
+    await learnChat(best);
+  } finally {
+    running = null;
+  }
+  return true;
+}
+
+/**
+ * "Terminar": a learnings pass of that session without waiting for the threshold (it waits for the scribe's turn).
+ * @param {string} sid
+ * @param {{ project?: string, hilo?: string | null, transcript?: string | null }} [opts]
+ * @returns {Promise<LearnResult>}
+ */
+export async function learnSession(sid, { project, hilo = null, transcript } = {}) {
+  if (!SCRIBE_ON) return { ok: false, reason: "escriba_apagado" };
+  if (!sid || !project || !transcript) return { ok: false, reason: "parametros" };
+  const t0 = Date.now();
+  while ((running || ticking) && Date.now() - t0 < 240_000) await sleep(500);
+  if (running || ticking) return { ok: false, reason: "escriba_ocupado" };
+  state.aprend ??= {};
+  // A session never seen: its last stretch is taken (the same the card consolidation looks at).
+  if (!state.aprend[sid]) {
+    let size = 0;
+    try {
+      size = fs.statSync(transcript).size;
+    } catch {}
+    state.aprend[sid] = { project, offset: Math.max(0, size - RECENT_SPAN_BYTES) };
+  }
+  running = { sid, project, hilo: `${hilo ?? "(principal)"} → aprendizajes`, since: new Date().toISOString() };
+  try {
+    return await learnChat({ sid, project, hilo, transcript });
+  } finally {
+    running = null;
+  }
+}
+
+/**
+ * "Proponer": a draft of instrucciones.md from the card, the threads and the current instructions. Saves nothing.
+ * @param {string} project
+ * @returns {Promise<ProposalResult>}
+ */
+export async function proposeInstructions(project) {
+  if (!SCRIBE_ON) return { ok: false, reason: "escriba_apagado" };
+  const base = path.join(PROJECTS_DIR, project);
+  /** @type {string} */
+  let ficha;
+  try {
+    ficha = fs.readFileSync(path.join(base, "ficha.md"), "utf8").replace(/\r/g, "");
+  } catch {
+    return { ok: false, reason: "sin_ficha" };
+  }
+  let actual = "";
+  try {
+    actual = fs.readFileSync(path.join(base, INSTRUCTIONS_FILE), "utf8").replace(/\r/g, "");
+  } catch {}
+  /** @type {{ nombre: string, texto: string, m: number }[]} */
+  let hilos = [];
+  try {
+    hilos = fs
+      .readdirSync(path.join(base, "hilos"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => {
+        const p = path.join(base, "hilos", f);
+        return {
+          nombre: f.replace(/\.md$/, ""),
+          texto: fs.readFileSync(p, "utf8").replace(/\r/g, ""),
+          m: fs.statSync(p).mtimeMs,
+        };
+      })
+      .sort((a, b) => b.m - a.m)
+      .slice(0, 6);
+  } catch {}
+  const t0 = Date.now();
+  while ((running || ticking) && Date.now() - t0 < 240_000) await sleep(500);
+  if (running || ticking) return { ok: false, reason: "escriba_ocupado" };
+  running = { sid: "instrucciones", project, hilo: "→ propuesta de instrucciones", since: new Date().toISOString() };
+  try {
+    const r = await runClaude(
+      buildProposalPrompt({ project, ficha, hilos, actual, max: LIMITS.instrucciones }),
+      PROPOSAL_SYSTEM,
+      240_000,
+    );
+    if (!r.ok) return { ok: false, reason: "modelo", error: r.error };
+    const markdown = cleanProposal(r.text, project);
+    if (markdown.length < 80) return { ok: false, reason: "respuesta_no_valida" };
+    return { ok: true, markdown, chars: markdown.length, cost: r.cost };
   } finally {
     running = null;
   }

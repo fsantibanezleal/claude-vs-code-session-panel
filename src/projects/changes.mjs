@@ -661,8 +661,8 @@ export function writeCardByScribe(project, markdown, detalle = "") {
 }
 
 /**
- * Escritura del escribano de «sueltos» (unassigned.mjs): varios archivos del proyecto en un solo commit. Solo la ficha y
- * archivos de hilos/ con un nombre simple; lo demas se ignora.
+ * Escritura del escribano en varios archivos del proyecto en un solo commit («sueltos» y aprendizajes). Solo la ficha,
+ * instrucciones.md y archivos de hilos/ con un nombre simple; lo demas se ignora.
  * @param {unknown} project
  * @param {{ rel: string, text: string }[]} files
  * @param {string} accion the action recorded in the history
@@ -676,7 +676,7 @@ export function writeFilesByScribe(project, files, accion, detalle = "") {
   /** @type {string[]} */
   const paths = [];
   for (const { rel, text } of files) {
-    const m = rel.match(/^(?:ficha\.md|hilos\/(\S+\.md))$/);
+    const m = rel.match(/^(?:ficha\.md|instrucciones\.md|hilos\/(\S+\.md))$/);
     if (!m || (m[1] !== undefined && !THREAD_FILE.test(m[1]))) continue;
     const p = path.resolve(base, ...rel.split("/"));
     if (path.relative(base, p).startsWith("..")) continue;

@@ -369,12 +369,13 @@
  * @property {boolean} live
  * @property {boolean} [panel] the session is a panel-owned one: closing it closes its process, there is no tab
  * @property {boolean} cerrar
- * @property {"inicio" | "hilo" | "ficha" | "cerrar" | "borrar" | "listo" | "error"} paso
+ * @property {"inicio" | "hilo" | "ficha" | "aprendizajes" | "cerrar" | "borrar" | "listo" | "error"} paso
  * @property {string | null} detalle
  * @property {string} inicio
  * @property {string | null} fin set when the job ended
  * @property {string | null} error
  * @property {{ ok: boolean, result?: string, reason?: string } | null} [ficha_result] src/projects/scribe.mjs consolidateCard
+ * @property {{ ok: boolean, result?: string, reason?: string } | null} [aprendizajes_result] src/projects/scribe.mjs learnSession (not fatal)
  * @property {{ ok: boolean, reason?: string } | null} [cerrar_result] src/automation/actions.mjs closeSession
  * @property {boolean} [archivada]
  * @property {{ ok: boolean, sid: string, borrados: string[], failed: string[], reason?: string } | null} [borrar_result] src/sessions/incognito.mjs deleteTrace (incognito mode)
