@@ -621,27 +621,79 @@ function runCliHelp(env) {
 
 // The page as a browser runs it: every module loads and initializes, every request it makes is answered, and the
 // fixture session and the top bar render. Edge or Chrome (or PANEL_BROWSER), headless, with a throwaway profile.
-const FACTS = `(() => ({
-  session: document.body.innerText.includes("Smoke check") || document.body.innerText.includes("Smoke session"),
-  topbar: !!document.querySelector("#btn-autoall")?.textContent.trim() && !!document.querySelector("#btn-perm")?.textContent.trim(),
-  vscodeButton: !!document.querySelector("#btn-vscode svg") && !!document.querySelector("#dlg-vscode #vs-mostrar"),
-  title: document.title,
-}))()`;
+const FACTS = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = {
+    session: document.body.innerText.includes("Smoke check") || document.body.innerText.includes("Smoke session"),
+    topbar: !!document.querySelector("#btn-autoall")?.textContent.trim() && !!document.querySelector("#btn-perm svg"),
+    vscodeButton: !!document.querySelector("#btn-vscode svg") && !!document.querySelector("#dlg-vscode #vs-mostrar"),
+    title: document.title,
+  };
+  // Panel-owned sessions (on in this run): the "Nueva CLI" button, its dialog and the task profile suggested from the message.
+  const nueva = document.querySelector("#btn-nueva");
+  out.nuevaVisible = !!nueva && !nueva.hidden;
+  nueva?.click();
+  await wait(300);
+  const dlg = document.querySelector("#dlg-nueva");
+  const form = document.querySelector("#nueva-form");
+  out.nuevaDialog = !!dlg?.open && form?.perfil?.options.length === 5;
+  if (form) {
+    form.prompt.value = "Implementa un endpoint nuevo y agrega tests";
+    form.prompt.dispatchEvent(new Event("input", { bubbles: true }));
+    out.profile = [form.perfil.value, form.model.value, form.effort.value].join("/");
+  }
+  dlg?.close();
+  // The fixture session is a VS Code one: its detail offers "Pasar a CLI" (no claude runs in this fixture).
+  document.querySelector(".item[data-id]")?.click();
+  await wait(700);
+  out.toPanelButton = !!document.querySelector('[data-act="al-panel"]');
+  out.vscodeOpen = !!document.querySelector('[data-act="open"]');
+  // The month cost tab of the Day dialog (GET /api/costos).
+  document.querySelector("#btn-hoy")?.click();
+  await wait(800);
+  document.querySelector('[data-dtab="mes"]')?.click();
+  for (let i = 0; i < 40 && !document.querySelector("#dlg-dia .costwrap.mes, #dlg-dia .dbody .empty"); i++) await wait(250);
+  out.monthTab = document.querySelector("#dlg-dia .costwrap.mes .mkpis") ? "costs" : document.querySelector("#dlg-dia .dbody .empty") ? "empty" : "none";
+  document.querySelector("#dlg-dia")?.close();
+  return out;
+})()`;
 
-/** @param {number} port */
-async function frontEndProbe(port) {
-  const name = "front end runs in a headless browser";
+// The same page with panel-owned sessions switched off: nothing of them shows and every button is the VS Code one.
+const FACTS_OFF = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector(".item[data-id]")?.click();
+  await wait(700);
+  const text = document.body.innerText;
+  return {
+    session: text.includes("Smoke check") || text.includes("Smoke session"),
+    nuevaHidden: document.querySelector("#btn-nueva")?.hidden === true,
+    noNuevaDialog: !document.querySelector("#dlg-nueva"),
+    noPanelPill: !document.querySelector(".panelpill"),
+    noToPanel: !document.querySelector('[data-act="al-panel"], [data-act="a-vscode"], [data-act="interrumpir"], [data-motor]'),
+    vscodeOpen: !!document.querySelector('[data-act="open"]'),
+    noCliText: !/Pasar a CLI|Continuar con CLI|otro proceso/.test(text),
+  };
+})()`;
+
+/**
+ * Loads the page in the headless browser and returns what went wrong on it plus the value of `evaluate`; records a
+ * failure and returns null when the browser could not run.
+ * @param {number} port
+ * @param {string} evaluate
+ * @param {string} name probe name, used when the browser did not run
+ */
+async function loadPage(port, evaluate, name) {
   const exe = findBrowser();
   if (!exe) {
     record(name, { status: "-", ms: 0 }, "no Edge or Chrome found (set PANEL_BROWSER to a Chromium-based browser)");
-    return;
+    return null;
   }
   const t0 = Date.now();
   let out;
   try {
     // Its own folder, outside the run folder: a closing browser may hold it for a while (swept by a later run).
     const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "panel-smoke-browser-"));
-    out = await loadInBrowser(`http://127.0.0.1:${port}/`, { exe, profileDir, evaluate: FACTS });
+    out = await loadInBrowser(`http://127.0.0.1:${port}/`, { exe, profileDir, evaluate });
     try {
       fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
     } catch {
@@ -649,11 +701,20 @@ async function frontEndProbe(port) {
     }
   } catch (e) {
     record(name, { status: 0, ms: Date.now() - t0 }, errorMessage(e));
-    return;
+    return null;
   }
-  const at = { status: "-", ms: Date.now() - t0 };
-  const { problems: p } = out;
-  const f = /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean } | null} */ (out.facts);
+  return { at: { status: "-", ms: Date.now() - t0 }, problems: out.problems, facts: out.facts };
+}
+
+/** @param {number} port */
+async function frontEndProbe(port) {
+  const page = await loadPage(port, FACTS, "front end runs in a headless browser");
+  if (!page) return;
+  const { at, problems: p } = page;
+  const f =
+    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string } | null} */ (
+      page.facts
+    );
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
   record("front end: no uncaught exception (every module loads)", at, p.exceptions.length === 0 || list(p.exceptions));
   record("front end: no console error", at, p.console.length === 0 || list(p.console));
@@ -668,6 +729,77 @@ async function frontEndProbe(port) {
     (!!f?.session && !!f?.topbar) || JSON.stringify(f),
   );
   record("front end: the VS Code rescue button and its dialog are present", at, !!f?.vscodeButton || JSON.stringify(f));
+  record(
+    "front end: the Nueva CLI button opens its dialog and the task profile follows the first message",
+    at,
+    (!!f?.nuevaVisible && !!f?.nuevaDialog && f?.profile === "implementacion/opusplan/medium") || JSON.stringify(f),
+  );
+  record(
+    "front end: a VS Code session offers Pasar a CLI next to VS Code (no claude runs in this fixture)",
+    at,
+    (!!f?.toPanelButton && !!f?.vscodeOpen) || JSON.stringify(f),
+  );
+  record(
+    "front end: the Costos del mes tab of the Day dialog answers with the month or its empty message",
+    at,
+    f?.monthTab === "costs" || f?.monthTab === "empty" || JSON.stringify(f),
+  );
+}
+
+/**
+ * The page with `PANEL_CLI_SESSIONS=0` (a second server over the same Claude home and its own data folder; stopped by
+ * the PID this run started): nothing of the panel-owned sessions shows, the page is silent and every button is the
+ * VS Code one.
+ * @param {NodeJS.ProcessEnv} env
+ */
+async function frontEndOffProbe(env) {
+  const name = "front end with panel sessions off";
+  const port = await freePort();
+  const offData = path.join(tmp, "data-off");
+  fs.mkdirSync(offData, { recursive: true });
+  const off = spawn(process.execPath, [path.join(ROOT, "src", "server", "main.mjs"), "--port", String(port)], {
+    cwd: ROOT,
+    env: { ...env, PANEL_CLI_SESSIONS: "0", PANEL_DATA_DIR: offData },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  off.stdout.on("data", () => {});
+  off.stderr.on("data", () => {});
+  try {
+    if (!(await waitForHealth(port, off))) {
+      record(name, { status: 0, ms: BOOT_TIMEOUT_MS }, `second server did not answer /health (exit=${off.exitCode})`);
+      return;
+    }
+    const page = await loadPage(port, FACTS_OFF, name);
+    if (!page) return;
+    const { at, problems: p } = page;
+    const f = /** @type {Record<string, boolean> | null} */ (page.facts);
+    const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
+    record(
+      "front end (panel sessions off): no exception, no console error, no failed request",
+      at,
+      p.exceptions.length + p.console.length + p.failed.length + p.http.length === 0 ||
+        list([...p.exceptions, ...p.console, ...p.failed, ...p.http]),
+    );
+    record(
+      "front end (panel sessions off): no Nueva CLI, no CLI badge or button, the VS Code button stays",
+      at,
+      (!!f?.session &&
+        !!f.nuevaHidden &&
+        !!f.noNuevaDialog &&
+        !!f.noPanelPill &&
+        !!f.noToPanel &&
+        !!f.vscodeOpen &&
+        !!f.noCliText) ||
+        JSON.stringify(f),
+    );
+  } finally {
+    if (off.exitCode === null) {
+      off.kill();
+      const until = Date.now() + 5000;
+      while (off.exitCode === null && off.signalCode === null && Date.now() < until) await sleep(100);
+    }
+  }
 }
 
 // ---------- main ----------
@@ -702,6 +834,7 @@ try {
     runCli(env);
     runCliHelp(env);
     await frontEndProbe(port);
+    await frontEndOffProbe(env);
   }
   const failed = results.filter((r) => !r.ok);
   for (const r of results)
