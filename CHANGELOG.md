@@ -6,6 +6,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- "Terminar" took the incognito path (neither saved nor archived, and the deletion then refused) for a chat that only had
+  the mark in its last prompt: finish now uses the same `incognito` field of the row that the deletion checks (port review
+  F8, 2026-12-02).
 - Deleting an incognito chat rewrote `history.jsonl` without noticing that Claude Code may have appended a line since it
   was read, and dropped that line. The rewrite checks size and time just before the rename and starts again on the new
   content (five tries, then the file is left as it is and the sweep retries) (port review F4, 2026-12-02).
