@@ -147,9 +147,9 @@ test("an incognito chat cannot be assigned to a project by hand (POST /api/flujo
 
 test("building: ordered index, card with thread table, complete map and by-repo fallback", () => {
   const items = {
-    [id("a")]: { fecha: "2026-11-01T00:00:00Z", repo: "repo1", tema: "Permisos UC", resumen: "pidió | MANAGE" },
-    [id("b")]: { fecha: "2026-11-20T00:00:00Z", repo: "repo1", titulo: "sin resumir aún" },
-    [id("c")]: { fecha: "2026-10-02T00:00:00Z", repo: null, tema: "VIGO", resumen: "recomendador" },
+    [id("a")]: { fecha: "2026-11-01T12:00:00Z", repo: "repo1", tema: "Permisos UC", resumen: "pidió | MANAGE" },
+    [id("b")]: { fecha: "2026-11-20T12:00:00Z", repo: "repo1", titulo: "sin resumir aún" },
+    [id("c")]: { fecha: "2026-10-02T12:00:00Z", repo: null, tema: "VIGO", resumen: "recomendador" },
   };
   const ind = S.buildIndex(items, "2026-11-30 10:00");
   const rows = ind.split("\n").filter((l) => /^\| 20/.test(l));

@@ -74,7 +74,7 @@ import {
 import { suggestAssignments } from "../../projects/suggest.mjs";
 import { annotateStates, citedPrs } from "../../projects/thread-states.mjs";
 import { collectSessions, isIncognito } from "../../sessions/index.mjs";
-import { setCapped } from "../../sessions/text.mjs";
+import { localMonth, setCapped } from "../../sessions/text.mjs";
 
 /** @typedef {import("../http.mjs").Router} Router */
 /** @typedef {import("../../integrations/ado.mjs").WorkItem} WorkItem */
@@ -298,7 +298,7 @@ export function register(router) {
     c.json(200, await proposeInstructions(project));
   });
   router.get("/api/flujos/costos", (c) => {
-    const month = c.query.get("mes") || new Date().toISOString().slice(0, 7);
+    const month = c.query.get("mes") || localMonth();
     // The same text analyzeMonth throws for a bad month: the answer never carries an exception message.
     if (!/^\d{4}-\d{2}$/.test(month)) return c.json(400, { ok: false, reason: "mes inválido" });
     c.json(200, projectCosts(month));

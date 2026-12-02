@@ -116,6 +116,21 @@ export const nowIso = () => new Date().toISOString();
 const pad2 = (/** @type {number} */ n) => String(n).padStart(2, "0");
 /** The machine's local calendar day of `d` as YYYY-MM-DD (not the UTC day of `toISOString`). */
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+/** The machine's local month of `d` as YYYY-MM. */
+export const localMonth = (d = new Date()) => localDay(d).slice(0, 7);
+/**
+ * The local calendar day of an ISO time as YYYY-MM-DD; "" when it is not a date. A date without a time (YYYY-MM-DD) is
+ * a calendar day already and is kept as it is, so the zone never shifts it.
+ * @param {unknown} iso
+ */
+export function localDayOf(iso) {
+  const s = String(iso ?? "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  return s && !Number.isNaN(d.getTime()) ? localDay(d) : "";
+}
+/** The local month of an ISO time as YYYY-MM; "" when it is not a date. @param {unknown} iso */
+export const localMonthOf = (iso) => localDayOf(iso).slice(0, 7);
 /** The machine's local date and time of `d` as YYYY-MM-DD HH:MM. */
 export const localMinute = (d = new Date()) => `${localDay(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 

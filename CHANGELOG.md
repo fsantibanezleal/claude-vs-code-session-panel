@@ -6,6 +6,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- Cost months and days (the month analysis, `/api/costos`, `/api/flujos/costos`, the Day view's month tab) and the dates of
+  the sueltos index were UTC ISO slices: in UTC-3 the last three hours of a month counted in the next one. They use the
+  machine's local month and day (port review F5, 2026-12-02).
 - The phone page approved, rejected and chose without the id of the request on screen, so a tap after the session moved on
   answered a prompt nobody had seen. Every control now carries the request id and sends it as `expect`, as the desktop page
   does; a stale tap answers "changed" and the page shows the new prompt (port review F1, 2026-12-02).
