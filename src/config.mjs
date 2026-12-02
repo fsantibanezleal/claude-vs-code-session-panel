@@ -95,6 +95,9 @@ export const CONFIG_FILE = path.resolve(env("CONFIG") ?? path.join(roaming, APP_
  * @property {{label?: string, exe?: string, userDataDir?: string, workspace?: string, titlePattern?: string}} [vscode]
  * @property {boolean} [keyboard]
  * @property {{enabled?: boolean, idleMinutes?: number}} [cliSessions]
+ * @property {{enabled?: boolean}} [jefe]
+ * @property {{enabled?: boolean}} [jarvis]
+ * @property {{enabled?: boolean, approvals?: boolean}} [voice]
  * @property {number} [cacheTtlMinutes]
  * @property {{org?: string}} [azureDevOps]
  * @property {{enabled?: boolean}} [github]
@@ -117,7 +120,7 @@ function readConfigFile() {
 const file = readConfigFile();
 /**
  * A sub-object of the config file, or an empty one.
- * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions"} K
+ * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions" | "jefe" | "jarvis" | "voice"} K
  * @param {K} k
  * @returns {NonNullable<ConfigFile[K]>}
  */
@@ -242,6 +245,31 @@ export const CLI_SESSIONS = {
   tested: "2.1.287",
 };
 
+// ---------- Jefe, Jarvis and voice (upstream feat/jefe; every one off by default) ----------
+/**
+ * "Jefe": one free message picks the project and the thread, and the panel launches a panel session (POST /api/jefe).
+ * Off: the routes answer 404 and the page shows nothing of it.
+ */
+export const JEFE = { on: pick(envBool(env("JEFE")), sub("jefe").enabled, false) };
+/**
+ * "Jarvis": a long-lived panel session (Sonnet) that runs the panel through the CLI. It needs the panel sessions
+ * (cliSessions) and is never auto-accepted. Off: the routes answer 404.
+ */
+export const JARVIS = { on: pick(envBool(env("JARVIS")), sub("jarvis").enabled, false) && CLI_SESSIONS.on };
+const voice = sub("voice");
+/**
+ * Voice on the PC: dictation and spoken replies to Jarvis (the browser sends the audio to its vendor's service: Google in
+ * Chrome, Microsoft in Edge). `approvals` lets the person answer Jarvis's permissions and questions by voice; it needs
+ * `enabled`. Voice talks to Jarvis, so it is on only when Jarvis is.
+ */
+export const VOICE = {
+  on: pick(envBool(env("VOICE")), voice.enabled, false) && JARVIS.on,
+  approvals:
+    pick(envBool(env("VOICE")), voice.enabled, false) &&
+    JARVIS.on &&
+    pick(envBool(env("VOICE_APPROVALS")), voice.approvals, false),
+};
+
 // ---------- VS Code ----------
 const vs = sub("vscode");
 export const VSCODE = {
@@ -319,6 +347,10 @@ export function publicConfig() {
     locale: LOCALE,
     sesiones_cli: CLI_SESSIONS.on,
     roots: WORKSPACE_ROOTS,
+    jefe: JEFE.on,
+    jarvis: JARVIS.on,
+    voz: VOICE.on,
+    voz_permisos: VOICE.approvals,
   };
 }
 
@@ -371,5 +403,8 @@ export function describeConfig() {
     vscode: VSCODE.exe,
     locale: LOCALE,
     cli_sessions: CLI_SESSIONS.on ? { idle_minutes: CLI_SESSIONS.idleMin, tested_cli: CLI_SESSIONS.tested } : false,
+    jefe: JEFE.on,
+    jarvis: JARVIS.on,
+    voice: VOICE.on ? { approvals: VOICE.approvals } : false,
   };
 }
