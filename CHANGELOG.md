@@ -4,6 +4,28 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ## [Unreleased]
 
+### Security
+
+- A POST from another site is refused with 403 before its body is read, even with a valid token: an `Origin` that is not
+  the panel's own (including `null`) or a `Sec-Fetch-Site` of `cross-site` or `same-site`. The panel's page, the CLI and
+  the tests are unaffected. Tests: `test/server/http-security.test.mjs` (hostile Host 421, cross-site POST 403, missing
+  token 403, the CSP and frame headers).
+- The verification command of a task with escalation runs without a shell by default (an executable resolved to an
+  absolute path plus arguments; `npm` and `npx` run as node plus their CLI script). Shell syntax (`&&`, `|`, `>`, `%VAR%`)
+  is refused, before the session is created, with a reason that names the new setting `escalation.shellCommands`
+  (default `false`), which turns the system shell back on.
+
+### Added (supply chain)
+
+- `scripts/check-supply-chain.mjs` (`npm run check:supply`, part of `npm run verify`): the 16 rules of the dependency
+  policy in one tested script with waivers in `deps-policy.json`; `docs/dependencies.md` holds the inventory and the
+  rules. The repository is an npm workspace (`apps/*`, `packages/*`, `packages/providers/*`) with a hardened `.npmrc`
+  (no install scripts, exact saves, strict engines, 7-day release age) and a `tsconfig.base.json` for the coming TypeScript
+  packages.
+- CI: every action pinned by commit SHA, read-only token, `npm audit` gates, `npm audit signatures`, PSScriptAnalyzer
+  installed by exact version and verified by Authenticode signature, a Linux job, Node 26 reporting, a CycloneDX SBOM on
+  tags and OSV-Scanner. Dependabot (weekly, grouped, 7-day cooldown), `SECURITY.md` and `CODEOWNERS`.
+
 ### Fixed
 
 - Panel-owned sessions: a message sent while a turn was ending (the CLI queues it and runs it next) left the session

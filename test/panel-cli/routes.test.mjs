@@ -190,6 +190,16 @@ test("POST /api/sesiones/nueva creates a session, validates the folder and the v
   assert.equal(blank.status, 400);
   assert.equal(blank.json.reason, "verificacion");
   assert.equal(manager.owned().length, before, "nothing was created");
+  // Shell syntax in the verification command is refused before the session is created (it runs without a shell).
+  const shelly = await call("POST", "/api/sesiones/nueva", {
+    cwd: TMP,
+    prompt: "x",
+    verificacion: { cmd: "npm test && npm run lint" },
+  });
+  assert.equal(shelly.status, 400);
+  assert.equal(shelly.json.reason, "verificacion");
+  assert.match(String(shelly.json.error), /escalation.shellCommands/);
+  assert.equal(manager.owned().length, before, "nothing was created for shell syntax either");
   const task = await call("POST", "/api/sesiones/nueva", {
     cwd: TMP,
     prompt: "hola",

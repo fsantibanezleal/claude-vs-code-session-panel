@@ -347,6 +347,9 @@ export function register(router, { manager = realManager, escalation = realEscal
         const v = isRecord(c.body.verificacion) ? c.body.verificacion : null;
         if (v?.cmd && !String(v.cmd).trim())
           throw Object.assign(new Error("Falta el comando de verificación"), { reason: "verificacion" });
+        // Before the session exists: a command the panel cannot run (shell syntax with no escalation.shellCommands).
+        const problem = v?.cmd ? escalation.check(String(v.cmd)) : null;
+        if (problem) throw Object.assign(new Error(problem), { reason: "verificacion" });
         const model = optString(c.body.model);
         const effort = optString(c.body.effort);
         const r = manager.create({ cwd, prompt: c.body.prompt, model, modo: optString(c.body.modo), effort });

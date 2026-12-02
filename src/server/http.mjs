@@ -7,6 +7,9 @@
  * Los POST exigen X-Monitor-Token por defecto (auth: false para excepciones) y reciben el JSON en c.body.
  * Con { raw: true } el cuerpo llega como Buffer sin interpretar (p. ej. adjuntos binarios).
  * Una ruta que coincide en la ruta pero no en el metodo responde 405.
+ * Un POST que viene de otro sitio (Origin que no es el del panel, o Sec-Fetch-Site cross-site / same-site) responde 403
+ * antes de leer el cuerpo y aunque traiga un token valido (dependency-security S2); el CLI y las pruebas no envian
+ * ninguno de los dos y siguen funcionando.
  */
 import crypto from "node:crypto";
 import { errorField } from "../errors.mjs";
@@ -95,6 +98,23 @@ export function readBody(req, limit = 8192, raw = false) {
   });
 }
 
+/**
+ * Why a state-changing request is not from the panel's own page, or null when it is (or when it comes from a client
+ * that is not a browser and sends neither Origin nor Sec-Fetch-Site). The panel's origin is the Host the server already
+ * validated, over http: `Origin: null` (sandboxed frames) and every other origin are refused.
+ * @param {Req} req
+ * @returns {string | null}
+ */
+export function foreignRequest(req) {
+  const site = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+  if (site === "cross-site" || site === "same-site") return `Sec-Fetch-Site: ${site}`;
+  const origin = req.headers.origin;
+  if (origin === undefined) return null;
+  return String(origin).toLowerCase() === `http://${String(req.headers.host ?? "").toLowerCase()}`
+    ? null
+    : `Origin: ${origin}`;
+}
+
 /** Token por arranque: solo la pagina del panel lo conoce (va dentro de su HTML). */
 export function createToken() {
   const value = crypto.randomBytes(24).toString("hex");
@@ -163,6 +183,17 @@ export function createRouter({ token }) {
       if (!params) continue;
       pathMatched = true;
       if (r.method !== req.method) continue;
+      if (req.method === "POST") {
+        const foreign = foreignRequest(req);
+        if (foreign) {
+          // Before the body is read: nothing of a request from another site is processed, and the connection ends
+          // once the answer is written (the body is never read).
+          res.setHeader("connection", "close");
+          res.once("finish", () => req.destroy());
+          json(res, 403, { error: "origen no permitido", detalle: foreign });
+          return true;
+        }
+      }
       if (r.auth && !token.check(req)) {
         json(res, 403, { error: "token inválido" });
         return true;

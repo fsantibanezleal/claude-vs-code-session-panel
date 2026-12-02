@@ -70,16 +70,17 @@ of the plain JavaScript through JSDoc, `checkJs`, nothing emitted) with `@types/
 for PowerShell (installed per user: `Install-Module PSScriptAnalyzer -Scope CurrentUser`). The reasons and the
 measurements behind the choice are in the project's research note of 2026-12-01.
 
-| Command             | What it checks                                                                                                                  |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run lint`      | `biome check .`: lint rules (recommended preset) and formatting, no writes. Exceptions with their reasons are in `biome.jsonc`. |
-| `npm run format`    | `biome check --write .`: formats and applies the safe fixes.                                                                    |
-| `npm run typecheck` | `tsc -p tsconfig.json` (server, scripts, tests: Node types) and `tsc -p src/web/tsconfig.json` (front end: DOM types).          |
-| `npm run lint:ps`   | `scripts/lint-ps.ps1`: PSScriptAnalyzer on every `.ps1` and `.psm1` with `PSScriptAnalyzerSettings.psd1`.                       |
-| `npm test`          | Unit tests (`node --test`), per area under `test/`.                                                                             |
-| `npm run check`     | Syntax of every module; no e-mails, personal paths, tokens or locally forbidden words in tracked files.                         |
-| `npm run smoke`     | End-to-end gate (below), including the page in a headless browser.                                                              |
-| `npm run verify`    | All of the above, in that order.                                                                                                |
+| Command                | What it checks                                                                                                                   |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`         | `biome check .`: lint rules (recommended preset) and formatting, no writes. Exceptions with their reasons are in `biome.jsonc`.  |
+| `npm run format`       | `biome check --write .`: formats and applies the safe fixes.                                                                     |
+| `npm run typecheck`    | `tsc -p tsconfig.json` (server, scripts, tests: Node types) and `tsc -p src/web/tsconfig.json` (front end: DOM types).           |
+| `npm run lint:ps`      | `scripts/lint-ps.ps1`: PSScriptAnalyzer on every `.ps1` and `.psm1` with `PSScriptAnalyzerSettings.psd1`.                        |
+| `npm test`             | Unit tests (`node --test`), per area under `test/`.                                                                              |
+| `npm run check`        | Syntax of every module; no e-mails, personal paths, tokens or locally forbidden words in tracked files.                          |
+| `npm run check:supply` | `scripts/check-supply-chain.mjs --check all --local`: the supply-chain policy (below) without the checks that need the registry. |
+| `npm run smoke`        | End-to-end gate (below), including the page in a headless browser.                                                               |
+| `npm run verify`       | All of the above, in that order.                                                                                                 |
 
 Both projects run TypeScript in full `strict` mode (noImplicitAny, strictNullChecks and the rest of the family) plus
 noImplicitReturns and noFallthroughCasesInSwitch. Types are JSDoc: record shapes are `@typedef`s exported by the module
@@ -89,14 +90,38 @@ the server function it mirrors, so a change to a payload changes both. `any`, `@
 `@ts-expect-error` are not used. Caught values go through `src/errors.mjs` (`errorMessage`, `errorField`): a `catch`
 can receive anything that was thrown.
 
+## Supply-chain check
+
+`scripts/check-supply-chain.mjs --check <rule|all> [--json] [--local] [--root <dir>]` is the one script behind the 16
+rules R1 to R16 of [dependencies.md](dependencies.md). It prints one line per finding (`R9 FAIL .github/workflows/ci.yml:18
+...`) and exits 0 (every rule passed, was waived or was skipped), 1 (a rule failed) or 2 (a prerequisite is missing: no
+network for `npm audit`, an unknown rule), never a pass without the evidence.
+
+| Option                   | Meaning                                                                                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--check R3,R9` or `all` | The rules to run (default `all`).                                                                                                                                                                            |
+| `--local`                | Skip what needs the registry or runs npm: lockfile drift (R4), release age (R6), `npm audit` (R7), `npm audit signatures` (R8), the SBOM count (R12). `npm run check:supply` uses it; CI runs `--check all`. |
+| `--json`                 | Print `{ exit, results: [{ rule, status, file, line, message }] }`.                                                                                                                                          |
+| `--root <dir>`           | Another repository folder (the tests use fixtures).                                                                                                                                                          |
+| `--now <iso date>`       | The date waivers and the Node end-of-life window are judged at.                                                                                                                                              |
+
+Waivers and the install-script allowlist are in `deps-policy.json` (schema in [dependencies.md](dependencies.md#deps-policyjson)).
+Checks that need the GitHub API (branch protection, R16) run only when `GITHUB_TOKEN` is set and otherwise report
+"skipped (needs GITHUB_TOKEN)". The tests are `test/scripts/check-supply-chain.test.mjs`: for every rule a fixture
+repository that passes and a mutation that fails (a tag-pinned `uses`, a git source in the lockfile, an install script
+not allowlisted, a `^` range, an expired waiver, a missing `.npmrc` setting, a `createReadStream` with no `error`
+handler, a bare executable name in `spawn`...).
+
 ## Before a push
 
 ```powershell
 npm run verify
 ```
 
-CI runs the same gates on Windows with Node 22 and 24 (it installs PSScriptAnalyzer on the runner), plus a parse of
-every `.ps1` and `.psm1`.
+CI runs the same gates on Windows with Node 22 and 24 (Node 26 reports without blocking until it has a green run; it
+installs PSScriptAnalyzer by exact version and verifies its signature), plus a parse of every `.ps1` and `.psm1`, and on
+Linux the portable gates with `npm audit`, `npm audit signatures` and `node scripts/check-supply-chain.mjs --check all`.
+On a tag it also uploads a CycloneDX SBOM, and `osv.yml` runs OSV-Scanner on the lockfile.
 
 ## What the smoke gate covers
 

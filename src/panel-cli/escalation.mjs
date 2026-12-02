@@ -8,14 +8,19 @@
  * retrying only the failures with more effort keeps the success rate at a little over half the cost, as long as there is
  * an automatic verifier (FrugalGPT / cascades, applied to agents).
  *
- * The command is typed by the person in the panel (POST with token) and runs in the session's folder, with the system
- * shell (cmd on Windows), as if they typed it. The state lives in memory: if the panel restarts the session goes on but
- * it is no longer verified by itself.
+ * The command is typed by the person in the panel (POST with token) and runs in the session's folder. By default it runs
+ * WITHOUT a shell: it is split into an executable and arguments, the executable is resolved to an absolute path, and
+ * shell syntax (&&, |, >, %VAR%...) is refused with a reason that names the `escalation.shellCommands` setting; with
+ * that setting on it runs through the system shell (cmd on Windows) as if typed there. The state lives in memory: if
+ * the panel restarts the session goes on but it is no longer verified by itself.
  *
  * The task fields (estado, detalle, intento, historial...) and the text sent to Claude are what the page reads and what
  * the model is told: they stay as upstream wrote them.
  */
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { ESCALATION } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
 
 /** One rung of the ladder. @typedef {{ model: string, effort: string }} Rung */
@@ -68,24 +73,170 @@ const clipEnd = (s) => {
 };
 
 /**
- * Runs the verification command in the folder.
+ * Splits a command line into words the way a person means it: spaces separate, double or single quotes group (and may
+ * hold the other quote), a backslash before a quote inside double quotes is that quote, every other backslash is
+ * literal (Windows paths). A shell operator or expansion outside quotes (& | < > ; ^ a backtick, $( or %NAME%) is
+ * reported in `shellSyntax`.
+ * @param {string} cmd
+ * @returns {{ args: string[], shellSyntax: string | null }}
+ */
+export function splitCommand(cmd) {
+  /** @type {string[]} */
+  const args = [];
+  let cur = "";
+  let started = false;
+  let quote = "";
+  /** @type {string | null} */
+  let shellSyntax = null;
+  /** @param {string} t */
+  const flag = (t) => {
+    shellSyntax ??= t;
+  };
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd.charAt(i);
+    if (quote) {
+      if (quote === '"' && ch === "\\" && cmd.charAt(i + 1) === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === quote) quote = "";
+      else cur += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      started = true;
+    } else if (/\s/.test(ch)) {
+      if (started || cur) args.push(cur);
+      cur = "";
+      started = false;
+    } else {
+      if (ch === "&" && cmd.charAt(i + 1) === "&") flag("&&");
+      else if (ch === "|" && cmd.charAt(i + 1) === "|") flag("||");
+      else if ("&|<>;^`".includes(ch)) flag(ch);
+      else if (ch === "$" && cmd.charAt(i + 1) === "(") flag("$(");
+      else if (ch === "%") {
+        const m = /^%[^%\s]+%/.exec(cmd.slice(i));
+        if (m) flag(m[0]);
+      }
+      cur += ch;
+    }
+  }
+  if (started || cur) args.push(cur);
+  return { args, shellSyntax };
+}
+
+/**
+ * Why a verification command cannot run as typed, or null. Without a shell, shell syntax is the problem; with the
+ * setting on there is none.
+ * @param {string} cmd
+ * @param {boolean} shell whether commands run through the system shell
+ * @returns {string | null}
+ */
+export function commandProblem(cmd, shell) {
+  if (shell) return null;
+  const { shellSyntax } = splitCommand(cmd);
+  if (shellSyntax === null) return null;
+  return `El comando usa sintaxis de shell (${shellSyntax}) y el panel lo ejecuta sin shell. Usa un solo programa con sus argumentos (por ejemplo un script de npm que haga lo demás) o activa "escalation.shellCommands" en la configuración.`;
+}
+
+/**
+ * The npm or npx command-line script next to the running node (a .cmd shim cannot start without a shell).
+ * @param {string} name
+ */
+function nodeCli(name) {
+  const dir = path.dirname(process.execPath);
+  return [
+    path.join(dir, "node_modules", "npm", "bin", `${name}-cli.js`),
+    path.join(dir, "..", "lib", "node_modules", "npm", "bin", `${name}-cli.js`),
+  ].find((p) => fs.existsSync(p));
+}
+
+/**
+ * Resolves the program of a verification command to an absolute path, once, so the operating system never searches
+ * for it again at spawn time: a path stays (relative to the folder), npm and npx become node plus their CLI script,
+ * and a bare name is looked up in PATH (on Windows .exe and .com only: a .cmd or .bat script needs a shell).
+ * @param {string} program
+ * @param {string[]} args the arguments after the program
+ * @param {string} cwd
+ * @param {Record<string, string | undefined>} env
+ * @returns {{ ok: true, exe: string, args: string[] } | { ok: false, reason: string }}
+ */
+export function resolveExecutable(program, args, cwd, env) {
+  const win = process.platform === "win32";
+  if (/^(npm|npx)(\.cmd)?$/i.test(program)) {
+    const cli = nodeCli(program.replace(/\.cmd$/i, "").toLowerCase());
+    if (cli) return { ok: true, exe: process.execPath, args: [path.resolve(cli), ...args] };
+  }
+  if (/[\\/]/.test(program) || path.isAbsolute(program)) {
+    const abs = path.resolve(cwd, program);
+    return fs.existsSync(abs)
+      ? { ok: true, exe: abs, args }
+      : { ok: false, reason: `No se encontró el programa de verificación: ${abs}` };
+  }
+  const dirs = (env.PATH ?? env.Path ?? "").split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const ext of win ? [".exe", ".com"] : [""]) {
+      const p = path.join(dir, program + ext);
+      if (fs.existsSync(p) && fs.statSync(p).isFile()) return { ok: true, exe: p, args };
+    }
+  }
+  if (win) {
+    for (const dir of dirs) {
+      for (const ext of [".cmd", ".bat"]) {
+        const p = path.join(dir, program + ext);
+        if (fs.existsSync(p))
+          return {
+            ok: false,
+            reason: `"${program}" es un script ${ext} (${p}) y no puede ejecutarse sin shell. Usa un .exe o activa "escalation.shellCommands" en la configuración.`,
+          };
+      }
+    }
+  }
+  return { ok: false, reason: `No se encontró el programa de verificación "${program}" en el PATH.` };
+}
+
+/** @param {Error} e */
+const errorCode = (e) => /** @type {{ code?: number | string }} */ (e).code;
+
+/**
+ * Runs the verification command in the folder: without a shell by default (resolved executable plus arguments), through
+ * the system shell when `opts.shell` is true (`escalation.shellCommands`).
  * @param {string} cmd
  * @param {string} cwd
  * @param {number} [timeoutMs]
+ * @param {{ shell?: boolean, env?: Record<string, string | undefined> }} [opts]
  * @returns {Promise<VerifyResult>}
  */
-export function runVerification(cmd, cwd, timeoutMs = 10 * 60_000) {
+export function runVerification(cmd, cwd, timeoutMs = 10 * 60_000, opts = {}) {
+  const shell = opts.shell ?? ESCALATION.shellCommands;
+  const env = opts.env ?? process.env;
   return new Promise((resolve) => {
     const t0 = Date.now();
-    exec(cmd, { cwd, timeout: timeoutMs, windowsHide: true, maxBuffer: 20 * 1048576 }, (e, stdout, stderr) => {
-      const code = e ? (e.killed ? "timeout" : (e.code ?? 1)) : 0;
+    /** @param {number | string} codigo @param {string} salida */
+    const refuse = (codigo, salida) => resolve({ ok: false, codigo, salida, ms: Date.now() - t0 });
+    /** @param {(Error & { killed?: boolean }) | null} e @param {string} stdout @param {string} stderr */
+    const done = (e, stdout, stderr) => {
+      const code = e ? (e.killed ? "timeout" : (errorCode(e) ?? 1)) : 0;
       resolve({
         ok: !e,
         codigo: code,
         salida: clipEnd(`${stdout ?? ""}${stderr ? `\n${stderr}` : ""}`.trim()),
         ms: Date.now() - t0,
       });
-    });
+    };
+    const base = { cwd, env, timeout: timeoutMs, windowsHide: true, maxBuffer: 20 * 1048576 };
+    if (shell) {
+      // The one use of the shell, on purpose and only with the setting on (see the header).
+      execFile(cmd, { ...base, shell: true }, done);
+      return;
+    }
+    const problem = commandProblem(cmd, false);
+    if (problem) return refuse("shell", problem);
+    const [program, ...args] = splitCommand(cmd).args;
+    if (!program) return refuse("shell", "Falta el comando de verificación");
+    const r = resolveExecutable(program, args, cwd, env);
+    if (!r.ok) return refuse("no_encontrado", r.reason);
+    execFile(r.exe, r.args, base, done);
   });
 }
 
@@ -122,10 +273,12 @@ Corrige la causa y deja la tarea lista para que esa verificación pase. Ahora tr
  */
 
 /**
- * Creates the watcher. manager: the panel's manager (or a test one). verify: injectable for the tests.
- * @param {{ manager: PanelManager, verify?: (cmd: string, cwd: string) => Promise<VerifyResult> }} deps
+ * Creates the watcher. manager: the panel's manager (or a test one). verify: injectable for the tests. shell: whether
+ * verification commands run through the system shell (`escalation.shellCommands`); the default runner reads the same
+ * setting.
+ * @param {{ manager: PanelManager, verify?: (cmd: string, cwd: string) => Promise<VerifyResult>, shell?: boolean }} deps
  */
-export function createEscalation({ manager, verify = runVerification }) {
+export function createEscalation({ manager, verify = runVerification, shell = ESCALATION.shellCommands }) {
   /** @type {Map<string, Task>} */
   const tasks = new Map(); // sid -> state
 
@@ -205,6 +358,8 @@ export function createEscalation({ manager, verify = runVerification }) {
   function watch(sid, { cmd, cwd, model, effort, maxIntentos = 4 }) {
     if (!String(cmd ?? "").trim())
       throw Object.assign(new Error("Falta el comando de verificación"), { reason: "verificacion" });
+    const problem = commandProblem(String(cmd), shell);
+    if (problem) throw Object.assign(new Error(problem), { reason: "verificacion" });
     tasks.get(sid)?.off?.();
     /** @type {Task} */
     const t = {
@@ -270,6 +425,11 @@ export function createEscalation({ manager, verify = runVerification }) {
     watch,
     stop,
     resume,
+    /**
+     * Why a command cannot be a verification command (shell syntax without the setting), or null.
+     * @param {string} cmd
+     */
+    check: (cmd) => commandProblem(String(cmd), shell),
     /**
      * @param {string} sid
      * @returns {TaskState | null}

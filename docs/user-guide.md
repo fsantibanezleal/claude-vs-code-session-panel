@@ -166,7 +166,9 @@ la caché; subir o bajar el esfuerzo no (en Opus 5.5 y Sonnet 5.5). Si abres el 
 **Tarea verificable:** en «Nueva CLI» puedes dar un comando de verificación (por ejemplo `npm test`). Al terminar cada
 turno el panel lo corre; si falla, le pasa la salida a Claude y sube un peldaño: primero el esfuerzo (misma caché) y al
 final el modelo (Sonnet a Opus). El detalle muestra los intentos y el historial, con **Reanudar** y **Detener
-verificación**.
+verificación**. El comando corre sin shell: un programa con sus argumentos (`npm test`, `pytest -q`). Si necesitas
+`&&`, `|` o `>`, haz un script (por ejemplo de npm) o activa `escalation.shellCommands` en la configuración; mientras
+no esté activo, el panel rechaza ese comando al crear la sesión y dice por qué.
 
 ### Costo y caché
 

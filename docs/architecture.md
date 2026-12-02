@@ -96,8 +96,36 @@ summary, the scribe's stamps, the page), and numbers and dates are formatted wit
 
 Every change passes the same gates locally (`npm run verify`) and in CI: Biome lint and format, a TypeScript type check of
 the plain JavaScript through JSDoc (two projects: Node for the server, scripts and tests; DOM for the front end), PSScriptAnalyzer
-on every PowerShell file, unit tests per area, the leak guard, and the smoke gate, which runs the real server on an isolated
+on every PowerShell file, unit tests per area, the leak guard, the supply-chain policy check, and the smoke gate, which runs the real server on an isolated
 fixture and loads the page in a headless browser. Details and commands: [scripts.md](scripts.md#quality-gates).
+
+## Security of the local server
+
+The server listens on `127.0.0.1` only. What stands between a web page or another local user and the panel, in the
+order a request meets it (the tests are `test/server/http-security.test.mjs`):
+
+1. **Host** (`main.mjs`): only `127.0.0.1:<port>` and `localhost:<port>`, anything else answers 421 (DNS rebinding).
+2. **Origin and Sec-Fetch-Site** (`http.mjs`, `foreignRequest`): a state-changing request (POST) whose `Origin` is present
+   and is not `http://<its own Host>` (so `Origin: null` and every other site), or whose `Sec-Fetch-Site` is `cross-site`
+   or `same-site`, answers 403 before its body is read, even with a valid token, and the connection is closed. The
+   panel's own page (`same-origin`) and the CLI and tests (neither header) are untouched. GET requests are not affected:
+   they change nothing, and no `Access-Control-*` header is ever sent, so a page cannot read the answer.
+3. **Write token**: every POST needs `X-Monitor-Token` (24 random bytes per start, compared in constant time). It is
+   embedded in the page HTML, so it protects against other web pages, not against another local user: the redesign of
+   that authentication is tracked in the suite plan (finding S1 of the threat model).
+4. **Headers of the page**: a CSP (`default-src 'self'`, scripts only from the panel plus the hashed inline script,
+   `frame-ancestors 'none'`, `base-uri 'none'`, `object-src 'none'`), `X-Frame-Options: DENY`, `nosniff`, no referrer.
+   Generated files served by `/ver/` run in a sandboxed opaque origin.
+5. **Commands**: a verifiable task's verification command runs without a shell by default (split into an executable and
+   arguments, the executable resolved to an absolute path, npm and npx run as node plus their CLI script); shell syntax
+   is refused with a reason that names the `escalation.shellCommands` setting, which turns the system shell on. A token
+   holder can run a command either way: the setting decides whether shell syntax is interpreted, not whether commands run.
+   Other child processes use argument arrays; the bare executable names that remain (`powershell.exe`, `explorer.exe`,
+   `git`) are waivers with an expiry in `deps-policy.json`.
+6. **Streams and crashes**: every `createReadStream` has an `error` handler, and an `uncaughtException` logs and shuts the
+   server down cleanly.
+
+`scripts/check-supply-chain.mjs` (rule R15) checks items 5 and 6 in the source on every `npm run verify`.
 
 ## Data sources (read only)
 

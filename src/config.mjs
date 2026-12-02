@@ -94,6 +94,7 @@ export const CONFIG_FILE = path.resolve(env("CONFIG") ?? path.join(roaming, APP_
  * @property {{label?: string, exe?: string, userDataDir?: string, workspace?: string, titlePattern?: string}} [vscode]
  * @property {boolean} [keyboard]
  * @property {{enabled?: boolean, idleMinutes?: number}} [cliSessions]
+ * @property {{shellCommands?: boolean}} [escalation]
  * @property {number} [cacheTtlMinutes]
  * @property {{org?: string}} [azureDevOps]
  * @property {{enabled?: boolean}} [github]
@@ -116,7 +117,7 @@ function readConfigFile() {
 const file = readConfigFile();
 /**
  * A sub-object of the config file, or an empty one.
- * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions"} K
+ * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions" | "escalation"} K
  * @param {K} k
  * @returns {NonNullable<ConfigFile[K]>}
  */
@@ -241,6 +242,15 @@ export const CLI_SESSIONS = {
   tested: "2.1.287",
 };
 
+// ---------- verifiable tasks with escalation (panel-cli/escalation.mjs) ----------
+const escalation = sub("escalation");
+export const ESCALATION = {
+  // The verification command a person types in the panel runs WITHOUT a shell by default (an executable and its
+  // arguments); with this on it runs through the system shell, so && | > and %VAR% work. A token holder can run any
+  // command either way: the setting only decides whether shell syntax is interpreted (dependency-security S2).
+  shellCommands: pick(envBool(env("ESCALATION_SHELL")), escalation.shellCommands, false),
+};
+
 // ---------- VS Code ----------
 const vs = sub("vscode");
 export const VSCODE = {
@@ -342,5 +352,6 @@ export function describeConfig() {
     vscode: VSCODE.exe,
     locale: LOCALE,
     cli_sessions: CLI_SESSIONS.on ? { idle_minutes: CLI_SESSIONS.idleMin, tested_cli: CLI_SESSIONS.tested } : false,
+    escalation_shell_commands: ESCALATION.shellCommands,
   };
 }
