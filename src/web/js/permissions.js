@@ -4,7 +4,9 @@
 // server selects the session's tab in the window that holds it and presses the dialog's Yes/No through UI Automation,
 // and refuses when the session moved on to another prompt. It never opens a vscode:// link from the browser (that link
 // lands in the last active window, which answers with a new, empty chat). Chats with auto-accept on are approved by
-// the server on its own (src/automation/auto-accept.mjs) and are marked as such here.
+// the server on its own (src/automation/auto-accept.mjs) and are marked as such here. A panel-owned session
+// (row.motor "panel", src/panel-cli) is answered over the protocol, no tab involved; its row links to the inbox
+// ("Responder aquí") instead of VS Code and its answer carries the same reviewed request id.
 
 import { errorMessage } from "./errors.js";
 import { icon } from "./icons.js";
@@ -52,7 +54,11 @@ function paint() {
   const btn = $("#btn-perm");
   if (btn) {
     btn.classList.toggle("on", n > 0);
-    btn.innerHTML = `${icon(n ? "shieldCheck" : "shield")}${n ? "Aprobar aquí" : "Sin pendientes"}${n ? ` <span class="perm-n">${n}</span>` : ""}`;
+    // With nothing pending only the icon (the top bar has no room for more; the title says it).
+    btn.innerHTML = n
+      ? `${icon("shieldCheck")}<span class="lbl">Aprobar aquí</span> <span class="perm-n">${n}</span>`
+      : icon("shield");
+    btn.classList.toggle("icon", !n);
     btn.title = n
       ? `${n} permiso(s) esperando tu decisión (deducidos del transcript). Clic para mostrar/ocultar.`
       : "No hay permisos pendientes.";
@@ -92,8 +98,11 @@ function item(r) {
   const s = sessionsById.get(r.session_id);
   const body = detailHtml(r);
   const isOpen = openDet.has(r.session_id);
+  const panel = r.motor === "panel";
   const actions = r.manual
-    ? `<a class="btn" href="${esc(r.open_url)}" data-perm-open>${icon("external")}Elegir en VS Code</a>`
+    ? panel
+      ? `<a class="btn" href="#" data-goto="${esc(r.session_id)}">${icon("terminal")}Responder aquí</a>`
+      : `<a class="btn" href="${esc(r.open_url)}" data-perm-open>${icon("external")}Elegir en VS Code</a>`
     : `<button class="btn" data-perm-one="deny" data-sid="${esc(r.session_id)}">${icon("x")}Rechazar</button>
        <button class="btn primary" data-perm-one="allow" data-sid="${esc(r.session_id)}">${icon("check")}Aprobar</button>`;
   return `<li class="preq ${r.risky ? "risky" : ""}" data-pid="${esc(r.session_id)}">
@@ -101,7 +110,7 @@ function item(r) {
       <span class="ptool">${icon(r.tool === "Bash" || r.tool === "PowerShell" ? "terminal" : r.kind === "edit" ? "pencil" : "sparkles", { size: 14 })}${esc(KIND[r.kind] ?? r.tool ?? "Permiso")}</span>
       <div class="pbody">
         <div class="psum" title="${esc(r.summary)}">${esc(r.summary)}</div>
-        <div class="pmeta">${s ? `<a href="${esc(r.open_url)}" data-perm-open>${esc(r.title)}</a>` : `<span>${esc(r.title)}</span>`}
+        <div class="pmeta">${panel ? `<a href="#" data-goto="${esc(r.session_id)}">${esc(r.title)}</a> <span class="pill panelpill">CLI</span>` : s ? `<a href="${esc(r.open_url)}" data-perm-open>${esc(r.title)}</a>` : `<span>${esc(r.title)}</span>`}
           ${r.workspace ? `<span class="muted">· ${esc(r.workspace)}</span>` : ""}
           ${r.risky ? `<span class="pill conflict">${icon("alert", { size: 12 })}${esc(r.risk_reason)}</span>` : ""}
           ${r.manual ? `<span class="pill">preferencia · tú eliges</span>` : ""}
@@ -132,6 +141,10 @@ async function decideOne(sid, decision) {
     !confirm(`Pedido riesgoso (${r.risk_reason}):\n\n${r.summary}\n\n¿Aprobarlo igual?`)
   )
     return;
+  if (r.motor === "otro") {
+    toast("Esa sesión la maneja otro proceso (terminal u otra instancia del panel): respóndela ahí", "alert");
+    return;
+  }
   toast(`${decision === "allow" ? "Aprobando" : "Rechazando"}: ${r.title}…`, "external");
   const res = await answer(r, decision);
   toast(

@@ -5,10 +5,13 @@
 
 import { CFG } from "./config.js";
 import { icon } from "./icons.js";
+import { openVs } from "./open.js";
+import { newWithText } from "./panel-cli.js";
 import { TOKEN } from "./permissions.js";
-import { esc, toast } from "./ui.js";
+import { esc, isPanel, toast } from "./ui.js";
 
 /** @typedef {import("./api-types.js").SessionRow} SessionRow */
+/** @typedef {import("./project-types.js").FinishJob} FinishJob */
 /** @typedef {import("./project-types.js").AsignacionesPayload} AsignacionesPayload */
 /** @typedef {import("./project-types.js").FinishReply} FinishReply */
 /** @typedef {import("./ui.js").Tgt} Tgt */
@@ -208,16 +211,24 @@ const enCurso = new Set();
  * «Terminar»: la persona da por terminada la sesión. En el servidor (projects/finish.mjs), desde el 2026-11-27:
  * 1) cierra la pestaña en VS Code y la archiva (al instante), 2) guarda desde la transcripción: con hilo, hilo y luego
  * ficha; sin hilo (sesión principal), la conversación va directo a la ficha; sin proyecto, solo se cierra.
- * cerrar=false: solo guarda.
- * @param {SessionRow} r @param {{ cerrar?: boolean }} [opts]
+ * cerrar=false: solo guarda. follow ("cli" | "vscode"): "Seguir desde la ficha", when the saving ends it opens a new session
+ * that starts from the thread (it needs a project: the message comes from it).
+ * @param {SessionRow} r @param {{ cerrar?: boolean, follow?: "cli" | "vscode" | null }} [opts]
  */
-export async function terminarSesion(r, { cerrar = true } = {}) {
+export async function terminarSesion(r, { cerrar = true, follow = null } = {}) {
   if (enCurso.has(r.session_id)) {
     toast("Ya se está terminando esta sesión", "rotate");
     return;
   }
   if (!DATA) await refresh(true);
   const a = DATA?.asignaciones?.[r.session_id];
+  // "Seguir desde la ficha" needs a project: it is where the message of the new session comes from.
+  if (follow && !a?.project) {
+    toast("Para seguir desde la ficha, asigna primero la sesión a un proyecto", "layers");
+    dialogo(r);
+    return;
+  }
+  const where = follow === "cli" ? "con el CLI de Claude" : "en una pestaña nueva de VS Code";
   const live = !!r.pid && r.entrypoint === "claude-vscode";
   if (!a?.project && !cerrar) {
     toast("Sin proyecto no hay dónde guardarla: asígnala primero", "layers");
@@ -226,11 +237,13 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
   }
   const proy = a && a.project !== null ? (a.title ?? a.project) : "";
   const pasos = [
-    cerrar && live
-      ? "Cierra la pestaña en VS Code ahora y la archiva en el panel."
-      : cerrar
-        ? "La archiva en el panel (ya no está abierta en VS Code)."
-        : null,
+    cerrar && isPanel(r)
+      ? "Cierra su proceso del CLI ahora y la archiva en el panel."
+      : cerrar && live
+        ? "Cierra la pestaña en VS Code ahora y la archiva en el panel."
+        : cerrar
+          ? "La archiva en el panel (ya no está abierta en VS Code)."
+          : null,
     a?.project && a.hilo
       ? `Después, el escribano guarda lo pendiente en el hilo «${a.hilo}» y actualiza la ficha de «${proy}» (unos 2 a 4 min, en segundo plano).`
       : null,
@@ -238,6 +251,9 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
       ? `Después, el escribano integra lo reciente de la conversación en la ficha de «${proy}» (unos 2 min, en segundo plano).`
       : null,
     !a?.project ? "No tiene proyecto: no se guarda en ninguna ficha (la transcripción queda disponible)." : null,
+    follow
+      ? `Al terminar de guardar, abre una sesión nueva ${where} que parte del ${a?.project && a.hilo ? `hilo «${a.hilo}»` : "estado de la ficha"} (contexto chico: unos US$ 0,50 en vez de reescribir la caché).`
+      : null,
   ]
     .filter(Boolean)
     .map((t, i) => `${i + 1}. ${t}`);
@@ -307,10 +323,36 @@ export async function terminarSesion(r, { cerrar = true } = {}) {
           ? `conversación integrada: ${ficha}`
           : "sin proyecto: no se guardó en ninguna ficha";
     toast(`${cierre ? `${cierre}; ` : ""}${guardado}.`, cierre.startsWith("Pestaña NO") ? "alert" : "check");
+    if (follow) openNext(st, r, follow);
   } finally {
     enCurso.delete(r.session_id);
     refresh(true);
   }
+}
+
+/**
+ * The message of the new session after "Seguir desde la ficha": the thread's, or resuming the project when it has no thread.
+ * @param {Pick<FinishJob, "modo" | "project" | "hilo" | "hiloFile">} st
+ */
+export function nextPrompt(st) {
+  const sep = String(CFG.flujos_dir ?? "").includes("\\") ? "\\" : "/";
+  const ficha = `${CFG.flujos_dir}${sep}${st.project}${sep}ficha.md`;
+  if (st.modo === "hilo" && st.hilo)
+    return `Proyecto ${st.project}, sigo el hilo ${st.hilo}. Lee la ficha (${ficha}) y hilos/${st.hiloFile ?? `${st.hilo}.md`}. Vengo de una sesión anterior que se cerró para no reescribir su caché: retoma desde lo que dicen la ficha y el hilo.`;
+  return `Proyecto ${st.project}. Lee la ficha (${ficha}) y dime en qué estamos y qué sigue.`;
+}
+/** @param {FinishJob} st @param {SessionRow} r @param {"cli" | "vscode"} follow */
+function openNext(st, r, follow) {
+  const prompt = nextPrompt(st);
+  if (follow === "cli") newWithText({ prompt, cwd: r.cwd ?? "" });
+  else
+    openVs(
+      `vscode://anthropic.claude-code/open?prompt=${encodeURIComponent(prompt)}`,
+      "Sesión nueva abierta en VS Code desde la ficha",
+      {
+        send: true,
+      },
+    );
 }
 
 document.addEventListener("click", async (e) => {

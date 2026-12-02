@@ -11,7 +11,7 @@ import {
   save,
   settings,
 } from "./store.js";
-import { esc, toast } from "./ui.js";
+import { CLI_ON, esc, toast } from "./ui.js";
 
 const TABS = [
   ["apariencia", "Apariencia"],
@@ -82,6 +82,13 @@ function pane(knownRepos) {
         ),
         field("Tablero: modo foco", "Oculta lo que está en pausa o cerrado", sw("kanban.focus", s.kanban.focus)),
         field("Mostrar archivadas", "", sw("showArchived", s.showArchived)),
+        CLI_ON
+          ? field(
+              "Abrir los chats de Proyectos con el CLI",
+              "Retomar proyecto, nuevo hilo, consolidar…: abren una sesión con el CLI de Claude (claude -p) en vez de una pestaña de VS Code. Las dos se ven aquí. Shift+clic sigue copiando.",
+              sw("chatsEnPanel", s.chatsEnPanel),
+            )
+          : "",
         field(
           "Orden manual del tablero",
           "Olvida lo que reordenaste arrastrando",

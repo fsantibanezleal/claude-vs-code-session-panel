@@ -8,6 +8,7 @@ import { clearDraft, setDraft } from "./drafts.js";
 import { errorMessage } from "./errors.js";
 import { icon, VIEW_ICON } from "./icons.js";
 import { actionWhy, openVs } from "./open.js";
+import { answerPanel, followLive, initPanelCli, panelAction, sendToPanel } from "./panel-cli.js";
 import { initPerms, loadPerms, TOKEN } from "./permissions.js";
 import { initSearch, openSearch } from "./search.js";
 import { setRowsSource, terminarSesion } from "./session-project.js";
@@ -18,9 +19,12 @@ import {
   autoGrow,
   esc,
   gitSig,
+  isOther,
+  isPanel,
   isReading,
   mainRepo,
   NOTE_KIND_META,
+  OTHER_NOTICE,
   renderDetail,
   replyUrl,
   setGit,
@@ -236,13 +240,14 @@ function render() {
     const r = rowOf(state.drawerId);
     const body = $("#drawer .db");
     const sig = r
-      ? `${r.session_id}|${r.last_activity}|${r.state}|${r.unseen}|${r.pinned}|${r.note}|${r.note_kind}|${r.auto_accept}|${r.title}|${gitSig(r)}|${(settings.quickReplies ?? []).join("¦")}`
+      ? `${r.session_id}|${r.last_activity}|${r.state}|${r.unseen}|${r.pinned}|${r.note}|${r.note_kind}|${r.auto_accept}|${r.title}|${JSON.stringify(r.panel ?? null)}|${r.cache?.vigente}|${r.cache?.min_restantes}|${r.cache?.vencida_hace_min}|${r.cache?.ctx}|${r.dos_duenos}|${r.motor}|${gitSig(r)}|${(settings.quickReplies ?? []).join("¦")}`
       : "";
     if (body.dataset.sig !== sig) {
       body.dataset.sig = sig;
       renderDetail(r, body);
     }
   }
+  followLive(rowOf(state.drawerId ?? state.selectedId));
   renderBulk();
 
   document.title = `${nNeeds ? "(!) " : ""}(${nNeeds + nTurn + nUnseen}) Sesiones de Claude`;
@@ -384,7 +389,16 @@ async function act(name, r = current()) {
       break;
     case "open":
       if (r.unseen) postMeta(r.session_id, { seen: true });
-      openVs(r.open_url);
+      // A panel-owned session is not opened in VS Code without letting it go first (two owners split the conversation).
+      if (isPanel(r)) {
+        if (state.drawerId !== r.session_id && settings.layout !== "bandeja") ctx.openDrawer(r.session_id);
+        else ctx.select(r.session_id);
+      } else openVs(r.open_url);
+      break;
+    case "al-panel":
+    case "a-vscode":
+    case "interrumpir":
+      await panelAction(name, r);
       break;
     case "seen":
       await setMeta(r.session_id, { seen: true });
@@ -437,6 +451,22 @@ async function act(name, r = current()) {
       break;
     case "terminar":
       await terminarSesion(r);
+      await load();
+      break;
+    case "seguir-cli":
+      await terminarSesion(r, { follow: "cli" });
+      await load();
+      break;
+    case "subir-esfuerzo":
+      toast(
+        (await copyText("/effort high"))
+          ? "Copiado /effort high: pégalo en la pestaña de VS Code (no pierde la caché)"
+          : "Escribe /effort high en VS Code",
+        "zap",
+      );
+      break;
+    case "seguir-vscode":
+      await terminarSesion(r, { follow: "vscode" });
       await load();
       break;
   }
@@ -678,6 +708,14 @@ async function copyText(t) {
 // Elegir una opción de un AskUserQuestion: activa la pestaña y aprobar.ps1 pulsa la opción + "Submit answers".
 /** @param {SessionRow} r @param {string} label */
 async function chooseOption(r, label) {
+  if (isPanel(r)) {
+    await answerPanel(r, { options: [label] });
+    return;
+  }
+  if (isOther(r)) {
+    toast(OTHER_NOTICE, "alert");
+    return;
+  }
   const live = !!r.pid && r.entrypoint === "claude-vscode";
   if (!live) {
     openVs(r.open_url);
@@ -705,6 +743,14 @@ async function chooseOption(r, label) {
 /** @param {SessionRow} r @param {string[]} keys */
 async function respond(r, keys) {
   if (!Array.isArray(keys) || !keys.length) return;
+  if (isPanel(r)) {
+    await answerPanel(r, { keys });
+    return;
+  }
+  if (isOther(r)) {
+    toast(OTHER_NOTICE, "alert");
+    return;
+  }
   const live = !!r.pid && r.entrypoint === "claude-vscode";
   if (!live) {
     openVs(r.open_url);
@@ -747,6 +793,14 @@ async function sendReply(r, text) {
     clearAtts(r.session_id);
   }
   if (r.unseen) postMeta(r.session_id, { seen: true });
+  if (isPanel(r)) {
+    showPending(t);
+    return sendToPanel(r, t);
+  }
+  if (isOther(r)) {
+    toast(OTHER_NOTICE, "alert");
+    return false;
+  }
   const open = !!r.pid && r.entrypoint === "claude-vscode";
   const copied = await copyText(t);
   showPending(t);
@@ -853,6 +907,12 @@ $("#scrim").addEventListener("click", () => {
 $("#drawer [data-close]").addEventListener("click", closeDrawer);
 $("#btn-hoy").addEventListener("click", openDay);
 initVscode();
+initPanelCli({
+  current: () => current(),
+  load: () => load(),
+  openChat: (id) => ctx.openChat(id),
+  rows: () => state.data?.sessions ?? [],
+});
 $("#btn-help").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("#dlg-help")).showModal());
 $("#btn-bell").addEventListener("click", () => {
   save((s) => {

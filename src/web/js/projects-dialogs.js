@@ -4,7 +4,10 @@
 import { CFG, LOCALE } from "./config.js";
 import { icon } from "./icons.js";
 import { openVs } from "./open.js";
+import { newWithText } from "./panel-cli.js";
 import { TOKEN } from "./permissions.js";
+import { inVsCode, profile, suggestProfile } from "./profiles.js";
+import { settings } from "./store.js";
 import { ago, esc, toast } from "./ui.js";
 
 /** @typedef {import("./project-types.js").Project} Project */
@@ -46,7 +49,15 @@ export async function copy(text, label, onlyCopy = false) {
     else window.prompt("Copia este prompt:", text);
     return;
   }
-  openVs(`vscode://anthropic.claude-code/open?prompt=${encodeURIComponent(text)}`, `${label}: enviado en ${L}.`, {
+  // Preference: new chats as a panel-owned session (the folder is confirmed in the "Nueva" dialog).
+  if (CFG.sesiones_cli && settings.chatsEnPanel) {
+    newWithText({ prompt: text });
+    return;
+  }
+  // In VS Code the panel cannot set the model: it says which one suits so the person sets it when starting.
+  const p = profile(suggestProfile(text).id);
+  const tip = p.id === "general" ? "" : ` Sugerido para esta tarea: ${inVsCode(p)}.`;
+  openVs(`vscode://anthropic.claude-code/open?prompt=${encodeURIComponent(text)}`, `${label}: enviado en ${L}.${tip}`, {
     send: true,
   });
 }

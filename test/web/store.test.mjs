@@ -26,3 +26,9 @@ test("projectColor ignores a stored value that is not #rrggbb", () => {
   settings.projectColors.yy = "#00ff00";
   assert.equal(projectColor("yy"), "#00ff00");
 });
+
+test("chatsEnPanel is off by default and an import keeps it", () => {
+  assert.equal(settings.chatsEnPanel, false);
+  assert.equal(cleanImported({ chatsEnPanel: true }).chatsEnPanel, true);
+  assert.equal(cleanImported({}).chatsEnPanel, false);
+});

@@ -7,6 +7,7 @@ import { esc, toast } from "./ui.js";
 
 /** @typedef {import("./ui.js").Tgt} Tgt */
 /** @typedef {import("./api-types.js").DayActivity} DayActivity */
+/** @typedef {import("./api-types.js").MonthAnalysis} MonthAnalysis */
 
 let tab = "linea";
 /** @type {string | null} */
@@ -14,6 +15,13 @@ let day = null; // YYYY-MM-DD; null = hoy
 /** @type {DayActivity | null} */
 let data = null;
 let mdText = "";
+/** @type {string | null} */
+let month = null; // YYYY-MM of the tab "Costos del mes"; null = the current month (UTC, as the transcripts are read)
+/** @type {MonthAnalysis | null} */
+let costs = null;
+let costsLoading = false;
+/** The current month as YYYY-MM (UTC). */
+const thisMonth = () => new Date().toISOString().slice(0, 7);
 
 /** @param {number} msv */
 const hm = (msv) => {
@@ -54,6 +62,27 @@ async function load() {
     data = null;
   }
   if (dlg.open) paint(false);
+  if (tab === "mes") loadCosts();
+}
+
+/** Loads the cost analysis of the month shown (GET /api/costos); the server keeps it for 2 minutes. */
+async function loadCosts() {
+  const m = month ?? thisMonth();
+  if (costs?.mes === m || costsLoading) return;
+  costsLoading = true;
+  try {
+    costs = await (await fetch(`/api/costos?mes=${m}`, { cache: "no-store" })).json();
+  } catch {
+    costs = null;
+  }
+  costsLoading = false;
+  // The person moved to another month while this one loaded: load the one shown now.
+  if (costs && costs.mes !== (month ?? thisMonth()) && costs.mes === m) {
+    costs = null;
+    await loadCosts();
+    return;
+  }
+  if (tab === "mes" && /** @type {HTMLDialogElement | null} */ (document.getElementById("dlg-dia"))?.open) paint(false);
 }
 
 /** @param {MouseEvent} e */
@@ -63,6 +92,24 @@ async function onClick(e) {
   if (t) {
     tab = t.dataset.dtab ?? tab;
     paint(false);
+    if (tab === "mes") loadCosts();
+    return;
+  }
+  const mn = target.closest("[data-mnav]");
+  if (mn) {
+    const [y = 0, m = 1] = (month ?? thisMonth()).split("-").map(Number);
+    const target = new Date(Date.UTC(y, m - 1 + Number(mn.dataset.mnav), 1)).toISOString().slice(0, 7);
+    month = target >= thisMonth() ? null : target;
+    costs = null;
+    paint(false);
+    loadCosts();
+    return;
+  }
+  const ch = target.closest("[data-mchat]");
+  if (ch) {
+    e.preventDefault();
+    /** @type {HTMLDialogElement} */ (document.getElementById("dlg-dia")).close();
+    location.href = `/?chat=${ch.dataset.mchat}`;
     return;
   }
   const nav = target.closest("[data-dnav]");
@@ -103,12 +150,13 @@ function paint(loading) {
       ${[
         ["linea", "Línea de tiempo"],
         ["costo", "Costo y tokens"],
+        ["mes", "Costos del mes"],
         ["resumen", "Resumen para el daily"],
       ]
         .map(([k, l]) => `<button data-dtab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`)
         .join("")}
     </div>
-    <div class="dbody">${loading || !data ? `<div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div></div>` : body(data)}</div>`;
+    <div class="dbody">${tab === "mes" ? monthCosts() : loading || !data ? `<div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div></div>` : body(data)}</div>`;
 }
 
 /** @param {DayActivity} data */
@@ -158,6 +206,110 @@ function timeline(data) {
       .join("")}
     <div class="tllegend"><span><span class="seg trabajando"></span>Claude trabajando</span><span><span class="seg esperando"></span>esperando tu respuesta</span>
       <span class="muted">Las esperas de más de 12 h cuentan como inactividad. Pasa el mouse por una barra para ver el horario.</span></div>
+  </div>`;
+}
+
+// ---------- Costos del mes (GET /api/costos, src/activity/costs.mjs) ----------
+/** @param {number} x @param {number} t */
+const pct = (x, t) => (t ? Math.round((100 * x) / t) : 0);
+/**
+ * Horizontal bars: [name, value, note?] against the largest value; each shows its share of `total`.
+ * @param {[string, number, string?][]} items
+ * @param {number} total
+ */
+const bars = (items, total) => {
+  const max = Math.max(...items.map(([, v]) => v), 0.01);
+  return items
+    .map(
+      ([k, v, note]) =>
+        `<div class="mbar"><span class="mk">${esc(k)}</span><div class="costbar"><i style="width:${(v / max) * 100}%"></i><span class="mono">${usd(v)} · ${pct(v, total)}%</span></div>${note ? `<span class="muted mn">${esc(note)}</span>` : ""}</div>`,
+    )
+    .join("");
+};
+function monthCosts() {
+  const m = month ?? thisMonth();
+  const t0 = new Date(`${m}-15T12:00:00Z`).toLocaleDateString(LOCALE, { month: "long", year: "numeric" });
+  const heading = t0.charAt(0).toUpperCase() + t0.slice(1);
+  const nav = `<div class="mhead"><button class="btn ghost icon" data-mnav="-1" title="Mes anterior">${icon("chevron", { cls: "rot90" })}</button>
+    <b>${esc(heading)}</b><button class="btn ghost icon" data-mnav="1" title="Mes siguiente" ${month ? "" : "disabled"}>${icon("chevron", { cls: "rot-90" })}</button>
+    <span class="muted">Equivalente a precios de la API (con un plan no es lo que pagas, pero tu límite se consume en la misma proporción).</span></div>`;
+  const c = costs;
+  if (!c || c.mes !== m)
+    return `${nav}<div style="padding:30px"><div class="skeleton"></div><div class="skeleton" style="width:80%"></div><p class="muted">Leyendo las transcripciones del mes (la primera vez tarda unos segundos)…</p></div>`;
+  if (!c.llamadas)
+    return `${nav}<div class="empty">${icon("clock", { size: 32 })}Sin actividad registrada ese mes.</div>`;
+  const t = c.total_usd,
+    cat = c.categorias,
+    re = c.recache;
+  const ctxG = Object.entries(c.por_contexto),
+    ctxTot = ctxG.reduce((a, [, v]) => a + v.usd, 0);
+  const bigContext = (c.por_contexto["250-400k"]?.usd ?? 0) + (c.por_contexto[">400k"]?.usd ?? 0);
+  const days = Object.entries(c.por_dia),
+    maxDay = Math.max(...days.map(([, v]) => v), 0.01);
+  return `${nav}<div class="costwrap mes">
+    <div class="mkpis">
+      <div><b>${usd(t)}</b><span>total del mes</span></div>
+      <div><b>${c.usd_por_mensaje != null ? usd(c.usd_por_mensaje) : "—"}</b><span>por mensaje tuyo (${c.mensajes})</span></div>
+      <div class="${pct(re.perdido_usd, t) >= 10 ? "malo" : ""}"><b>${usd(re.perdido_usd)}</b><span>perdidos por caché vencida (${pct(re.perdido_usd, t)}%, ${re.eventos} veces)</span></div>
+      <div class="${pct(bigContext, ctxTot) >= 50 ? "malo" : ""}"><b>${pct(bigContext, ctxTot)}%</b><span>del costo en contextos de más de 250k</span></div>
+    </div>
+    <div class="mcols">
+      <section><h4>En qué se va</h4>${bars(
+        [
+          ["Leer la caché", cat.lectura_cache, "el contexto, en cada llamada"],
+          ["Escribir la caché", cat.escritura_cache, "lo nuevo, o todo si venció"],
+          ["Salida", cat.salida, "lo que escribe Claude"],
+          ["Entrada sin caché", cat.entrada],
+        ],
+        t,
+      )}</section>
+      <section><h4>Escritura de caché según la pausa previa</h4>${bars(
+        [
+          ["Inicio de sesión", c.escritura_por_pausa.inicio ?? 0],
+          ["≤ 5 min", c.escritura_por_pausa["≤5 min"] ?? 0, "crecimiento normal"],
+          [`5–${c.ttl_min} min`, c.escritura_por_pausa["5-60 min"] ?? 0, "la caché de 1 h la cubre"],
+          [`> ${c.ttl_min} min`, c.escritura_por_pausa[">60 min"] ?? 0, "volver tarde: se reescribe todo"],
+        ],
+        cat.escritura_cache,
+      )}</section>
+      <section><h4>Costo según el tamaño del contexto</h4>${bars(
+        ctxG.map(([k, v]) => [k, v.usd, `${v.llamadas} llamadas`]),
+        ctxTot,
+      )}</section>
+      <section><h4>Por día</h4><div class="mdias">${days.map(([d, v]) => `<span title="${esc(d)}: ${usd(v)}"><i style="height:${Math.max(3, (v / maxDay) * 100)}%"></i><em>${Number(d.slice(8))}</em></span>`).join("")}</div>
+        <p class="muted small">Por modelo: ${Object.entries(c.por_modelo)
+          .map(([k, v]) => `${esc(k)} ${usd(v)}`)
+          .join(" · ")}</p></section>
+    </div>
+    ${
+      c.por_modelo_principal?.length
+        ? `<h4>Por modelo principal de la sesión <span class="muted">(para ver si pasar trabajo a un modelo más barato obliga a corregir más)</span></h4>
+    <table class="grid cost"><thead><tr><th>Modelo</th><th class="r">Sesiones</th><th class="r">Mensajes</th><th class="r">Costo</th><th class="r">Por mensaje</th><th class="r" title="Mensajes tuyos que empiezan corrigiendo a Claude (no, está mal, no funciona, error…). Señal aproximada de calidad">Correcciones</th></tr></thead><tbody>
+    ${c.por_modelo_principal
+      .map(
+        (
+          pm,
+        ) => `<tr><td class="mono">${esc(pm.modelo)}</td><td class="r mono">${pm.sesiones}</td><td class="r mono">${pm.mensajes}</td><td class="r mono">${usd(pm.usd)}</td>
+      <td class="r mono">${pm.usd_por_mensaje != null ? usd(pm.usd_por_mensaje) : "—"}</td><td class="r mono ${(pm.correcciones_pct ?? 0) >= 10 ? "malo" : (pm.correcciones_pct ?? 0) >= 5 ? "medio" : ""}">${pm.correcciones_pct != null ? `${pm.correcciones_pct}% (${pm.correcciones})` : "—"}</td></tr>`,
+      )
+      .join("")}
+    </tbody></table>`
+        : ""
+    }
+    <h4>Sesiones más caras <span class="muted">(las 10 primeras son el ${c.concentracion_top10_pct}% del mes)</span></h4>
+    <table class="grid cost"><thead><tr><th>Sesión</th><th class="r">Costo</th><th class="r">Mensajes</th><th class="r">Por mensaje</th><th class="r">Contexto máx.</th><th class="r">Caché vencida</th><th class="r">Días</th></tr></thead><tbody>
+    ${c.top_sesiones
+      .map(
+        (
+          ts,
+        ) => `<tr><td class="ttl"><a href="/?chat=${esc(ts.session_id)}" data-mchat="${esc(ts.session_id)}">${esc(ts.titulo ?? ts.session_id.slice(0, 8))}</a></td>
+      <td class="r mono">${usd(ts.usd)}</td><td class="r mono">${ts.mensajes}</td><td class="r mono">${ts.usd_por_mensaje != null ? usd(ts.usd_por_mensaje) : "—"}</td>
+      <td class="r mono ${ts.ctx_max >= 400000 ? "malo" : ts.ctx_max >= 250000 ? "medio" : ""}">${fmtTok(ts.ctx_max)}</td>
+      <td class="r mono">${ts.recache ? `${ts.recache} · ${usd(ts.recache_usd)}` : "—"}</td><td class="r mono">${esc(ts.desde.slice(8, 10))}→${esc(ts.hasta.slice(8, 10))}</td></tr>`,
+      )
+      .join("")}
+    </tbody></table>
+    <details class="mcomo"><summary>Cómo se calcula</summary><p class="muted">Se leen las transcripciones de Claude Code del mes (incluye subagentes), una llamada por mensaje de la API, y se valoran con los precios por millón de tokens de cada modelo: escribir la caché de 1 h cuesta 2× la entrada y leerla, una fracción. «Perdidos por caché vencida»: llamadas que reescribieron más del 60% de un contexto de más de 30k tras una pausa mayor que la duración de la caché, menos lo que habría costado leerlo. Se recalcula como mucho cada 2 minutos.</p></details>
   </div>`;
 }
 

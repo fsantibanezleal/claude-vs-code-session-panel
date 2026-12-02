@@ -71,6 +71,7 @@ export const BUILTIN_VIEWS = [
  * @property {Record<string, boolean>} notify
  * @property {Record<string, number>} thresholds
  * @property {boolean} showArchived
+ * @property {boolean} chatsEnPanel new chats of Projects open as a panel-owned session (claude -p) instead of a VS Code tab
  */
 
 /** @type {Settings} */
@@ -112,6 +113,7 @@ const DEFAULTS = {
   },
   thresholds: { pausaH: 3, conflictoH: 24, contextoPct: 85, cerradasH: 12 },
   showArchived: false,
+  chatsEnPanel: false, // new chats of Projects: a panel-owned session (claude -p) instead of VS Code
 };
 
 /** Overlays the stored value on the defaults, key by key; arrays and scalars are replaced whole. @param {unknown} base @param {unknown} over @returns {unknown} */
