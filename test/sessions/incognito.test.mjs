@@ -436,3 +436,54 @@ test("deleteTrace keeps a copy whose transcript head cannot be read as incognito
   assert.ok(r.kept?.some((f) => f.includes("c--zzz-repo")));
   assert.ok(!fs.existsSync(marked));
 });
+
+// F4 of the port review: Claude Code appends to history.jsonl while it runs. A line added between the read and the
+// rename must survive: the rewrite checks the file did not change and retries.
+test("cleanHistory: a line appended between the read and the rename is never dropped (retried)", () => {
+  const sid = id("f");
+  writeHistory(sid);
+  /** @type {string[]} */
+  const deleted = [];
+  /** @type {string[]} */
+  const failed = [];
+  let appended = 0;
+  I.cleanHistory(sid, deleted, failed, {
+    beforeRename: () => {
+      if (appended++ === 0)
+        fs.appendFileSync(
+          HISTORY,
+          `${JSON.stringify({ display: "nuevo de Claude Code", sessionId: id("e") })}
+`,
+        );
+    },
+  });
+  assert.deepEqual(failed, []);
+  assert.equal(deleted.length, 1);
+  const hist = fs.readFileSync(HISTORY, "utf8");
+  assert.match(hist, /nuevo de Claude Code/, "the appended line survived");
+  assert.match(hist, /otro/);
+  assert.doesNotMatch(hist, /secreto/, "the session's own lines are gone");
+  assert.ok(appended >= 2, "the first attempt was abandoned and tried again");
+  assert.ok(!fs.existsSync(`${HISTORY}.tmp-incognito`), "no temporary file is left");
+});
+
+test("cleanHistory: a file that keeps growing is reported as failed and left exactly as it is", () => {
+  const sid = id("f");
+  writeHistory(sid);
+  /** @type {string[]} */
+  const deleted = [];
+  /** @type {string[]} */
+  const failed = [];
+  I.cleanHistory(sid, deleted, failed, {
+    beforeRename: () =>
+      fs.appendFileSync(
+        HISTORY,
+        `${JSON.stringify({ display: "mas", sessionId: id("e") })}
+`,
+      ),
+  });
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(failed, [HISTORY]);
+  assert.match(fs.readFileSync(HISTORY, "utf8"), /secreto/, "nothing was rewritten");
+  assert.ok(!fs.existsSync(`${HISTORY}.tmp-incognito`));
+});

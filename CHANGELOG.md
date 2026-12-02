@@ -6,6 +6,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- Deleting an incognito chat rewrote `history.jsonl` without noticing that Claude Code may have appended a line since it
+  was read, and dropped that line. The rewrite checks size and time just before the rename and starts again on the new
+  content (five tries, then the file is left as it is and the sweep retries) (port review F4, 2026-12-02).
 - `responder` of the CLI (the one Jarvis uses) approved whatever prompt was in line, not the one it had read with
   `pendientes`. It takes `--expect <request id>`, `pendientes` prints each request id, an approval or a choice without
   `--expect` is refused (`falta_expect`), and Jarvis's rules require it; the CLI also refuses a former Jarvis session as it

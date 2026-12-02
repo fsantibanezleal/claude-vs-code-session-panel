@@ -49,6 +49,8 @@ import { summarizeTranscript } from "./transcript.mjs";
 const GRACE_S = 120;
 const TICK_MS = 60_000;
 const TRIES = 3;
+/** How many times the history.jsonl rewrite starts again when the file grew meanwhile. */
+const HISTORY_TRIES = 5;
 /** Tables of panel.db that hold rows of a session (their names are part of the database). */
 const PANEL_TABLES = ["agent_sessions", "agent_session_meta", "panel_cli_sesiones", "permission_requests"];
 
@@ -173,42 +175,61 @@ function transcriptIsMarked(folder, sid) {
 /**
  * Removes the lines of a session from history.jsonl. The file is only rewritten when it holds a line of the session,
  * through a temporary file in the same folder that is then renamed over it, so a crash or a failure never leaves it
- * truncated.
+ * truncated. Claude Code appends to this file while it runs, so the rewrite is optimistic: size and mtime are read
+ * before the read and checked again just before the rename, and when the file changed meanwhile the attempt is
+ * dropped and repeated on the new content (HISTORY_TRIES times at most; then the file is left as it is and reported
+ * as failed, and the next sweep tries again). A line appended in the last instant between that check and the rename
+ * is the one window left, as with any rename-over without a lock.
  * @param {string} sid
  * @param {string[]} deleted
  * @param {string[]} failed
+ * @param {{ beforeRename?: () => void }} [hooks] test seam: runs after the temporary file is written
  */
-function cleanHistory(sid, deleted, failed) {
+export function cleanHistory(sid, deleted, failed, { beforeRename } = {}) {
   const file = path.join(CLAUDE_HOME, "history.jsonl");
-  /** @type {string} */
-  let text;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch (e) {
-    if (errorField(e, "code") !== "ENOENT") failed.push(file);
-    return;
-  }
-  if (!text.toLowerCase().includes(sid)) return;
-  const lines = text.split("\n");
-  const keep = lines.filter((l) => {
-    try {
-      return String(JSON.parse(l)?.sessionId ?? "").toLowerCase() !== sid;
-    } catch {
-      return true; // not JSON: not ours to judge, kept as it is
-    }
-  });
-  if (keep.length === lines.length) return;
   const tmp = `${file}.tmp-incognito`;
-  let written = false;
-  try {
-    fs.writeFileSync(tmp, keep.join("\n"), "utf8");
-    written = true;
-    fs.renameSync(tmp, file);
-    deleted.push(`${file} (lineas de ${sid.slice(0, 8)})`);
-  } catch {
-    if (written) fs.rmSync(tmp, { force: true });
-    failed.push(file);
+  for (let attempt = 0; attempt < HISTORY_TRIES; attempt++) {
+    /** @type {string} */
+    let text;
+    /** @type {fs.Stats} */
+    let seen;
+    try {
+      seen = fs.statSync(file);
+      text = fs.readFileSync(file, "utf8");
+    } catch (e) {
+      if (errorField(e, "code") !== "ENOENT") failed.push(file);
+      return;
+    }
+    if (!text.toLowerCase().includes(sid)) return;
+    const lines = text.split("\n");
+    const keep = lines.filter((l) => {
+      try {
+        return String(JSON.parse(l)?.sessionId ?? "").toLowerCase() !== sid;
+      } catch {
+        return true; // not JSON: not ours to judge, kept as it is
+      }
+    });
+    if (keep.length === lines.length) return;
+    let written = false;
+    try {
+      fs.writeFileSync(tmp, keep.join("\n"), "utf8");
+      written = true;
+      beforeRename?.();
+      const now = fs.statSync(file);
+      if (now.size !== seen.size || now.mtimeMs !== seen.mtimeMs || Buffer.byteLength(text) !== seen.size) {
+        fs.rmSync(tmp, { force: true }); // it grew while we worked: start again from the new content
+        continue;
+      }
+      fs.renameSync(tmp, file);
+      deleted.push(`${file} (lineas de ${sid.slice(0, 8)})`);
+      return;
+    } catch {
+      if (written) fs.rmSync(tmp, { force: true });
+      failed.push(file);
+      return;
+    }
   }
+  failed.push(file); // it kept changing: left as it is
 }
 
 /**
