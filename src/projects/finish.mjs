@@ -10,8 +10,8 @@
  *                      ese hilo en ficha.md.
  *        modo "ficha"  (proyecto sin hilo, la sesion principal): el escribano integra lo reciente de la conversacion
  *                      directamente en ficha.md.
- *        En los dos modos, al final una pasada de aprendizajes (learnings.mjs): reglas que dijo el usuario a
- *                      instrucciones.md y, en la principal, sus errores a «No repetir». No es fatal.
+ *        In both modes, last, one learnings pass (learnings.mjs): the rules the user said go to instrucciones.md and,
+ *                      in the main session, its errors go to "No repetir". Not fatal.
  *        modo "cerrar" (sin proyecto): solo se cierra y archiva; no hay donde guardar.
  *        modo "incognito" (primer mensaje «[incognito]»): se cierra y se borra su rastro local (sessions/incognito.mjs);
  *                      no se archiva (la sesion desaparece) ni se guarda nada.

@@ -291,7 +291,7 @@ again after a manual mark reopens it.
 `hilos` (the marks above), `archivado` (the day), `avisos` (`normal`, `turnos`, `solo_input`), `perfil` (a task profile
 id). `readMeta` validates each one and falls back to its default. `instrucciones.md` sits next to `ficha.md`: the
 project's fixed rules, up to 16 000 characters (`limits.instrucciones`), changed by the scribe only by adding lines to its
-"## Reglas aprendidas" section (see "Learnings" below), saved only if its
+"## Reglas aprendidas" section (see "Learnings" above), saved only if its
 mtime is the one the editor opened (`cambio_en_disco` otherwise), deleted by saving empty text, and in the history and
 restore like the card. Its text is asked apart (`GET /api/flujos/texto?file=@instrucciones`: `@` is outside the alphabet
 of a thread file name, so it can never name one).
