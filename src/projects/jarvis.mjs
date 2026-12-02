@@ -9,15 +9,16 @@
  *   prompt, which is the second confirmation.
  * - It is never auto-accepted (automation/auto-accept.mjs and the manager refuse it) and its permission prompts are never
  *   answered through the panel's own CLI (cli/actions.mjs).
- * - Its id is kept in <data>/jarvis.json (jarvis-state.mjs). "Conversación nueva" forgets it and archives the previous one.
+ * - Its id is kept in <data>/jarvis.json (jarvis-state.mjs). "Conversación nueva" ends the previous process, archives
+ *   it and forgets it, but keeps its id among the former ones so it is still never auto-accepted.
  * The prompt, the title and the file format are upstream's.
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { setSessionMeta } from "../sessions/index.mjs";
-import { jarvisSessionId, writeJarvisFile } from "./jarvis-state.mjs";
+import { formerIds, JARVIS_PROMPT_HEAD, jarvisSessionId, readJarvisFile, writeJarvisFile } from "./jarvis-state.mjs";
 
-/** @typedef {Pick<import("../panel-cli/manager.mjs").PanelManager, "owns" | "state" | "message" | "create">} JarvisManager What Jarvis needs of the panel's session manager. */
+/** @typedef {Pick<import("../panel-cli/manager.mjs").PanelManager, "owns" | "state" | "message" | "create" | "sleep">} JarvisManager What Jarvis needs of the panel's session manager. */
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const JARVIS_MODEL = { model: "sonnet", effort: "medium" };
@@ -33,7 +34,7 @@ export const JARVIS_RULES = ["sesiones", "pendientes", "proyectos", "ficha", "ch
   .concat(["Read", "Grep", "Glob"]);
 
 export function instructions() {
-  return `Eres Jarvis: el asistente que maneja el panel de sesiones de Claude Code de esta persona. Ella te habla desde el PC o el celular; respóndele corto, en español, como en un chat.
+  return `${JARVIS_PROMPT_HEAD} de sesiones de Claude Code de esta persona. Ella te habla desde el PC o el celular; respóndele corto, en español, como en un chat.
 
 Tu herramienta es la CLI del panel: \`${CLI} <orden> --json\` (\`${CLI} ayuda\` lista todo). Lo principal:
 - Estado: \`sesiones --activas\`, \`pendientes\`, \`proyectos\`, \`ficha <proyecto>\`.
@@ -81,7 +82,12 @@ export function talk(manager, message) {
     modo: "default",
     reglas: JARVIS_RULES,
   });
-  writeJarvisFile({ session_id: r.session_id, creada: new Date().toISOString() });
+  const anteriores = formerIds(readJarvisFile());
+  writeJarvisFile({
+    session_id: r.session_id,
+    creada: new Date().toISOString(),
+    ...(anteriores.length ? { anteriores } : {}),
+  });
   try {
     setSessionMeta(r.session_id, { custom_title: TITLE, pinned: true });
   } catch {
@@ -91,18 +97,32 @@ export function talk(manager, message) {
 }
 
 /**
- * New conversation: archives the previous one and forgets it (the next message creates another).
+ * New conversation: ends the previous process, archives it and forgets it (the next message creates another). The old
+ * id goes into the former ids first, so no moment exists in which the still-running process is not seen as Jarvis.
  * @param {JarvisManager} manager
  */
 export function resetJarvis(manager) {
   const id = jarvisId(manager);
+  const kept = jarvisSessionId();
+  const file = readJarvisFile();
+  const anteriores = formerIds({ ...file, anteriores: [...formerIds(file), ...(kept ? [kept] : [])] });
+  writeJarvisFile({
+    session_id: null,
+    anterior: id ?? null,
+    ...(anteriores.length ? { anteriores } : {}),
+    reiniciada: new Date().toISOString(),
+  });
   if (id) {
+    try {
+      manager.sleep(id, { force: true }); // the old process must not go on running with Jarvis's instructions
+    } catch {
+      /* already asleep or released */
+    }
     try {
       setSessionMeta(id, { archived: true, pinned: false });
     } catch {
       /* no meta */
     }
   }
-  writeJarvisFile({ session_id: null, anterior: id ?? null, reiniciada: new Date().toISOString() });
   return { ok: /** @type {const} */ (true), anterior: id };
 }

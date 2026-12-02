@@ -6,6 +6,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- "Conversación nueva" in Jarvis forgot the old session but left its process running, and the old id was no longer
+  seen as Jarvis, so the global auto-accept approved its next tool calls. The reset now ends the old process first, keeps
+  the former ids (at most 20, in `jarvis.json` as `anteriores`) among those never auto-accepted, and an unreadable
+  `jarvis.json` counts every session that began with the Jarvis prompt as Jarvis (port review F2, 2026-12-02).
 - Incognito deletion removed the transcript and subagents folder of every projects folder that held the session's id after
   checking the mark of one copy only: a copy without the mark in another folder was deleted too. Each copy now goes only
   when its own first prompt carries the mark (an unreadable head keeps it), and the result lists the copies it kept
