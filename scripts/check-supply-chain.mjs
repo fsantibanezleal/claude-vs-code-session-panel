@@ -910,7 +910,12 @@ export function runChecks(opts) {
           if (!(reviews >= 1)) add("R16", "fail", "branch protection requires no review");
         }
       }
-      passIfClean("R16", "SECURITY.md, CODEOWNERS and branch protection");
+      passIfClean(
+        "R16",
+        token
+          ? "SECURITY.md, CODEOWNERS and branch protection"
+          : "SECURITY.md and CODEOWNERS (branch protection not checked)",
+      );
     },
   };
 
