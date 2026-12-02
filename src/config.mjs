@@ -11,6 +11,7 @@
  * Every path or switch lives here (not in each module): a new install or a second profile (for example a
  * sandbox with its own CLAUDE_CONFIG_DIR and port) is just another config file.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -179,7 +180,7 @@ export const PROJECTS_DIR = path.resolve(
 );
 export const TOOLS_DIR = path.resolve(pick(resolvePath(env("TOOLS_DIR")), path.join(APP_ROOT, "tools")));
 export const HISTORY_ON = pick(envBool(env("PROJECTS_GIT")), file.projectsHistory, true);
-export const LIMITS = { ficha: 4500, hilo: 5500, ...(file.limits ?? {}) };
+export const LIMITS = { ficha: 4500, hilo: 5500, instrucciones: 16000, ...(file.limits ?? {}) };
 export const RESERVATION_HOURS = Number(pick(file.reservationHours, 24));
 
 /** Attachments sent from the panel to a chat: kept out of synced folders and deleted after `dias` days. */
@@ -321,9 +322,37 @@ export function publicConfig() {
   };
 }
 
+/** @type {boolean | null} */
+let elevated = null;
+/**
+ * Does the panel run as administrator? Then everything it opens (VS Code on restart, claude sessions, their terminals)
+ * comes out elevated: VS Code shows "[Administrator]" (upstream 302baab). `net session` only works elevated. Measured
+ * once by panelElevated.
+ * @param {{ platform?: string, probe?: () => void }} [opts] for tests: the platform and the command that throws when the process is not elevated
+ * @returns {boolean}
+ */
+export function detectElevation({ platform = process.platform, probe = netSession } = {}) {
+  if (platform !== "win32") return false;
+  try {
+    probe();
+    return true;
+  } catch {
+    return false;
+  }
+}
+function netSession() {
+  execFileSync("net", ["session"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+}
+/** Whether this process is elevated (detectElevation, measured the first time it is asked). */
+export function panelElevated() {
+  elevated ??= detectElevation();
+  return elevated;
+}
+
 /** Summary printed at startup and served by /api/diagnostico. */
 export function describeConfig() {
   return {
+    elevated: panelElevated(),
     config_file: CONFIG_FILE,
     config_file_found: fs.existsSync(CONFIG_FILE),
     profile: PROFILE,

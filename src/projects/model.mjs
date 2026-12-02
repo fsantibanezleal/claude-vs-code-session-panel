@@ -12,13 +12,16 @@ import { isIncognito, openUrl, summarizeTranscript } from "../sessions/index.mjs
 /** @typedef {{ raw: string, at: string | null, age_h: number | null, stale: boolean, hilo: string, target: string, motivo: string }} Reservation A line of "En curso / reservas". */
 /** @typedef {{ id: number, vinculada?: string }} StoryLink A work item linked to a project (more fields once the route adds the ADO info). */
 /** @typedef {{ id: string, hilo?: string | null, asignada?: string | null }} ChatAssignment A session assigned by hand in the panel. */
-/** @typedef {{ etiquetas: string[], historias: StoryLink[], chats: ChatAssignment[] }} ProjectMeta proyecto.json, validated. */
+/** @typedef {{ resuelto: string | null, reabierto: string | null }} ThreadMark The manual marks of one thread (ISO times), see thread-states.mjs. */
+/** @typedef {"normal" | "turnos" | "solo_input"} AlertMode Alerts of a project: normal = the browser's own; turnos = also whenever a chat ends a turn; solo_input = only when it needs you. */
+/** @typedef {{ etiquetas: string[], historias: StoryLink[], chats: ChatAssignment[], hilos: Record<string, ThreadMark>, archivado: string | null, avisos: AlertMode, perfil: string | null }} ProjectMeta proyecto.json, validated. */
+/** @typedef {{ path: string, exists: boolean, chars: number, mtime: string | null, over: boolean, markdown: string }} ProjectInstructions instrucciones.md of a project (the text goes out apart, GET /api/flujos/texto?file=@instrucciones). */
 /** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, via?: string }} SessionInfo The session a thread names as its origin (or its live chat). */
 /** @typedef {{ sid: string, project: string, hilo: string, since: string }} ScribeRunning What the scribe is working on now (scribe.mjs). */
 /** @typedef {{ on: boolean, last_run: string | null, pending_kb: number, sessions: number, running: boolean, error: string | null, cost_usd: number, passes: number, forced: boolean }} ScribeThreadStatus Added to each thread by annotate(). */
-/** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, hilo: string | null, first_prompt: string, note: string | null, note_kind: string | null, via: string, via_us: number | null | undefined, tema?: string | null, resumen?: string | null }} ProjectChat A session that belongs to a project (assigned, origin, named or citing a linked story); the chats of "sueltos" add the topic and the summary of the index (unassigned.mjs). */
-/** @typedef {{ name: string, session: string, estado: string, file: string, exists: boolean, chars: number, over: boolean, mtime: string | null, markdown: string, session_info: SessionInfo | null, chats: ProjectChat[], escriba?: ScribeThreadStatus }} Thread A thread (hilos/*.md) with its table row and live state. */
-/** @typedef {{ slug: string, title: string, updated: string | null, estado: string, path: string, ficha_path: string, ficha_chars: number, ficha_over: boolean, ficha_mtime: string | null, markdown: string, bloqueos: string[], inconsistencias: string[], proximos: string[], reservas: Reservation[], hilos: Thread[], chats: ProjectChat[], etiquetas: string[], historias: StoryLink[], asignadas: ChatAssignment[], us_detectadas: number[], sueltos?: true }} Project One project card (GET /api/flujos, without the markdown after lightening); `sueltos` marks the special project that gathers the chats no other project took. */
+/** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, hilo: string | null, first_prompt: string, asks_question: boolean, prs: import("../sessions/transcript.mjs").CitedPr[], note: string | null, note_kind: string | null, via: string, via_us: number | null | undefined, tema?: string | null, resumen?: string | null }} ProjectChat A session that belongs to a project (assigned, origin, named or citing a linked story); the chats of "sueltos" add the topic and the summary of the index (unassigned.mjs). */
+/** @typedef {{ name: string, session: string, estado: string, file: string, exists: boolean, chars: number, over: boolean, mtime: string | null, markdown: string, session_info: SessionInfo | null, chats: ProjectChat[], escriba?: ScribeThreadStatus, overview?: import("./thread-states.mjs").ThreadOverview }} Thread A thread (hilos/*.md) with its table row and live state; `overview` is its state (annotateStates). */
+/** @typedef {{ slug: string, title: string, updated: string | null, estado: string, path: string, ficha_path: string, ficha_chars: number, ficha_over: boolean, ficha_mtime: string | null, markdown: string, bloqueos: string[], inconsistencias: string[], proximos: string[], reservas: Reservation[], hilos: Thread[], chats: ProjectChat[], etiquetas: string[], historias: StoryLink[], asignadas: ChatAssignment[], hilos_meta: Record<string, ThreadMark>, archivado: string | null, avisos: AlertMode, perfil: string | null, instrucciones: ProjectInstructions, us_detectadas: number[], overview?: import("./thread-states.mjs").ProjectOverview, sueltos?: true }} Project One project card (GET /api/flujos, without the markdown after lightening); `overview` counts its threads per state; `sueltos` marks the special project that gathers the chats no other project took. */
 /** @typedef {{ dir: string, limits: typeof LIMITS, stale_hours: number, projects: Project[], generated_at: string, escriba?: { on: boolean, model: string, running: ScribeRunning | null, sueltos: import("./unassigned.mjs").UnassignedStatus } }} ProjectsList What listProjects returns (annotate() in scribe.mjs adds `escriba`). */
 
 export { LIMITS, PROJECTS_DIR };
@@ -182,8 +185,29 @@ export function readMeta(slug) {
   // Sesiones asignadas a mano desde el panel (una sesion pertenece a un solo proyecto).
   /** @type {ChatAssignment[]} */
   const chats = Array.isArray(m.chats) ? m.chats.filter((c) => SID_RE.test(String(c?.id ?? ""))) : [];
-  return { etiquetas, historias, chats };
+  // Manual marks per thread (resolved / reopened, see thread-states.mjs) and the project's settings. A key that is no
+  // plain name is dropped: it can never be a thread.
+  /** @type {Record<string, ThreadMark>} */
+  const hilos = {};
+  const rawThreads = m.hilos;
+  if (typeof rawThreads === "object" && rawThreads !== null && !Array.isArray(rawThreads))
+    for (const [k, v] of Object.entries(rawThreads)) {
+      if (!SLUG.test(k) || typeof v !== "object" || v === null) continue;
+      const mark = /** @type {Record<string, unknown>} */ (v);
+      hilos[k] = {
+        resuelto: typeof mark.resuelto === "string" ? mark.resuelto : null,
+        reabierto: typeof mark.reabierto === "string" ? mark.reabierto : null,
+      };
+    }
+  const archivado = typeof m.archivado === "string" ? m.archivado : null;
+  const avisos = ALERT_MODES.find((a) => a === m.avisos) ?? "normal";
+  const perfil = typeof m.perfil === "string" && /^[a-z]{2,20}$/.test(m.perfil) ? m.perfil : null;
+  return { etiquetas, historias, chats, hilos, archivado, avisos, perfil };
 }
+/** @type {AlertMode[]} The alert modes of a project: normal = the browser's own; turnos = also whenever a chat ends a turn; solo_input = only when it needs you. */
+export const ALERT_MODES = ["normal", "turnos", "solo_input"];
+/** The project's fixed rules (the scribe does not rewrite them); the prompts of new chats cite them. */
+export const INSTRUCTIONS_FILE = "instrucciones.md";
 const SID_RE = /^[0-9a-f-]{36}$/i;
 const AB = /\bAB#(\d{4,7})\b/g;
 /** @param {unknown} text */
@@ -307,6 +331,8 @@ const chatRow = (s, { hilo, via, via_us }) => ({
   last_activity: s.last_activity,
   hilo,
   first_prompt: String(s.first_prompt ?? "").slice(0, 160),
+  asks_question: !!s.asks_question,
+  prs: s.prs ?? [],
   note: s.note ?? null,
   note_kind: s.note_kind ?? null,
   via,
@@ -422,6 +448,13 @@ export function listProjects(sessions = []) {
     try {
       fmtime = fs.statSync(path.join(base, "ficha.md")).mtime.toISOString();
     } catch {}
+    const instructionsPath = path.join(base, INSTRUCTIONS_FILE);
+    const instructions = read(instructionsPath);
+    /** @type {string | null} */
+    let instructionsMtime = null;
+    try {
+      instructionsMtime = fs.statSync(instructionsPath).mtime.toISOString();
+    } catch {}
     projects.push({
       slug: d.name,
       title,
@@ -442,6 +475,18 @@ export function listProjects(sessions = []) {
       etiquetas: meta.etiquetas,
       historias: meta.historias,
       asignadas: meta.chats,
+      hilos_meta: meta.hilos,
+      archivado: meta.archivado,
+      avisos: meta.avisos,
+      perfil: meta.perfil,
+      instrucciones: {
+        path: instructionsPath,
+        exists: instructions !== null,
+        chars: instructions?.length ?? 0,
+        mtime: instructionsMtime,
+        over: (instructions?.length ?? 0) > LIMITS.instrucciones,
+        markdown: instructions ?? "",
+      },
       // AB# que la ficha o los hilos mencionan y aun no estan vinculados: sugerencias para «Vincular».
       us_detectadas: [...new Set([ficha, ...hilos.map((h) => h.markdown)].flatMap(abIds))]
         .filter((id) => !usIds.has(id))

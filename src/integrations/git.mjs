@@ -209,25 +209,34 @@ export function gitInfo(sessions) {
   const now = Date.now();
   /** @type {Set<string>} */
   const repoNames = new Set();
-  /** @type {Map<string, CitedPr>} key -> pr */
-  const prKeys = new Map();
-  for (const s of sessions) {
-    for (const r of [...(s.repos ?? []), s.workspace]) if (r) repoNames.add(r);
-    for (const p of s.prs ?? []) {
-      if (!/^\d+$/.test(String(p.id))) continue;
-      const ok =
-        p.provider === "github"
-          ? /^[\w.-]+\/[\w.-]+$/.test(p.repo)
-          : /^[\w.-]+$/.test(p.repo) && /^https:\/\/dev\.azure\.com\/[\w-]+$/.test(p.org ?? "");
-      if (ok) prKeys.set(`${p.repo}#${p.id}`, p);
-    }
-  }
+  for (const s of sessions) for (const r of [...(s.repos ?? []), s.workspace]) if (r) repoNames.add(r);
   /** @type {Record<string, RepoState>} */
   const outRepos = {};
   for (const name of repoNames) {
     const e = repos.get(name);
     if (!e || (!e.busy && e.at !== undefined && now - e.at > GIT_TTL)) refreshRepo(name);
     if (e?.data) outRepos[name] = e.data;
+  }
+  return { repos: outRepos, prs: prInfo(sessions.flatMap((s) => s.prs ?? [])) };
+}
+
+/**
+ * Only the state of those pull requests (5 minute cache, refresh in the background): { "repo#id": {..., state} }.
+ * Read only like gitInfo. A citation whose id, repo or organization is not well formed is left out.
+ * @param {CitedPr[] | undefined} list
+ * @returns {Record<string, PrData & { state: PrState }>}
+ */
+export function prInfo(list) {
+  const now = Date.now();
+  /** @type {Map<string, CitedPr>} key -> pr */
+  const prKeys = new Map();
+  for (const p of list ?? []) {
+    if (!/^\d+$/.test(String(p?.id))) continue;
+    const ok =
+      p.provider === "github"
+        ? /^[\w.-]+\/[\w.-]+$/.test(p.repo)
+        : /^[\w.-]+$/.test(p.repo) && /^https:\/\/dev\.azure\.com\/[\w-]+$/.test(p.org ?? "");
+    if (ok) prKeys.set(`${p.repo}#${p.id}`, p);
   }
   /** @type {Record<string, PrData & { state: PrState }>} */
   const outPrs = {};
@@ -244,5 +253,5 @@ export function gitInfo(sessions) {
     outPrs[key] = { ...(e.data ?? {}), state: prState(e.data) };
   }
   pumpPrs();
-  return { repos: outRepos, prs: outPrs };
+  return outPrs;
 }

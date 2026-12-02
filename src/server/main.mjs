@@ -16,7 +16,7 @@
  *   server/routes/projects.mjs projects (card + threads), scribe, history, opening chats
  *   sessions/                  live registry, transcripts, state, detail, pending request, assets, panel.db, incognito chats
  *   activity/                  day activity, search, daily summary, clashes
- *   projects/                  model (read), changes (write), history (git), scribe, suggestions, finish
+ *   projects/                  model (read), changes (write), history (git), scribe, suggestions, finish, thread states, inheritance
  *   automation/                VS Code actions and auto-accept through one UI Automation worker (powershell/)
  *   panel-cli/                 panel-owned sessions: claude -p driven without VS Code (config.cliSessions)
  *   integrations/              git, gh and az without a shell, Azure DevOps work items
@@ -36,6 +36,7 @@ import {
   PORT,
   PROFILE,
   PROJECTS_DIR,
+  panelElevated,
   SCRIBE,
   VERSION,
   WORKSPACE_ROOTS,
@@ -44,6 +45,7 @@ import { errorMessage } from "../errors.mjs";
 import { isPanelSession } from "../panel-cli/engine.mjs";
 import { cliVersion, closeAllPanelProcesses, killPanelProcessesOnExit } from "../panel-cli/manager.mjs";
 import { startHistory } from "../projects/history.mjs";
+import { startInheritance } from "../projects/inheritance.mjs";
 import { startScribe } from "../projects/scribe.mjs";
 import { startIncognito } from "../sessions/incognito.mjs";
 import { openSessionsDb } from "../sessions/index.mjs";
@@ -116,8 +118,13 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(
     `  raices de trabajo: ${WORKSPACE_ROOTS.length ? WORKSPACE_ROOTS.join(", ") : "(automaticas)"} · Azure DevOps: ${ADO_ORG ?? "apagado"}`,
   );
+  if (panelElevated())
+    console.warn(
+      "  ATENCION: el panel corre como administrador. Las sesiones claude que abre salen elevadas; «Reiniciar VS Code» lo abre sin elevar. Arráncalo con la tarea programada o desde una consola normal.",
+    );
   startHistory(); // projects folder in git: one commit per change + a sweep of external edits every minute
   startScribe(); // keeps hilos/*.md up to date from the transcripts
+  startInheritance(projectRoutes.assignChild); // "Seguir desde la ficha": the new session inherits the attributes of the previous one
   startAutoAccept(); // approves the permission prompts of the chats it is switched on for
   startIncognito({ isPanelOwned: (sid) => isPanelSession(sid) }); // deletes the incognito chats once they are closed
   // Panel-owned sessions: the claude -p protocol is not a public API, so warn when the CLI is not the tested version.

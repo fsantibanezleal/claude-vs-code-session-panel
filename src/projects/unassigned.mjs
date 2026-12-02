@@ -570,6 +570,8 @@ export function unassignedChats(recent = []) {
       last_activity: it.fecha ?? null,
       hilo: null,
       first_prompt: clip(it.first_prompt, 160),
+      asks_question: false,
+      prs: [],
       note: null,
       note_kind: null,
       via: "suelto",
