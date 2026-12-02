@@ -51,9 +51,14 @@ async function handler(req, res, url) {
 }
 await L.configureLan(handler);
 
-// The PC server: loopback, no panelLan mark.
+// The PC server: loopback, no mark of the network server.
 const pc = http.createServer((req, res) => {
-  router.handle(req, res, new URL(req.url ?? "/", "http://127.0.0.1")).catch(() => res.end());
+  router
+    .handle(req, res, new URL(req.url ?? "/", "http://127.0.0.1"))
+    .then((served) => {
+      if (!served) send(res, 404, "text/plain", "no encontrado");
+    })
+    .catch(() => res.end());
 });
 await new Promise((r) => pc.listen(0, "127.0.0.1", () => r(undefined)));
 const PC_PORT = /** @type {net.AddressInfo} */ (pc.address()).port;
@@ -95,6 +100,7 @@ const net_ = (o) => request(PORT, o);
 /** A request to the PC server. @param {Parameters<typeof request>[1]} [o] */
 const onPc = (o) => request(PC_PORT, { host: `127.0.0.1:${PORT}`, ...o });
 const DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+const PHONE = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A) Mobile";
 
 /** Switches the second server on over loopback and pairs a device; returns its cookie. @param {string} [ua] */
 async function pair(ua = DESKTOP) {
@@ -187,6 +193,7 @@ test("a request from the network without a paired cookie never reaches the panel
     { path: "/api/pendientes" },
     { path: "/static/js/app.js" },
     { path: "/ver/C:/Windows/win.ini" },
+    { path: "/m" },
     { path: "/health" },
     { path: "/api/sesiones/nueva", method: "POST", body: "{}", headers: { "content-type": "application/json" } },
     { path: "/api/lan" },
@@ -449,7 +456,7 @@ test("security headers: CSP and frame headers on every kind of answer, the same 
   const host = await net_({ host: "evil.example" });
   frame(host);
   // The pages the router serves to a paired device carry the same CSP as on the PC.
-  for (const p of ["/"]) {
+  for (const p of ["/", "/m"]) {
     const lan = await net_({ path: p === "/" ? "/?completo=1" : p, headers: { cookie, "user-agent": DESKTOP } });
     const pcPage = await onPc({ path: p, headers: { "user-agent": DESKTOP } });
     assert.equal(lan.status, 200, p);
@@ -487,4 +494,49 @@ test("an error in the panel's handler answers a generic 500 and never leaks its 
     errors.mock.restore();
   }
   await L.setLan(false);
+});
+
+test("a paired phone is sent to /m, a PC never is; ?completo=1 keeps the full version", async () => {
+  assert.equal(await L._testing.openLoopback(), true);
+  const cookie = await pair(PHONE);
+  const toPhone = await net_({ headers: { cookie, "user-agent": PHONE } });
+  assert.equal(toPhone.status, 302);
+  assert.equal(toPhone.headers.location, "/m");
+  const full = await net_({ path: "/?completo=1", headers: { cookie, "user-agent": PHONE } });
+  assert.equal(full.status, 200);
+  assert.match(String(full.headers["set-cookie"]), /^panel_vista=completa; Path=\/; SameSite=Strict/);
+  const stays = await net_({ headers: { cookie: `${cookie}; panel_vista=completa`, "user-agent": PHONE } });
+  assert.equal(stays.status, 200);
+  const back = await net_({
+    path: "/?completo=0",
+    headers: { cookie: `${cookie}; panel_vista=completa`, "user-agent": PHONE },
+  });
+  assert.equal(back.status, 302);
+  assert.match(String(back.headers["set-cookie"]), /^panel_vista=; Path=\/; Max-Age=0/);
+  const desktop = await net_({ headers: { cookie, "user-agent": DESKTOP } });
+  assert.equal(desktop.status, 200);
+  // From the PC itself nothing is redirected, whatever the browser says.
+  const pcPhone = await onPc({ headers: { "user-agent": PHONE } });
+  assert.equal(pcPhone.status, 200);
+  const pcFlag = await onPc({ path: "/?completo=0", headers: { "user-agent": DESKTOP } });
+  assert.equal(pcFlag.status, 200);
+  await L.setLan(false);
+});
+
+test("/m is the phone page: token and config inside, only its own scripts, no inline script", async () => {
+  const r = await onPc({ path: "/m", headers: { "user-agent": PHONE } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers["content-type"] ?? "", /text\/html/);
+  assert.ok(r.text.includes(`name="monitor-token" content="${token.value}"`));
+  assert.ok(!r.text.includes("{{"), "every placeholder is filled");
+  assert.deepEqual(
+    [...r.text.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]),
+    ['<script type="module" src="/static/js/mobile.js">'],
+  );
+  assert.ok(!/\son[a-z]+\s*=/i.test(r.text), "no inline event handler");
+  for (const asset of ["/static/js/mobile.js", "/static/css/mobile.css", "/static/img/mobile-icon.svg"]) {
+    const a = await onPc({ path: asset });
+    assert.equal(a.status, 200, asset);
+  }
+  assert.equal((await onPc({ path: "/static/img/..%2Fconfig.mjs" })).status, 404);
 });

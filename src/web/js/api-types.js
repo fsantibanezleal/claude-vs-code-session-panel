@@ -369,6 +369,7 @@
  * @property {number} [cerrados] processes closed by a restart
  * @property {number} [quedan] processes left after a failed close
  * @property {boolean} [abierto]
+ * @property {string} [texto] the diagnosis in words, after the action (src/automation/vscode-rescue.mjs withDiagnosis)
  */
 
 // ---------- Panel-owned sessions (claude -p without VS Code) and cost and cache ----------

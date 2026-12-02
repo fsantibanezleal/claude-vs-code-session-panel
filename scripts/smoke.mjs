@@ -235,7 +235,7 @@ async function waitForHealth(port, child) {
 /** Front-end assets (src/web/js, src/web/css) as served URLs; every relative module import must resolve to one of them. */
 function staticFiles() {
   const files = [];
-  for (const sub of ["js", "css"]) {
+  for (const sub of ["js", "css", "img"]) {
     for (const f of fs
       .readdirSync(path.join(ROOT, "src", "web", sub))
       .filter((x) => /^[a-z0-9_-]+\.(js|css|svg)$/i.test(x)))
@@ -247,9 +247,11 @@ function staticFiles() {
     for (const m of src.matchAll(/(?:from|import)\s*\(?\s*["']\.\/([^"']+)["']/g))
       if (!files.includes(`js/${m[1]}`)) missing.add(`${f} -> ./${m[1]}`);
   }
-  const html = fs.readFileSync(path.join(ROOT, "src", "web", "index.html"), "utf8");
-  for (const m of html.matchAll(/(?:href|src)="\/static\/([^"]+)"/g))
-    if (!files.includes(m[1])) missing.add(`index.html -> /static/${m[1]}`);
+  for (const page of ["index.html", "mobile.html"]) {
+    const html = fs.readFileSync(path.join(ROOT, "src", "web", page), "utf8");
+    for (const m of html.matchAll(/(?:href|src)="\/static\/([^"]+)"/g))
+      if (!files.includes(m[1])) missing.add(`${page} -> /static/${m[1]}`);
+  }
   return { files, missing: [...missing] };
 }
 
@@ -923,8 +925,9 @@ const FACTS_OFF = `(async () => {
  * @param {number} port
  * @param {string} evaluate
  * @param {string} name probe name, used when the browser did not run
+ * @param {string} [urlPath] the page to load
  */
-async function loadPage(port, evaluate, name) {
+async function loadPage(port, evaluate, name, urlPath = "/") {
   const exe = findBrowser();
   if (!exe) {
     record(name, { status: "-", ms: 0 }, "no Edge or Chrome found (set PANEL_BROWSER to a Chromium-based browser)");
@@ -935,7 +938,7 @@ async function loadPage(port, evaluate, name) {
   try {
     // Its own folder, outside the run folder: a closing browser may hold it for a while (swept by a later run).
     const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "panel-smoke-browser-"));
-    out = await loadInBrowser(`http://127.0.0.1:${port}/`, { exe, profileDir, evaluate });
+    out = await loadInBrowser(`http://127.0.0.1:${port}${urlPath}`, { exe, profileDir, evaluate });
     try {
       fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
     } catch {
@@ -946,6 +949,61 @@ async function loadPage(port, evaluate, name) {
     return null;
   }
   return { at: { status: "-", ms: Date.now() - t0 }, problems: out.problems, facts: out.facts };
+}
+
+// The phone page (/m) as a browser runs it under its CSP: modules load, the fixture session shows in Chats, the tabs
+// switch, the new-session form opens and the project and search views answer. Any CSP violation is a console error.
+const FACTS_MOBILE = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = { title: document.querySelector("#title")?.textContent };
+  await wait(1200);
+  out.home = !!document.querySelector("#view .hero-ok, #view .card, #view .list");
+  out.homeSession = document.body.innerText.includes("Smoke session") || document.body.innerText.includes("Smoke check");
+  out.tabs = document.querySelectorAll("#tabs [data-tab]").length;
+  document.querySelector('#tabs [data-tab="chats"]')?.click();
+  await wait(900);
+  out.chatsView = !!document.querySelector("#view .filter[data-chats]") && document.querySelector("#title")?.textContent === "Chats";
+  out.chatsSession = document.body.innerText.includes("Smoke session") || document.body.innerText.includes("Smoke check");
+  document.querySelector('#view .row[data-go^="s="]')?.click();
+  await wait(1200);
+  out.chatOpens = document.querySelector("#dock")?.hidden === false && document.body.innerText.includes("Smoke check");
+  document.querySelector("#back")?.click();
+  await wait(500);
+  document.querySelector('#tabs [data-tab="proyectos"]')?.click();
+  await wait(1200);
+  out.projectsView = document.querySelector("#title")?.textContent === "Proyectos" && !!document.querySelector("#view .empty, #view .list");
+  document.querySelector("#fab, #act-search")?.click();
+  await wait(500);
+  out.searchOrNew = !!document.querySelector("#f-search, #f-new");
+  document.querySelector("#act-menu")?.click();
+  await wait(500);
+  out.menuSheet = document.querySelector("#sheet")?.hidden === false && !!document.querySelector('#sheet [data-vs="mostrar"]');
+  return out;
+})()`;
+
+/** @param {number} port */
+async function mobileProbe(port) {
+  const page = await loadPage(port, FACTS_MOBILE, "the phone page runs in a headless browser", "/m");
+  if (!page) return;
+  const { at, problems: p } = page;
+  const f = /** @type {Record<string, unknown> | null} */ (page.facts);
+  const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
+  record(
+    "phone page (/m): no exception, no console error (CSP violations included), every request answered",
+    at,
+    p.exceptions.length + p.console.length + p.failed.length + p.http.length === 0 ||
+      list([...p.exceptions, ...p.console, ...p.failed, ...p.http]),
+  );
+  record(
+    "phone page (/m): home renders, three tabs, Chats lists the fixture session and opens it with the reply dock",
+    at,
+    (!!f?.home && f?.tabs === 3 && !!f?.chatsView && !!f?.chatsSession && !!f?.chatOpens) || JSON.stringify(f),
+  );
+  record(
+    "phone page (/m): Proyectos, the new-session or search view and the menu sheet open",
+    at,
+    (!!f?.projectsView && !!f?.searchOrNew && !!f?.menuSheet) || JSON.stringify(f),
+  );
 }
 
 /** @param {number} port */
@@ -1106,6 +1164,7 @@ try {
     runCli(env);
     runCliHelp(env);
     await frontEndProbe(port);
+    await mobileProbe(port);
     await frontEndOffProbe(env);
   }
   const failed = results.filter((r) => !r.ok);
