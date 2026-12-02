@@ -1,5 +1,5 @@
 // QR encoder (src/server/qr.mjs). The first case is upstream's (test/lan.test.mjs, 7a36f80). The golden hashes are the
-// matrices of upstream's encoder (src/qr.mjs at aae2b00, which its author checked against OpenCV's decoder) for four
+// matrices of upstream's encoder (qr.mjs of its commit aae2b00, which its author checked against OpenCV's decoder) for four
 // inputs that cover versions 1, 5, 6 and 9, so a change to the port that alters a single module fails here.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
