@@ -116,8 +116,10 @@ export function register(router, { token }) {
         (!/(?:^|;\s*)panel_vista=completa/.test(cookie) &&
           /Mobi|Android|iPhone|iPad/i.test(String(c.req.headers["user-agent"] ?? "")))
       ) {
+        // ?chat=<id> (the links Jarvis leaves): on the phone, that conversation.
+        const chat = /^[0-9a-f-]{36}$/i.test(c.query.get("chat") ?? "") ? `#s=${c.query.get("chat")}` : "";
         c.send(302, "text/plain", "", {
-          location: "/m",
+          location: `/m${chat}`,
           ...(q === "0" ? { "set-cookie": "panel_vista=; Path=/; Max-Age=0" } : {}),
         });
         return;

@@ -15,6 +15,7 @@
  *   server/routes/page.mjs     HTML, web assets, /ver, /health, /api/config, /api/diagnostico
  *   server/routes/sessions.mjs sessions, activity, search, git, permissions, VS Code actions, auto-accept
  *   server/routes/projects.mjs projects (card + threads), scribe, history, opening chats
+ *   server/routes/jefe.mjs, jarvis.mjs   "Jefe" (one message -> project and thread -> panel session) and Jarvis (off by default)
  *   server/lan.mjs, routes/lan.mjs, qr.mjs   the panel from a phone on the home Wi-Fi (pair with a QR code)
  *   sessions/                  live registry, transcripts, state, detail, pending request, assets, panel.db, incognito chats
  *   activity/                  day activity, search, daily summary, clashes
@@ -54,6 +55,8 @@ import { startIncognito } from "../sessions/incognito.mjs";
 import { openSessionsDb } from "../sessions/index.mjs";
 import { createRouter, createToken, send } from "./http.mjs";
 import { closeLan, configureLan } from "./lan.mjs";
+import * as jarvisRoutes from "./routes/jarvis.mjs";
+import * as jefeRoutes from "./routes/jefe.mjs";
 import * as lanRoutes from "./routes/lan.mjs";
 import * as pageRoutes from "./routes/page.mjs";
 import * as projectRoutes from "./routes/projects.mjs";
@@ -70,6 +73,8 @@ pageRoutes.register(router, { token });
 sessionRoutes.register(router);
 projectRoutes.register(router);
 lanRoutes.register(router);
+jefeRoutes.register(router);
+jarvisRoutes.register(router);
 
 /**
  * The router shared by the local server and the network server (which already checked Host and the paired device).

@@ -36,6 +36,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isAutoAccepted, recordPanelAutoAccept } from "../automation/auto-accept.mjs";
 import { CLI_SESSIONS, DB_PATH, SCRIBE } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
+import { isJarvisSession } from "../projects/jarvis-state.mjs";
 import { classifyRequest } from "../sessions/pending.mjs";
 import { UUID_RE } from "../sessions/text.mjs";
 
@@ -543,6 +544,7 @@ export function createManager({
   }
   /** @param {string} sid */
   function accepts(sid) {
+    if (isJarvisSession(sid)) return false; // Jarvis is never auto-accepted, whatever the switches say
     try {
       return !!autoAccept(sid);
     } catch {
@@ -768,9 +770,10 @@ export function createManager({
 
   /**
    * A new session: picks the id, registers it, launches the CLI and sends the first message.
-   * @param {{ cwd?: string, prompt?: unknown, model?: string, modo?: string, effort?: string }} [opts]
+   * @param {{ cwd?: string, prompt?: unknown, model?: string, modo?: string, effort?: string, reglas?: string[] }} [opts]
+   *   reglas: --allowedTools rules from the start (Jarvis: the reads of the CLI never ask)
    */
-  function create({ cwd, prompt, model, modo, effort } = {}) {
+  function create({ cwd, prompt, model, modo, effort, reglas = [] } = {}) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw fail("cwd", "La carpeta no existe");
     if (!String(prompt ?? "").trim()) throw fail("prompt", "Falta el primer mensaje");
     if (model && !MODELS.has(model)) throw fail("model", "Modelo inválido");
@@ -784,6 +787,7 @@ export function createManager({
       modo: modo || "default",
       effort: effort || null,
       iniciada: false,
+      reglas: Array.isArray(reglas) && reglas.length ? JSON.stringify(reglas.map(String)) : null,
     });
     try {
       launch(/** @type {RegistryRow} */ (registry.get(sid)), { nueva: true });

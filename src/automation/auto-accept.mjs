@@ -15,6 +15,7 @@
  */
 import { CLI_SESSIONS, KEYBOARD_ON, VSCODE } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
+import { isJarvisSession } from "../projects/jarvis-state.mjs";
 import { openSessionsDb, pendingRequest, readLiveRegistry, sessionRow } from "../sessions/index.mjs";
 import { log, request } from "./ui-worker.mjs";
 import { ownerLabelFor, storageFileFor } from "./windows.mjs";
@@ -321,10 +322,13 @@ export function setAutoAcceptAll(on) {
 const panelEvents = [];
 
 /**
- * Whether a tool permission of a panel-owned session is approved on its own: its auto_accept flag or the global switch.
+ * Whether a tool permission of a panel-owned session is approved on its own: its auto_accept flag or the global switch
+ * (never for the Jarvis session).
  * @param {string} sid
  */
 export function isAutoAccepted(sid) {
+  // The Jarvis session is never auto-accepted, by neither switch: whatever it does is answered by the person.
+  if (isJarvisSession(sid)) return false;
   const flags = readFlags();
   return flags.all || flags.sessions.has(String(sid).toLowerCase());
 }
@@ -364,7 +368,7 @@ export function autoAcceptStatus({ limit = 50 } = {}) {
     keyboard: KEYBOARD_ON,
     running: !!timer,
     all: flags.all,
-    sessions: [...flags.sessions],
+    sessions: [...flags.sessions].filter((sid) => !isJarvisSession(sid)),
     open: accepter?.open() ?? [],
     events,
   };
