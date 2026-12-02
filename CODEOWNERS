@@ -1,0 +1,12 @@
+# Code owners of the files that decide what code runs on a developer machine or in CI (rule R16 of the dependency
+# policy; scripts/check-supply-chain.mjs fails when one of these paths is not listed).
+#
+# The owner handle goes after each path (for example `/package.json @owner`) when the repository is published under
+# its final owner: this tree has no owner handle confirmed in its records yet, so the paths are listed with no owner
+# and branch protection ("require review from Code Owners") is switched on at the same time as the handles are added.
+/package.json
+/package-lock.json
+/.npmrc
+/.github/
+/deps-policy.json
+/scripts/check-supply-chain.mjs

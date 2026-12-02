@@ -1,0 +1,52 @@
+{
+  "$comment": "Waivers and allowlists read by scripts/check-supply-chain.mjs. Schema below; an expired or incomplete entry fails rule R7 and never waives. Documented in docs/dependencies.md.",
+  "schema": {
+    "waivers": "[{ rule: 'R2'|'R7'|'R15'..., id: the finding id (an advisory id GHSA-..., a package 'name@version', or 'file:literal' for R15), owner, reason, expires: 'YYYY-MM-DD' }]",
+    "installScriptAllowlist": "[{ package: 'name', reason: why an install script is needed, owner }]"
+  },
+  "waivers": [
+    {
+      "rule": "R15",
+      "id": "src/automation/reveal.mjs:explorer.exe",
+      "owner": "panel maintainers",
+      "reason": "Windows system program started by bare name; whether Node resolves a bare name from the working directory first is UNVERIFIED (dependency-security D2.3). The automation-windows package resolves absolute system paths once.",
+      "expires": "2027-03-31"
+    },
+    {
+      "rule": "R15",
+      "id": "src/automation/ui-worker.mjs:powershell.exe",
+      "owner": "panel maintainers",
+      "reason": "Same as explorer.exe: the arguments are fixed and the script is the repository's own; the absolute %SystemRoot% path is adopted when the automation code moves into its package.",
+      "expires": "2027-03-31"
+    },
+    {
+      "rule": "R15",
+      "id": "src/automation/vscode-rescue.mjs:powershell.exe",
+      "owner": "panel maintainers",
+      "reason": "Same as explorer.exe (fixed arguments, repository script).",
+      "expires": "2027-03-31"
+    },
+    {
+      "rule": "R15",
+      "id": "src/sessions/proc-start.mjs:powershell.exe",
+      "owner": "panel maintainers",
+      "reason": "Same as explorer.exe (the script text is built from validated integer PIDs only).",
+      "expires": "2027-03-31"
+    },
+    {
+      "rule": "R15",
+      "id": "src/projects/history.mjs:git",
+      "owner": "panel maintainers",
+      "reason": "git is resolved by the operating system from PATH; resolving it once at start from a fixed install directory or a configured value comes with the config package.",
+      "expires": "2027-03-31"
+    },
+    {
+      "rule": "R15",
+      "id": "src/panel-cli/escalation.mjs:shell",
+      "owner": "panel maintainers",
+      "reason": "The only shell use left: the explicit opt-in setting escalation.shellCommands (default false); the default path runs the verification command without a shell.",
+      "expires": "2027-12-31"
+    }
+  ],
+  "installScriptAllowlist": []
+}

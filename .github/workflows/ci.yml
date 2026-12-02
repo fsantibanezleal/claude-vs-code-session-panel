@@ -1,38 +1,71 @@
-﻿name: ci
+﻿# CI of the panel. Supply-chain rules R7 to R14 of docs/dependencies.md are enforced here and by
+# scripts/check-supply-chain.mjs (which also checks this file: SHA-pinned actions, least privilege, no injection).
+#
+# Every `uses:` is a full commit SHA with its tag in a comment. The SHAs were resolved with
+#   gh api repos/<owner>/<action>/git/ref/tags/<tag> --jq .object.sha
+# (all four tags are lightweight tags of the commit; Dependabot's github-actions ecosystem keeps them current).
+name: ci
 
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
+  schedule:
+    # Weekly, so a new advisory against a locked dependency shows up without a push.
+    - cron: "23 5 * * 1"
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  # The full gate. The UI-automation tests, the PowerShell lint and the smoke gate need Windows.
+  windows:
     runs-on: windows-latest
+    # Node 26 is Active LTS (2026-10-28) and has no green run here yet: it reports, but does not block, until it has one.
+    continue-on-error: ${{ matrix.node == '26.x' }}
     strategy:
+      fail-fast: false
       matrix:
-        node: ["22.x", "24.x"]
+        node: ["22.x", "24.x", "26.x"]
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # No `cache: npm`: a cache restored on a pull request is an input the lockfile does not vouch for.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: ${{ matrix.node }}
-          cache: npm
       - name: git identity for the projects-history tests
         run: |
           git config --global user.name "ci"
           git config --global user.email "ci@users.noreply.github.com"
-      - name: dev tools (Biome, TypeScript, Node types) from the lockfile
+      - name: dev tools (Biome, TypeScript, Node types) from the lockfile only
         run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - name: PSScriptAnalyzer
+      # PSScriptAnalyzer comes from the PowerShell Gallery, which has no lockfile: pin the exact version, never trust
+      # the gallery globally (-Force answers the one install prompt), then verify the Authenticode signature of every
+      # DLL of the module (status Valid, the module's own DLLs signed by Microsoft Corporation).
+      - name: PSScriptAnalyzer 1.25.0, signature verified
         shell: powershell
         run: |
-          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+          $module = Get-Module -ListAvailable PSScriptAnalyzer | Where-Object { $_.Version -eq [version]'1.25.0' } | Select-Object -First 1
+          if (-not $module) { throw 'PSScriptAnalyzer 1.25.0 is not installed' }
+          $dlls = @(Get-ChildItem -Path $module.ModuleBase -Recurse -Filter *.dll)
+          if ($dlls.Count -eq 0) { throw 'no DLL found to verify' }
+          # The module has two third-party DLLs (Json.NET, Pluralize.NET) that carry their own valid signatures.
+          $bad = @($dlls | ForEach-Object { Get-AuthenticodeSignature -FilePath $_.FullName } |
+            Where-Object {
+              $_.Status -ne 'Valid' -or
+              ((Split-Path $_.Path -Leaf) -match '^Microsoft\.(PowerShell|Windows)\.' -and $_.SignerCertificate.Subject -notmatch 'CN=Microsoft Corporation')
+            })
+          if ($bad.Count -gt 0) {
+            $bad | ForEach-Object { Write-Host "$($_.Path): $($_.Status) $($_.SignerCertificate.Subject)" }
+            throw 'PSScriptAnalyzer signature check failed'
+          }
+          Write-Host "verified $($dlls.Count) DLL(s): all Valid, the module's own signed by Microsoft Corporation"
       - run: npm run lint:ps
       - run: npm test
       - run: npm run check
@@ -47,3 +80,47 @@ jobs:
             if ($e.Count) { Write-Host "$($_.FullName): $($e[0].Message)"; $bad++ }
           }
           exit $bad
+      # Different optional binaries are checked per platform, so the signatures run on both runners.
+      - run: npm audit signatures
+
+  # The platform-independent gates and the supply-chain policy, on Linux.
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.x
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run check
+      # R7: any finding in production dependencies, high or critical in development ones; waivers in deps-policy.json.
+      - run: npm audit --omit=dev --audit-level=low
+      - run: npm audit --audit-level=high
+      - run: npm audit signatures
+      # All 16 rules, including lockfile drift, release age, audit, signatures and the SBOM count (R4, R6, R7, R8, R12).
+      - run: node scripts/check-supply-chain.mjs --check all
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # R12: a CycloneDX SBOM of the lockfile on every tag, checked against the lockfile and kept as a build artifact.
+  sbom:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24.x
+      - run: npm sbom --sbom-format cyclonedx --sbom-type application --package-lock-only > sbom.cdx.json
+      - run: node scripts/check-supply-chain.mjs --check R12
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+          if-no-files-found: error
