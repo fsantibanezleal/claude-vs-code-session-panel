@@ -42,7 +42,7 @@ function usage() {
 
 Acciones sobre el panel en marcha:
   pendientes                                                        permisos y preguntas que esperan decisión
-  responder <id> --aprobar | --rechazar | --opcion "<etiqueta>"     responde un permiso o una pregunta
+  responder <id> --aprobar | --rechazar | --opcion "<etiqueta>" --expect <pedido>   responde un permiso o una pregunta
   enviar <id> <texto…>                                              escribe en un chat abierto (panel o VS Code)
   archivar <id> [--no]                                              archiva o desarchiva un chat
   hilo <proyecto> <hilo> --resuelto | --reabrir                     marca un hilo

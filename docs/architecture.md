@@ -175,7 +175,9 @@ message --> POST /api/jefe --> router.mjs: catalog of projects + hints + one que
   a shared package (plan v2).
 - **CLI actions** (`cli/actions.mjs`): `pendientes`, `responder`, `enviar`, `archivar`, `hilo`, `nueva`, `derivar`. They talk
   to `http://127.0.0.1:<port>` only and read the write token from the panel's own page. `responder` refuses the permission of the
-  calling session and every permission of Jarvis (`self_approval`).
+  calling session and every permission of Jarvis, current or former (`self_approval`), and takes `--expect <request id>`
+  (printed by `pendientes`; an approval or a choice without it is refused with `falta_expect`), sent as `expect` so a
+  prompt that moved on answers `changed`.
 - **Jarvis** (`projects/jarvis.mjs`): a panel session (Sonnet, medium) created with `reglas`, the `--allowedTools` of the
   read commands of our CLI (`node <repo>/src/cli/sessions.mjs sesiones|pendientes|proyectos|ficha|choques|vscode estado|ayuda`),
   at the root of the repository; its id lives in `<data>/jarvis.json` (`projects/jarvis-state.mjs`, a leaf module). Whatever

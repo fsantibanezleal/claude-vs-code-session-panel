@@ -6,6 +6,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- `responder` of the CLI (the one Jarvis uses) approved whatever prompt was in line, not the one it had read with
+  `pendientes`. It takes `--expect <request id>`, `pendientes` prints each request id, an approval or a choice without
+  `--expect` is refused (`falta_expect`), and Jarvis's rules require it; the CLI also refuses a former Jarvis session as it
+  does the current one (port review F9, 2026-12-02).
 - Cost months and days (the month analysis, `/api/costos`, `/api/flujos/costos`, the Day view's month tab) and the dates of
   the sueltos index were UTC ISO slices: in UTC-3 the last three hours of a month counted in the next one. They use the
   machine's local month and day (port review F5, 2026-12-02).
