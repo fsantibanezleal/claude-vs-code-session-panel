@@ -25,24 +25,15 @@ const sid = "aaaaaaaa-0000-4000-8000-000000000071";
 const proj = path.join(CLAUDE, "projects", "d--work-repo");
 fs.mkdirSync(proj, { recursive: true });
 const at = new Date().toISOString();
-fs.writeFileSync(
-  path.join(proj, `${sid}.jsonl`),
-  [
-    {
-      type: "user",
-      timestamp: at,
-      cwd: path.join(ROOT, "repo"),
-      message: { role: "user", content: "make the report" },
-    },
-    {
-      type: "assistant",
-      timestamp: at,
-      message: { content: [{ type: "tool_use", id: "t1", name: "Write", input: { file_path: page } }] },
-    },
-  ]
-    .map((r) => JSON.stringify(r))
-    .join("\n") + "\n",
-);
+const records = [
+  { type: "user", timestamp: at, cwd: path.join(ROOT, "repo"), message: { role: "user", content: "make the report" } },
+  {
+    type: "assistant",
+    timestamp: at,
+    message: { content: [{ type: "tool_use", id: "t1", name: "Write", input: { file_path: page } }] },
+  },
+];
+fs.writeFileSync(path.join(proj, `${sid}.jsonl`), `${records.map((r) => JSON.stringify(r)).join("\n")}\n`);
 
 const { register } = await import("../../src/server/routes/page.mjs");
 
