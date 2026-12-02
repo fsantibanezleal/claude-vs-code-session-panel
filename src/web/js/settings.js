@@ -1,6 +1,7 @@
-// Panel de ajustes: apariencia, datos visibles, colores, vistas, avisos y umbrales.
+// Panel de ajustes: apariencia, datos visibles, colores, vistas, avisos, umbrales y el acceso desde el celular.
 
 import { icon, VIEW_ICON } from "./icons.js";
+import { TOKEN } from "./permissions.js";
 import {
   BUILTIN_VIEWS,
   exportSettings,
@@ -11,7 +12,10 @@ import {
   save,
   settings,
 } from "./store.js";
-import { CLI_ON, esc, toast } from "./ui.js";
+import { ago, CLI_ON, esc, toast } from "./ui.js";
+
+/** @typedef {import("./api-types.js").LanStatus} LanStatus */
+/** @typedef {import("./api-types.js").LanPairing} LanPairing */
 
 const TABS = [
   ["apariencia", "Apariencia"],
@@ -20,6 +24,7 @@ const TABS = [
   ["vistas", "Vistas"],
   ["avisos", "Avisos"],
   ["umbrales", "Umbrales"],
+  ["celular", "Celular"],
 ];
 let tab = "apariencia";
 const NL = String.fromCharCode(10);
@@ -149,6 +154,8 @@ function pane(knownRepos) {
         field("Queda una sesión sin ver", "Marca de la extensión de VS Code", sw("notify.sinver", s.notify.sinver)),
         field("Probar", "", `<button class="btn" data-do="test-notify">Enviar aviso de prueba</button>`),
       ].join("");
+    case "celular":
+      return `<div data-lan><div class="muted">Cargando…</div></div>`;
     case "umbrales":
       return [
         field(
@@ -185,6 +192,135 @@ function pane(knownRepos) {
   }
 }
 
+// ---------- Celular: the panel on the home Wi-Fi (src/server/lan.mjs) ----------
+const ON_PC = ["127.0.0.1", "localhost"].includes(location.hostname);
+/**
+ * GET (no body) or POST a /api/lan route; a network failure answers { ok: false, reason }.
+ * @param {string} url
+ * @param {Record<string, unknown>} [body]
+ * @returns {Promise<unknown>}
+ */
+const lanApi = (url, body) =>
+  fetch(
+    url,
+    body === undefined
+      ? { cache: "no-store" }
+      : {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-monitor-token": TOKEN },
+          body: JSON.stringify(body),
+        },
+  )
+    .then((x) => x.json())
+    .catch((e) => ({ ok: false, reason: String(e) }));
+/** The code of the last pairing, while it has not expired. @type {{ url: string, qr: string, vence: string } | null} */
+let lanQr = null;
+
+/** @param {LanStatus | { ok: false, reason?: string }} st */
+function lanHtml(st) {
+  if (!ON_PC)
+    return `<p class="muted">Estás en el celular. Emparejar, revocar y prender o apagar se hace desde el PC.</p>`;
+  if (!st.ok) return `<p class="muted">No se pudo leer el estado (${esc(st.reason ?? "error")}).</p>`;
+  const ip = st.escuchando[0] ?? st.direccion;
+  const options = st.direcciones
+    .map(
+      (d) =>
+        `<option value="${esc(d.address)}" ${d.address === ip ? "selected" : ""}>${esc(d.address)} · ${esc(d.nombre)}${d.virtual ? " (virtual)" : ""}</option>`,
+    )
+    .join("");
+  const live = lanQr && Date.parse(lanQr.vence) > Date.now() ? lanQr : null;
+  return `<p class="muted">Abre el panel desde el navegador del celular cuando está en el <b>mismo Wi-Fi</b> que este PC. Solo entran los celulares
+    que emparejes con el código QR; cualquier otro ve «no emparejado». Úsalo en la red de tu casa, no en redes de oficina ni públicas (va sin cifrar).</p>
+    ${field("Acceso desde el celular", st.enabled ? (st.escuchando.length ? `Escuchando en <span class="mono">http://${esc(ip)}:${st.puerto}</span>` : "Prendido, pero no está escuchando") : "Apagado", `<label class="switch"><input type="checkbox" data-lan-on ${st.enabled ? "checked" : ""}><i></i></label>`)}
+    ${st.direcciones.length > 1 ? field("Red", "Si el celular no carga, prueba otra dirección", `<select class="input" data-lan-ip>${options}</select>`) : ""}
+    ${st.error ? `<div class="pjn-err">${esc(st.error)}</div>` : ""}
+    ${
+      st.enabled && st.escuchando.length
+        ? `<h4>Emparejar</h4>
+      ${
+        live
+          ? `<div class="lan-qr">${live.qr}<div><div>Escanéalo con la cámara del celular.</div>
+        <div class="muted small mono" style="overflow-wrap:anywhere">${esc(live.url)}</div>
+        <div class="muted small">Un solo uso · vence en ${Math.max(1, Math.round((Date.parse(live.vence) - Date.now()) / 60000))} min</div></div></div>`
+          : `<button class="btn primary" data-lan-pair>Emparejar celular</button>`
+      }
+      <p class="muted small">Si el celular no abre la página: la red de Windows debe ser «Privada» y el firewall debe permitir el puerto ${st.puerto}
+        (PowerShell como administrador: <span class="mono">New-NetFirewallRule -DisplayName "Claude Session Panel (Wi-Fi)" -Direction Inbound -Protocol TCP -LocalPort ${st.puerto} -Profile Private -Action Allow</span>).</p>`
+        : ""
+    }
+    <h4>Dispositivos emparejados</h4>
+    ${
+      st.dispositivos.length
+        ? st.dispositivos
+            .map(
+              (
+                d,
+              ) => `<div class="viewrow"><span class="name">${esc(d.nombre)} <span class="muted small">· emparejado ${esc(ago(d.creado))} · visto ${esc(ago(d.visto))}${d.vencido ? " · <b>vencido</b>" : ""}</span></span>
+        <button class="btn danger" data-lan-revoke="${esc(d.id)}">Revocar</button></div>`,
+            )
+            .join("")
+        : `<div class="muted">Ninguno.</div>`
+    }`;
+}
+
+/** @param {HTMLElement} el the settings pane */
+async function lanRender(el) {
+  const box = el.querySelector("[data-lan]");
+  if (!box) return;
+  const st = ON_PC
+    ? /** @type {LanStatus | { ok: false, reason?: string }} */ (await lanApi("/api/lan"))
+    : { ok: true };
+  box.innerHTML = lanHtml(/** @type {LanStatus} */ (st));
+}
+
+/** Pair and revoke buttons of the pane; true when the click was one of them. @param {Event} e @param {HTMLElement} el */
+async function lanClick(e, el) {
+  const target = /** @type {Tgt} */ (e.target);
+  if (target.closest("[data-lan-pair]")) {
+    const r = /** @type {LanPairing} */ (await lanApi("/api/lan/emparejar", {}));
+    if (r.ok) {
+      const code = r;
+      lanQr = code;
+      setTimeout(
+        () => {
+          if (lanQr === code) {
+            lanQr = null;
+            lanRender(el);
+          }
+        },
+        Date.parse(code.vence) - Date.now() + 500,
+      );
+    } else toast(`No se pudo crear el código (${r.reason ?? "error"})`);
+    await lanRender(el);
+    return true;
+  }
+  const rv = target.closest("[data-lan-revoke]");
+  if (rv) {
+    if (!confirm("¿Revocar este dispositivo? Tendrá que emparejarse de nuevo.")) return true;
+    const r = /** @type {{ ok: boolean, reason?: string }} */ (
+      await lanApi("/api/lan/revocar", { id: rv.dataset.lanRevoke })
+    );
+    toast(r.ok ? "Dispositivo revocado" : `No se pudo revocar (${r.reason ?? "error"})`);
+    await lanRender(el);
+    return true;
+  }
+  return false;
+}
+
+/** The switch and the network picker of the pane; true when the change was one of them. @param {Event} e @param {HTMLElement} el */
+async function lanChange(e, el) {
+  const x = /** @type {HTMLInputElement} */ (e.target);
+  const on = x.closest("[data-lan-on]");
+  const ip = x.closest("[data-lan-ip]");
+  if (!on && !ip) return false;
+  const body = on ? { on: x.checked } : { on: true, address: x.value };
+  const r = /** @type {LanStatus | { ok: false, reason?: string }} */ (await lanApi("/api/lan/activar", body));
+  lanQr = null;
+  if (r.ok && r.enabled && !r.escuchando.length) toast("No se pudo escuchar en la red: mira el detalle");
+  await lanRender(el);
+  return true;
+}
+
 /** @param {string} path dotted path into the settings, for example "notify.sound" @param {unknown} value */
 function setPath(path, value) {
   save((s) => {
@@ -205,6 +341,7 @@ export function openSettings(knownRepos, onTestNotify) {
       ([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`,
     ).join("");
     spane.innerHTML = pane(knownRepos());
+    if (tab === "celular") lanRender(spane);
   };
   el.classList.add("open");
   /** @type {HTMLElement} */ (document.getElementById("scrim")).classList.remove("hidden"); // static in index.html
@@ -220,6 +357,7 @@ export function openSettings(knownRepos, onTestNotify) {
       closeSettings();
       return;
     }
+    if (tab === "celular" && (await lanClick(e, spane))) return;
     const un = /** @type {Tgt} */ (e.target).closest("[data-uncolor]");
     if (un) {
       save((s) => {
@@ -261,7 +399,8 @@ export function openSettings(knownRepos, onTestNotify) {
     }
     if (d === "reset" && confirm("¿Restablecer todos los ajustes del panel?")) resetSettings();
   };
-  el.onchange = (e) => {
+  el.onchange = async (e) => {
+    if (tab === "celular" && (await lanChange(e, spane))) return;
     const x = /** @type {HTMLInputElement} */ (e.target);
     const color = x.dataset.color;
     if (color) {

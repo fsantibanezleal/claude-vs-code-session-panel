@@ -4706,3 +4706,18 @@ button.pj-ovhead:hover {
 .pj-item.pj-arch {
   opacity: 0.6;
 }
+
+/* Ajustes > Celular: pairing QR (src/server/lan.mjs) */
+.lan-qr {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 0 10px;
+}
+.lan-qr svg {
+  width: 220px;
+  height: 220px;
+  border-radius: 8px;
+  flex: none;
+}

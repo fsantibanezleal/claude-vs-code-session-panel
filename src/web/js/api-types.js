@@ -548,4 +548,41 @@
  * @typedef {PanelState | PanelFailure} MotorReply
  */
 
+// ---------- Phone access on the home Wi-Fi (src/server/lan.mjs) ----------
+
+/**
+ * A private address of the PC (src/server/lan.mjs addresses): the Wi-Fi one first, virtual adapters last.
+ * @typedef {{ nombre: string, address: string, virtual: boolean }} LanAddress
+ */
+
+/**
+ * A paired phone as GET /api/lan lists it (no hash of its secret).
+ * @typedef {object} LanDevice
+ * @property {string} id
+ * @property {string} nombre
+ * @property {string} creado
+ * @property {string | null} visto
+ * @property {string} vence
+ * @property {string | null} ip
+ * @property {boolean} vencido
+ */
+
+/**
+ * GET /api/lan, and POST /api/lan/activar (src/server/lan.mjs lanState).
+ * @typedef {object} LanStatus
+ * @property {true} ok
+ * @property {boolean} enabled
+ * @property {number} puerto
+ * @property {string[]} escuchando addresses the second server listens on (empty when off or when it could not)
+ * @property {string | null} direccion the address that would be used
+ * @property {LanAddress[]} direcciones
+ * @property {string | null} error why it is not listening, in words
+ * @property {LanDevice[]} dispositivos
+ */
+
+/**
+ * POST /api/lan/emparejar: the one-use pairing URL with its QR as an SVG string, or why there is none.
+ * @typedef {{ ok: true, url: string, qr: string, vence: string } | { ok: false, reason: string }} LanPairing
+ */
+
 export {};

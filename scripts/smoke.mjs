@@ -892,6 +892,13 @@ const FACTS = `(async () => {
     const listing = await fetch("/api/flujos", { cache: "no-store" }).then((x) => x.json());
     out.alertsSaved = listing.projects.find((p) => p.slug === "smoke_v2")?.avisos ?? null;
   }
+  // Ajustes > Celular: the phone access tab reads /api/lan and shows it off, with no QR and no device.
+  document.querySelector("#btn-settings")?.click();
+  await wait(300);
+  document.querySelector('#settings [data-tab="celular"]')?.click();
+  await wait(900);
+  const lanPane = document.querySelector("#settings [data-lan]")?.innerText ?? "";
+  out.lanTab = lanPane.includes("Acceso desde el celular") && lanPane.includes("Apagado") && lanPane.includes("Ninguno") && !document.querySelector("#settings .lan-qr");
   return out;
 })()`;
 
@@ -1012,7 +1019,7 @@ async function frontEndProbe(port) {
   if (!page) return;
   const { at, problems: p } = page;
   const f =
-    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, proposeButton?: boolean, alertsSaved?: string | null } | null} */ (
+    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, proposeButton?: boolean, alertsSaved?: string | null, lanTab?: boolean } | null} */ (
       page.facts
     );
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
@@ -1068,6 +1075,11 @@ async function frontEndProbe(port) {
     "front end: changing the alerts select of a project writes proyecto.json",
     at,
     f?.alertsSaved === "turnos" || JSON.stringify(f),
+  );
+  record(
+    "front end: Ajustes > Celular shows the phone access off, with no pairing code and no device",
+    at,
+    !!f?.lanTab || JSON.stringify(f),
   );
 }
 
