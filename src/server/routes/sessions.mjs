@@ -101,6 +101,24 @@ import { num } from "../http.mjs";
  * The answer of the panel-session actions that fail: the page words `reason` (see its RAZON table).
  * @typedef {{ ok: false, reason: string, error?: string }} PanelFailure
  */
+/**
+ * What the new routes answer on success (the failures are PanelFailure; "cli_desactivado" is a 404).
+ * POST /api/sesiones/nueva; with `verificacion` the first state of the task comes back in `tarea`.
+ * @typedef {{ ok: true, session_id: string, tarea?: import("../../panel-cli/escalation.mjs").TaskState }} NewSessionReply
+ * POST /api/sesiones/<id>/a-vscode: the panel let the session go; the page opens `open_url`.
+ * @typedef {{ ok: true, open_url: string }} ToVscodeReply
+ * POST /api/sesiones/<id>/al-panel: adopted (or `ya`, already the panel's); `sigue_abierta` lists the processes left.
+ * @typedef {{ ok: true, ya?: true } | { ok: false, reason: string, error?: string, procesos?: { pid: number, entrypoint: string | null }[] }} ToPanelReply
+ * POST /api/sesiones/<id>/tarea: { ok: true } or { ok: false, reason: "sin_tarea" }.
+ * POST /api/sesiones/<id>/permiso and /interrumpir: { ok: true } (or PanelFailure; interrupt on a sleeping one is
+ * { ok: false, reason: "dormida" }). POST /api/sesiones/<id>/responder on a panel session: { ok: true } or
+ * { ok: false, reason: "no_dialog" | "no_keys" | "changed" (with `now`) }.
+ * POST /api/sesiones/<id>/motor: the panel state, see PanelState in panel-cli/manager.mjs.
+ * The extra fields of a row of GET /api/sesiones and /fila: `motor`, `panel`, `dos_duenos` (panel-cli/engine.mjs
+ * EngineRow), `cache` (activity/costs.mjs CacheState) and `context_tokens`.
+ * @typedef {{ motor?: string | null, panel?: import("../../panel-cli/engine.mjs").EnginePanel, dos_duenos?: boolean,
+ *   cache?: import("../../activity/costs.mjs").CacheState | null }} PanelRowFields
+ */
 
 const SID = "([0-9a-f-]{36})";
 /** @param {string} suffix */

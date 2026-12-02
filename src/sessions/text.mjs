@@ -172,7 +172,7 @@ export function clip(s, n = 280) {
 }
 
 /**
- * Descripcion corta de una llamada a herramienta: "Edit core.mjs", "Bash: Run tests"...
+ * Descripcion corta de una llamada a herramienta: "Edit server.mjs", "Bash: Run tests"...
  * @param {ContentBlock} c a `tool_use` block
  * @returns {string | null}
  */
