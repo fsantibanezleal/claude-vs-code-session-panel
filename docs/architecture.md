@@ -19,7 +19,7 @@ flowchart LR
   P -->|reads| VS
   P <--> DB
   P <-->|reads, writes, commits| FL
-  P -->|claude -p (scribe)| CC
+  P -->|claude -p (scribe, panel-owned sessions)| CC
   P -->|JSON lines| W
   W -->|select tab, click Yes/No, paste| VS
   P -.->|optional| AZ["az / gh<br/>PR and work item status"]
@@ -35,7 +35,8 @@ src/
     http.mjs                  responses, size-limited body, write token, minimal router
     routes/page.mjs           HTML, web assets (/static/js, /static/css), /ver, /health, /api/config, /api/diagnostico,
                               the VS Code rescue (/api/vscode)
-    routes/sessions.mjs       sessions, activity, search, git, clashes, permissions, VS Code actions, auto-accept
+    routes/sessions.mjs       sessions, activity, costs, search, git, clashes, permissions, VS Code actions, auto-accept,
+                              the panel-owned sessions (new, permission, interrupt, engine, to the panel, to VS Code, live)
     routes/projects.mjs       projects (card + threads), scribe, history, opening chats
   sessions/                   index.mjs is the public API; the rest are internal
     registry.mjs              live registry (~/.claude/sessions/<pid>.json); never reads *.key
@@ -51,7 +52,12 @@ src/
     workspace.mjs             workspace roots: which repo a path belongs to, learned roots
     attachments.mjs           files sent to a chat from the panel (kept 30 days)
   activity/                   activity.mjs (day timeline, tokens, cost, for any day: only the transcripts written after
-                              the day began and started before it ended are read), search.mjs, daily.mjs, clashes.mjs
+                              the day began and started before it ended are read), search.mjs, daily.mjs, clashes.mjs,
+                              costs.mjs (cache state per session, month cost analysis)
+  panel-cli/                  sessions the panel owns: `claude -p` driven without VS Code (config.cliSessions)
+    manager.mjs               the processes, the stream-json protocol, the registry table in panel.db, closeAll
+    engine.mjs                which engine drives each session; translates a panel session into the row and pending formats
+    escalation.mjs            verifiable tasks: a verification command after each turn, effort then model escalation
   projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish
   automation/                 everything that touches VS Code's UI
     windows.mjs               which VS Code window owns a session, from storage.json and workspace files (pure)
@@ -78,8 +84,9 @@ test/                         per area: sessions/, projects/, automation/, activ
 ClaudeSessionPanel.cmd        double-click launcher
 ```
 
-Dependencies point one way: `server` uses every area; `automation`, `activity` and `projects` use `sessions`;
-`sessions` uses only `config`. The front end talks to the server over HTTP only.
+Dependencies point one way: `server` uses every area; `automation`, `activity`, `panel-cli` and `projects` use `sessions`
+(`panel-cli` also reads the auto-accept switches from `automation`, and `projects` releases a panel session through
+`panel-cli`); `sessions` uses only `config`. The front end talks to the server over HTTP only.
 
 Dates and numbers: everything the panel writes or shows uses the machine's local time zone (cards, threads, the daily
 summary, the scribe's stamps, the page), and numbers and dates are formatted with the `locale` setting (`config.json` or
@@ -104,12 +111,70 @@ fixture and loads the page in a headless browser. Details and commands: [scripts
 
 ## What the panel writes
 
-| Where                              | What                                                                                                                             |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch.        |
-| Projects folder                    | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute. |
-| Attachments                        | Files you send to a chat from the panel; deleted after 30 days.                                                                  |
-| Temp folder                        | `claude-session-panel-automation.log` (worker lifecycle and every action's result).                                              |
+| Where                              | What                                                                                                                                                                       |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch; the panel-owned sessions (`panel_cli_sesiones`). |
+| Projects folder                    | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute.                                           |
+| Attachments                        | Files you send to a chat from the panel; deleted after 30 days.                                                                                                            |
+| Temp folder                        | `claude-session-panel-automation.log` (worker lifecycle and every action's result).                                                                                        |
+
+## Panel-owned sessions
+
+Every session has an **owner**: VS Code (a tab, driven through UI Automation) or the panel (`claude -p`, no window).
+The usual routes (`enviar`, `responder`, `cerrar`, `pendiente`, `/api/pendientes`) look at the owner and branch;
+`engine.mjs` translates the manager's state into the format of `/api/sesiones`, so the front end uses the same
+components for both. The switch is `cliSessions.enabled` in `config.json` (or `PANEL_CLI_SESSIONS=0`); off, everything
+works as before. A panel session needs no UI Automation, so the keyboard switch does not block it.
+
+| Action                     | Protocol message (stream-json)                                                                                                                                  |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Send a message             | stdin `{type:"user", message:{role:"user", content}}`                                                                                                           |
+| Permission request         | stdout `control_request` `can_use_tool`, then stdin `control_response` `{behavior:"allow", updatedInput}` or `{behavior:"deny", message}`                       |
+| Question (AskUserQuestion) | the same permission; approved with `updatedInput.answers = { "<question>": "<label>" }`                                                                         |
+| Approve a plan             | the permission of `ExitPlanMode`                                                                                                                                |
+| Do not ask again           | allow + `updatedPermissions` (the CLI's suggestions, destination `session`); also saved, and replayed with `--allowedTools` on resume                           |
+| Interrupt                  | `control_request` `{subtype:"interrupt"}`; the turn ends with `error_during_execution` and the session goes on                                                  |
+| Model / mode               | `control_request` `set_model` / `set_permission_mode` (tested live); the effort relaunches the process with `--effort` (messages wait in a queue, none is lost) |
+
+An answer is bound to the prompt the person reviewed: `POST /api/sesiones/<id>/responder` takes `expect` (the request id
+the inbox shows) and refuses with `changed` when the prompt in line is another one, as for VS Code;
+`POST .../permiso` names the `request_id`, and a request that is not pending any more is a 409 `no_pendiente`.
+
+Life cycle:
+
+- **New**: the panel picks the id (`--session-id`), registers it in `panel.db` (`panel_cli_sesiones`) and starts the CLI.
+- **Asleep**: with no turn and no permissions for `cliSessions.idleMinutes` (15) the input closes and the CLI ends. The next
+  message resumes it with `--resume` (same model, mode and rules). Restarting the panel is the same as putting them to sleep.
+- **To the panel**: closes the VS Code tab, waits for its process to end and registers the session with the folder of its
+  transcript. Nothing starts until the next message.
+- **To VS Code**: the panel closes its process and drops it from the registry; the page opens `vscode://…open?session=`.
+- **Finish** ("Terminar"): as for VS Code, but the first step releases the panel session (that counts as a confirmed close).
+- **One owner**: two processes on one session split its transcript. If it also shows up in VS Code the row says "dos
+  dueños". A session alive in another process (a terminal, another panel instance) is marked "otro proceso" and the panel
+  does not try to answer it.
+- **Auto-accept**: a panel session auto-accepts a tool permission when its own flag or the global switch is on (never a
+  question or a plan), and each approval is listed in `GET /api/autoaccept` with the others.
+- **No process outlives the server**: every `claude -p` is a child of the server (never detached); `SIGINT`, `SIGTERM` and
+  `SIGBREAK` close them all, an exit handler does the same on any other way out, and nothing is relaunched after it.
+
+Panel sessions show up in `~/.claude/sessions` with `entrypoint: "sdk-cli"`, so clashes see them like any other. What
+VS Code gives and the panel cannot: editor diagnostics (`--ide` does not connect in `-p` mode, tested with 2.1.287),
+selection, diffs in the editor and rewind; that is what "To VS Code" is for.
+
+The protocol is not a documented public API: everything that depends on its shape lives in `panel-cli/manager.mjs`,
+`test/panel-cli/manager.test.mjs` covers it with a fake CLI (`test/fixtures/fake-claude.mjs`), and the panel warns at start
+when the installed CLI is not the tested version (`CLI_SESSIONS.tested`).
+
+**Cost and cache** (`activity/costs.mjs`): per session, whether the cache is valid, what coming back costs and what each
+message costs, with a context-size warning (250k yellow, 400k red) and when it pays to follow from the project card. For
+the month (`GET /api/costos?mes=YYYY-MM`): where the cost goes (cache reads, cache writes, output), writes by the pause
+before them, what was lost to expired caches, cost by context size, by day and by model, the most expensive sessions, and,
+by the session's main model, the cost per message and the share of prompts that correct Claude. Measured assumptions: a
+1 h cache (`cacheTtlMinutes`), about 10 calls per message of yours, and a call costing about 2 times its cache read.
+
+**Verifiable tasks** (`panel-cli/escalation.mjs`): a session can start with a verification command (tests, linter...). When
+each turn ends the panel runs it in the session's folder; a failure sends Claude the output and goes up one rung of the
+ladder: first the effort (the cache is kept), then the model (Sonnet to Opus, new cache). The state is in memory.
 
 ## Driving VS Code
 
@@ -137,7 +202,8 @@ the next request starts a new one.
 
 ## Auto-accept
 
-Per session (the zap button) or for every VS Code chat (the top-bar switch). The loop reads the live registry every
+Per session (the zap button) or for every chat (the top-bar switch); panel-owned sessions answer over the protocol and
+follow the same switches (see above). The rest of this section is the VS Code loop. The loop reads the live registry every
 1.5 seconds. A session with auto-accept on whose registry entry says `waiting` with `waitingFor` containing
 `permission` has an open prompt; each waiting period (`statusUpdatedAt`) is one prompt instance. Each instance gets up
 to three approvals through the worker, with a backoff, and ends `approved`, `failed` (with the reason), `skipped`

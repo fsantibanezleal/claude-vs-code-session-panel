@@ -106,7 +106,8 @@ every `.ps1` and `.psm1`.
   and a two-turn transcript;
 - `PANEL_CONFIG` pointing at a file that does not exist, `PANEL_DATA_DIR` and `TEMP`/`TMP` inside the same temporary
   folder, and every inherited `PANEL_*` variable dropped;
-- the scribe, the keyboard, GitHub and Azure DevOps lookups and the projects git history switched off.
+- the scribe, the keyboard, GitHub and Azure DevOps lookups and the projects git history switched off, and the CLI the
+  panel runs for panel-owned sessions pointed at `node` (the real `claude` is never started, not even for its version).
 
 It then checks:
 
@@ -114,7 +115,8 @@ It then checks:
    type, plus every relative front-end import and every asset of `index.html` resolving to a served file;
 2. the read API on the fixture: config, diagnostics (pointing at the isolated folders), sessions, session detail,
    row, pending request, projects, activity, search, git, permissions, clashes (with the other sessions that edited a
-   path), the VS Code state and the day summary;
+   path), the VS Code state, the month cost analysis (`/api/costos`), the engine and cache fields of the session rows,
+   the panel-session settings in config and diagnostics, and the day summary;
 3. one real write (`POST /api/sesiones/<id>/meta`) into the isolated database;
 4. automation with the keyboard off: `GET /api/autoaccept` reports it unavailable, the global switch is stored, and
    open, locate, snapshot, an approval with a reviewed request id and the VS Code rescue (show, restart) are refused
@@ -124,6 +126,8 @@ It then checks:
    (404), a traversal project slug (400 on read, refused on create, nothing written outside the data folder), a
    non-UUID session id (404), a wrong method (405), an unknown path (404), a 5000-character search, a non-`vscode://`
    URL to `/api/abrir` (refused), send with the keyboard off (refused), reveal of a missing file (refused);
+   Panel-owned sessions are probed without starting anything: a new session in a missing folder is a 400, a permission
+   answer on a VS Code session is a 409, and the live stream is only for panel sessions (404);
 6. no 500 and no request over the 10 s timeout across all probes; the page sends a content security policy that
    forbids remote images (`img-src 'self' data: blob:`);
 7. `node src/cli/sessions.mjs --json` lists the fixture session and `--help` prints the usage;

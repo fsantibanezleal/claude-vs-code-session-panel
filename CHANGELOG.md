@@ -90,6 +90,35 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **Panel-owned sessions** (server side; the front end follows): every session has an owner, VS Code (a tab driven
+  through UI Automation) or the panel (`claude -p` driven over stdin/stdout, no focus and no UI Automation). The usual
+  routes (send, answer, close, pending, the inbox) look at the owner and branch; the panel answers permissions, questions
+  (also several, also multi-select) and plans, interrupts, changes model and mode in the middle of a session, and asks
+  "do not ask again" with rules that last the whole conversation (replayed with `--allowedTools`).
+  - New routes: `POST /api/sesiones/nueva`, `/<id>/permiso`, `/<id>/interrumpir`, `/<id>/motor`, `/<id>/al-panel`,
+    `/<id>/a-vscode`, `/<id>/tarea` and `GET /api/sesiones/<id>/vivo` (Server-Sent Events). Rows carry `motor`,
+    `panel` and `dos_duenos`; a session alive in another process (a terminal, another panel) is marked `otro`.
+  - The process sleeps after `cliSessions.idleMinutes` (15) without use and the next message resumes it with
+    `--resume`; the registry is the `panel_cli_sesiones` table of `panel.db`, so restarting the panel only cuts a turn in
+    progress. Switch: `cliSessions.enabled` or `PANEL_CLI_SESSIONS=0`; off, everything works as before. At start the
+    panel warns when the installed CLI is not the tested one (2.1.287).
+  - `src/panel-cli/manager.mjs` (processes, protocol, registry), `engine.mjs` (owner and state), `escalation.mjs`; tests
+    against a fake CLI (`test/fixtures/fake-claude.mjs`).
+  - Here, beyond upstream: an answer to a panel session is bound to the request the person reviewed (`expect`, refused
+    with `changed`; `/permiso` refuses a request that is not pending), a panel session auto-accepts under its own flag or
+    the global switch and lists its approvals with the others, `SIGINT`, `SIGTERM`, `SIGBREAK` and any other exit kill
+    every `claude -p` the server started, and finishing a panel session releases it first (upstream db69f00).
+- **The right model per task**: per-session effort (`--effort`; changing it relaunches the process when the turn ends,
+  queued messages are not lost, and on Opus 5.5 and Sonnet 5.5 it keeps the cache), and **verifiable tasks with
+  escalation** (`src/panel-cli/escalation.mjs`): a verification command runs when each turn ends; a failure sends Claude
+  the output and goes up one rung, first the effort and last the model (Sonnet to Opus). `POST /api/sesiones/<id>/tarea
+  { accion: detener | reanudar }` (upstream db69f00).
+- **Cost and cache** (`src/activity/costs.mjs`): per-session cache state in `GET /api/sesiones` (`cache`: valid or
+  expired, what coming back costs, what each message costs, a context-size warning from 250k and 400k, and when to
+  follow from the card), `context_tokens` on the row, and `GET /api/costos?mes=YYYY-MM` (where the month's cost goes, cache
+  re-writes after pauses, cost by context size, by day and model, the most expensive sessions, and by main model the
+  share of prompts that correct Claude, a rough quality signal). `cacheTtlMinutes` sets the cache lifetime (60;
+  `PANEL_CACHE_TTL_MIN`) (upstream db69f00).
 - **VS Code** button in the top bar: diagnoses a minimized, hidden, off-screen, other-desktop or "ghost" VS Code and
   offers "Traer al frente" or "Reiniciar VS Code" (with confirmation and a warning for the sessions that are working).
   `src/automation/vscode-rescue.mjs` + `powershell/vscode-rescue.ps1`; routes `GET /api/vscode`,
