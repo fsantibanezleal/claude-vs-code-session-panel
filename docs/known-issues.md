@@ -81,6 +81,18 @@ Windows 11 quedó en pantalla negra), resolución fija por firmware y snapshots 
 colgó). Si la integridad de memoria (aislamiento del núcleo) está activa, el hipervisor sigue encendido aunque
 `hypervisorlaunchtype` esté en `Off`.
 
+## Chats incógnito: lo que no se borra
+
+Un chat incógnito borra su rastro **local** (transcripción, subagentes, `debug/`, `file-history/`, `session-env/`,
+`todos/`, sus líneas de `history.jsonl`, los adjuntos del panel y sus filas en `panel.db`). No puede borrar:
+
+- Lo que la conversación viajó a la API: es igual que en cualquier chat.
+- Los archivos que el propio chat creó o editó en tus repositorios.
+- Un chat cerrado hace más de 7 días: el barrido mira las sesiones de los últimos 7 días.
+
+Mientras el chat siga abierto, o si VS Code mantiene abierto el archivo, el borrado se reintenta solo (cada minuto) hasta
+que se libere; «Terminar» lo intenta 10 veces y, si no puede, lo deja para ese barrido.
+
 ## Los choques no ven ediciones hechas con comandos de terminal
 
 El panel detecta que dos sesiones editan el mismo archivo por las herramientas de edición de Claude (Edit, Write,

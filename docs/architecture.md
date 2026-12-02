@@ -51,6 +51,7 @@ src/
     vscode-state.mjs          unread marks from VS Code's state.vscdb
     workspace.mjs             workspace roots: which repo a path belongs to, learned roots
     attachments.mjs           files sent to a chat from the panel (kept 30 days)
+    incognito.mjs             incognito chats: the minute sweep and deleteTrace, the fenced deletion of their local trace
   activity/                   activity.mjs (day timeline, tokens, cost, for any day: only the transcripts written after
                               the day began and started before it ended are read), search.mjs, daily.mjs, clashes.mjs,
                               costs.mjs (cache state per session, month cost analysis)
@@ -58,7 +59,8 @@ src/
     manager.mjs               the processes, the stream-json protocol, the registry table in panel.db, closeAll
     engine.mjs                which engine drives each session; translates a panel session into the row and pending formats
     escalation.mjs            verifiable tasks: a verification command after each turn, effort then model escalation
-  projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish
+  projects/                   model (read), changes (write), history (git), scribe (claude -p), suggest, finish,
+                              unassigned (the "sueltos" index of the chats without a project)
   automation/                 everything that touches VS Code's UI
     windows.mjs               which VS Code window owns a session, from storage.json and workspace files (pure)
     ui-worker.mjs             client of the PowerShell worker: one queue (runExclusive, shared by every UI action),
@@ -116,6 +118,8 @@ fixture and loads the page in a headless browser. Details and commands: [scripts
 | `panel.db` (SQLite, `node:sqlite`) | Your decisions in the panel: pin, archive, note, own title, seen, auto-accept per session; the global auto-accept switch; the panel-owned sessions (`panel_cli_sesiones`). |
 | Projects folder                    | Cards and threads; every change is a commit with its author (`panel`, `escriba`, `chat`); external edits are swept every minute.                                           |
 | Attachments                        | Files you send to a chat from the panel; deleted after 30 days.                                                                                                            |
+| `sueltos/` of the projects folder  | The index of the chats without a project (`hilos/indice.md`, `ficha.md`); its state is `.sueltos.json` (outside the history).                                              |
+| Claude's own folders               | Only for an incognito chat once closed: its files are deleted (see "Incognito chats"). Nothing else under `~/.claude` is ever written or removed.                          |
 | Temp folder                        | `claude-session-panel-automation.log` (worker lifecycle and every action's result).                                                                                        |
 
 ## Panel-owned sessions
@@ -223,6 +227,37 @@ to three approvals through the worker, with a backoff, and ends `approved`, `fai
 tab that was in the background, the tab the user had selected in that group is selected again. There is no
 confirmation dialog in the panel; failures raise a notice and every outcome shows on the session's pill and in
 `GET /api/autoaccept`.
+
+## Incognito chats and the "sueltos" index
+
+**Incognito.** A session whose first message starts with `[incognito]` carries `incognito: true` on its row
+(`sessions/collect.mjs`, `isIncognito`). The project model, the suggestions and the assignment route leave it out, the
+scribe never reads it, and "Terminar" has a mode that only closes it (`projects/finish.mjs`, no archiving, nothing saved).
+`sessions/incognito.mjs` removes what is left on disk once it is closed. It is the only code that deletes files the panel
+did not write, so `deleteTrace` is fenced:
+
+- It re-checks, at the moment of deleting and whoever asks (the minute sweep or "Terminar"), that the session is marked
+  incognito, has no live process and is not owned by a panel process. The panel's ownership is passed in
+  (`isPanelOwned`) because `sessions` does not depend on `panel-cli`.
+- The id must be a UUID. Every path is a direct child, named by that id, of a real folder it resolves: the folders of
+  `projects/`, `debug/`, `file-history/`, `session-env/`, `todos/` (`<id>*.json`) and the attachments folder. A transcript
+  location given by the caller is used only when its folder is a direct child of `projects/`.
+- A link (symlink or junction) is removed as a link and never followed, at the top and inside the trees it removes.
+- `history.jsonl` is rewritten only when it holds a line of the session, through a temporary file in its own folder that
+  is then renamed over it; a failure leaves the original untouched.
+- The transcript is the anchor the next sweep finds the session by: it is removed last and only when everything else was
+  removed, so a failure (a file VS Code still holds) is retried each minute.
+- Rows of `agent_sessions`, `agent_session_meta`, `panel_cli_sesiones` and `permission_requests` go too.
+
+Without a Claude home, a projects folder or a `history.jsonl` the sweep and the step do nothing and never throw.
+
+**"sueltos".** `projects/unassigned.mjs` keeps `sueltos/hilos/indice.md` (one row per loose chat) and `sueltos/ficha.md`
+(the map by topic) up to date. `listProjects` decides what is loose (what no other project took, minus incognito); the
+scribe calls the step only when it has no thread to summarize, with its own runner (one call at a time, its timeout). One
+Haiku call per chat with something new writes its topic and summary; when the index changes the card is rewritten in the
+same commit (`changes.writeFilesByScribe`), and a topic map is asked for when nothing is left to summarize. The first pass
+seeds the old chats outside the 7 day window; a chat assigned to a project, or whose transcript is gone, leaves the index.
+The texts of the index, the card and the prompts are Spanish, like every project file.
 
 ## Session states
 

@@ -94,6 +94,29 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **Loose chats** (`src/projects/unassigned.mjs`): the special project `sueltos` receives the chats no project took (not by
+  assignment, name, story or origin session). When the scribe has no thread to summarize it writes one line per chat
+  (topic and summary, with Haiku) in `sueltos/hilos/indice.md` and rebuilds the card as a map: chats grouped by topic and
+  groups that look like a project (grouped by repo when the model fails). The first time it also seeds the old chats
+  without a project. Assigning a chat to a project takes it out of the index by itself. State in `.sueltos.json` of the
+  projects folder (kept out of the history). The Projects view lists every chat of the index, titled by topic, with the
+  summary on hover and a scrollable list; the card is rewritten in the same commit as the index, with the last topic map
+  (pruned of the chats that left, new ones under "Sin agrupar") or a by-repo map until the first topic map arrives
+  (upstream 4cac045, 1dab2d1).
+- **Incognito chats** (`src/sessions/incognito.mjs`, `src/web/js/incognito.js`): an "Incógnito" button in the top bar (VS
+  Code or the panel's CLI); the mark is `[incognito]` at the start of the first message. They show while alive, so they
+  can be answered, but never enter a project, "sueltos", the scribe or a thread, and "Terminar" only closes and deletes
+  them. Once closed (no live process, not owned by the panel, two minutes without activity) the sweep deletes their
+  transcript and subagents, `debug/`, `file-history/`, `session-env/`, `todos/`, their lines of `history.jsonl`, the
+  panel's attachments folder and their rows in `panel.db` (upstream 4cac045, fcb73e8).
+  - The deletion is fenced, because it removes files the panel did not write: the session must be marked incognito,
+    closed and not panel-owned (checked again at the moment of deleting, whoever asks); the id must be a UUID; every path
+    is a direct child, named by that id, of one of the folders above; a symlink or junction is removed as a link and
+    never followed; `history.jsonl` is rewritten through a temporary file in its folder and renamed over it; the
+    transcript, which is what lets the next sweep find the session again, goes last and only when everything else could
+    be removed. The assignment route refuses an incognito chat (`reason: "incognito"`).
+  - The Chrome-style hat-and-glasses icon marks the button, the dialog and the badge of an incognito row
+    (upstream 387983f).
 - **Panel-owned sessions** (server side; the front end follows): every session has an owner, VS Code (a tab driven
   through UI Automation) or the panel (`claude -p` driven over stdin/stdout, no focus and no UI Automation). The usual
   routes (send, answer, close, pending, the inbox) look at the owner and branch; the panel answers permissions, questions

@@ -155,6 +155,20 @@ foco). Las dos se ven en la misma bandeja y con los mismos botones: enviar, apro
   desde aquí.
 - Se apaga con `cliSessions.enabled: false` (o `PANEL_CLI_SESSIONS=0`): entonces el panel funciona como antes.
 
+### Chats incógnito
+
+El botón **Incógnito** (barra superior) abre un chat que no deja rastro local: en VS Code o, si está activo, con el CLI del
+panel. La marca es **`[incognito]`** al comienzo del primer mensaje (el botón la pone; escribirla a mano también sirve).
+
+- Mientras está vivo se ve en la bandeja con la marca **incógnito**, para poder responder y aprobar permisos.
+- **No entra** a ningún proyecto, ni a «sueltos», ni al escribano; tampoco se puede asignar a mano. **Terminar** solo lo
+  cierra y borra su rastro.
+- Cuando se cierra (sin proceso vivo, que no sea del CLI del panel y con dos minutos sin actividad) el panel borra su
+  transcripción y subagentes, `debug/`, `file-history/`, `session-env/`, `todos/`, sus líneas de `history.jsonl`, los
+  adjuntos que le enviaste desde el panel y sus filas en `panel.db`.
+- Qué no se borra: lo que viajó a la API, como en cualquier chat, y los archivos que el chat cree o edite en tus repos
+  (ver [problemas conocidos](known-issues.md)).
+
 ### Elegir el modelo correcto por tarea
 
 En **Nueva CLI**, el **tipo de tarea** propone modelo y esfuerzo según tu primer mensaje (tú puedes cambiarlos):
@@ -237,6 +251,13 @@ para empezar un chat nuevo con solo lo necesario.
 5. Para retomar otro día: abre un chat nuevo y pídele que lea la ficha (y el hilo que toque). No necesitas reabrir la
    conversación gigante.
 
+**Chats sueltos.** El proyecto especial **sueltos** recibe los chats que ningún proyecto tomó (ni por asignación, ni por
+nombre, ni por historia de usuario, ni por sesión origen). Cuando el escribano no tiene hilos por resumir, escribe una línea
+por chat (tema y resumen, con Haiku) en `sueltos/hilos/indice.md` y rehace la ficha como un mapa: los chats agrupados por
+tema y los grupos que parecen un proyecto (si el modelo falla, agrupa por repo). La primera vez incluye también los chats
+viejos sin proyecto. En la vista Proyectos, sueltos lista todos los chats del índice con su tema; el resumen aparece al
+pasar el cursor. Al asignar un chat a un proyecto sale del índice solo. Los chats incógnito no aparecen.
+
 Cada cambio en fichas e hilos queda en un historial (git) con quién lo hizo: tú, el panel o el escribano. Desde el
 historial puedes ver diferencias y **restaurar** una versión anterior.
 
@@ -264,6 +285,7 @@ historial puedes ver diferencias y **restaurar** una versión anterior.
 - **No lo compartas como servidor** ni lo expongas en la red: vería todas tus conversaciones. Cada persona instala el
   suyo.
 - El escribano usa tu propia cuenta de Claude (el mismo `claude` que usa VS Code).
+- Un chat **incógnito** no pasa por proyectos ni por el escribano y se borra su rastro local al cerrarse.
 
 ## Si algo no funciona
 
