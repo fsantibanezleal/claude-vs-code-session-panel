@@ -1,7 +1,7 @@
 # R13: OSV-Scanner over the lockfile on pull requests and weekly. package-lock.json is a supported lockfile
 # (https://google.github.io/osv-scanner/supported-languages-and-lockfiles/), and the reusable workflows below are the
 # documented way to run it (https://google.github.io/osv-scanner/github-action/). A finding fails the run and is
-# uploaded as SARIF to code scanning. The action is pinned to the commit of tag v2.7.1 (an annotated tag; resolved with
+# uploaded as SARIF to code scanning. The action is pinned to the commit of tag v2.7.0 (an annotated tag; resolved with
 # gh api repos/google/osv-scanner-action/git/tags/<tag object sha>).
 name: osv
 
@@ -23,7 +23,7 @@ jobs:
       actions: read
       security-events: write
       contents: read
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable-pr.yml@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
     with:
       scan-args: |-
         --lockfile=./package-lock.json
@@ -34,7 +34,7 @@ jobs:
       actions: read
       security-events: write
       contents: read
-    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
     with:
       scan-args: |-
         --lockfile=./package-lock.json

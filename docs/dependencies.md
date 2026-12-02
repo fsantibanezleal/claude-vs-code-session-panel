@@ -56,7 +56,7 @@ signature of every DLL (R14).
 | R16 Repository hygiene       | `SECURITY.md`, `CODEOWNERS` covering `package.json`, `package-lock.json`, `.github/` and `.npmrc`, branch protection with CI checks and one review                                                                                                        | script; branch protection read through the GitHub API when `GITHUB_TOKEN` is set                   |
 
 R13 note: OSV-Scanner supports `package-lock.json` (its "supported lockfiles" page, read 2026-12-02) and publishes
-reusable workflows pinned in `osv.yml` to the commit of tag v2.7.1, so it is adopted; no TODO is recorded.
+reusable workflows pinned in `osv.yml` to the commit of tag v2.7.0, so it is adopted; no TODO is recorded.
 
 ## deps-policy.json
 
