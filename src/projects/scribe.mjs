@@ -9,6 +9,7 @@
  *
  * Estado: <flujos>/.escriba.json  ·  Copias previas: <flujos>/<proyecto>/.escriba/<hilo>/<fecha>.md (ultimas 10)
  * Cada escritura queda ademas en el historial git de flujos/ con actor "escriba" (changes.writeThreadByScribe).
+ * Cuando no hay hilos por resumir, mantiene el indice de los chats sin proyecto (unassigned.mjs).
  * Configuracion: config.SCRIBE (PANEL_SCRIBE=0 o scribe.enabled=false lo apaga; scribe.model, scribe.claudeExe, scribe.cwd).
  */
 import { spawn } from "node:child_process";
@@ -20,6 +21,7 @@ import { collectSessions } from "../sessions/index.mjs";
 import { localMinute } from "../sessions/text.mjs";
 import { releaseReservation, writeCardByScribe, writeThreadByScribe } from "./changes.mjs";
 import { LIMITS, listProjects, PROJECTS_DIR } from "./model.mjs";
+import { unassignedChats, unassignedStatus, unassignedStep } from "./unassigned.mjs";
 
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
 /** @typedef {import("./model.mjs").ProjectsList} ProjectsList */
@@ -495,6 +497,15 @@ export async function tick() {
       forced.delete(next.sid);
       await processOne(next);
     }
+    // No thread to summarize: the index of the chats without a project (unassigned.mjs).
+    else
+      await unassignedStep(sessions, flujos, {
+        runClaude,
+        readDelta,
+        setRunning: (r) => {
+          running = r;
+        },
+      });
   } catch (e) {
     state.last_error = errorMessage(e);
     saveState();
@@ -854,6 +865,8 @@ export function annotate(flujos) {
         forced: items.some((it) => forced.has(it.sid)),
       };
     }
-  flujos.escriba = { on: SCRIBE_ON, model: MODEL, running };
+  // «sueltos»: every chat of the index, not only those of the last 7 days.
+  for (const p of flujos.projects) if (p.sueltos) p.chats = unassignedChats(p.chats);
+  flujos.escriba = { on: SCRIBE_ON, model: MODEL, running, sueltos: unassignedStatus() };
   return flujos;
 }

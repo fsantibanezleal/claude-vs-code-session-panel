@@ -14,7 +14,7 @@
  *   POST /api/flujos/historia/quitar              { project, id }
  *   POST /api/flujos/historia/refrescar           { project }       vuelve a leer de ADO sus historias
  *   GET  /api/flujos/sesiones                     { sid: { project, hilo, via } | { sugerencias[] } } de las sesiones de 7 dias
- *   POST /api/flujos/asignar                      { session, project, hilo, nuevo_hilo, objetivo, reciente }
+ *   POST /api/flujos/asignar                      { session, project, hilo, nuevo_hilo, objetivo, reciente }   (un chat incógnito: { ok: false, reason: "incognito" })
  *   POST /api/flujos/desasignar                   { session }
  *   GET  /api/flujos/sesion/<id>                  estado del escribano para esa sesion
  *   POST /api/flujos/sesion/guardar               { session }  fuerza su pasada del escribano
@@ -51,7 +51,7 @@ import { diffCommit, historyStatus, listHistory } from "../../projects/history.m
 import { listProjects, PROJECTS_DIR, read, SLUG } from "../../projects/model.mjs";
 import { annotate, forceSession, forceThread, seedSession, sessionScribeStatus } from "../../projects/scribe.mjs";
 import { suggestAssignments } from "../../projects/suggest.mjs";
-import { collectSessions } from "../../sessions/index.mjs";
+import { collectSessions, isIncognito } from "../../sessions/index.mjs";
 
 /** @typedef {import("../http.mjs").Router} Router */
 /** @typedef {import("../../integrations/ado.mjs").WorkItem} WorkItem */
@@ -177,6 +177,8 @@ export function register(router) {
   });
   router.post("/api/flujos/asignar", (c) => {
     const sid = String(c.body.session ?? "").toLowerCase();
+    const s = sesiones7d().find((x) => x.session_id === sid);
+    if (isIncognito(s)) return c.json(200, { ok: false, reason: "incognito" }); // leaves no trace: it enters no project
     /** @type {string | null} */
     let hilo = c.body.hilo ? String(c.body.hilo) : null;
     if (c.body.nuevo_hilo) {
@@ -184,7 +186,6 @@ export function register(router) {
       if (!r.ok) return c.json(200, { ...r, paso: "crear_hilo" });
       hilo = String(c.body.nuevo_hilo).trim();
     }
-    const s = sesiones7d().find((x) => x.session_id === sid);
     const r = assignSession(c.body.project, sid, hilo, { titulo: s?.title ?? "" });
     if (r.ok && hilo && s?.transcript_path && typeof c.body.project === "string")
       return c.json(200, {

@@ -11,6 +11,7 @@
  *   releaseReservation(project, line)                       quita una linea de "En curso / reservas"
  *   writeThreadByScribe(project, file, markdown, detalle)  escritura del escribano
  *   writeCardByScribe(project, markdown, detalle)       ficha consolidada por el escribano («Terminar sesion»)
+ *   writeFilesByScribe(project, archivos, accion, detalle)  varios archivos del proyecto en un solo commit («sueltos»)
  *   restoreVersion(hash, archivo)                            vuelve una ficha, un hilo o proyecto.json a su version de un commit
  *   setTags(project, etiquetas)                    proyecto.json: reemplaza las etiquetas
  *   linkStory(project, id, info) / unlinkStory(project, id)   proyecto.json: historias de usuario (AB#)
@@ -646,6 +647,34 @@ export function writeCardByScribe(project, markdown, detalle = "") {
   const p = fichaPath(project);
   fs.writeFileSync(p, markdown, "utf8");
   recordChange({ accion: "consolidar_ficha", actor: "escriba", proyecto: project, detalle, rutas: [p] });
+}
+
+/**
+ * Escritura del escribano de «sueltos» (unassigned.mjs): varios archivos del proyecto en un solo commit. Solo la ficha y
+ * archivos de hilos/ con un nombre simple; lo demas se ignora.
+ * @param {unknown} project
+ * @param {{ rel: string, text: string }[]} files
+ * @param {string} accion the action recorded in the history
+ * @param {string} [detalle]
+ * @returns {{ ok: false, reason: string } | { ok: true, paths: string[] }}
+ */
+export function writeFilesByScribe(project, files, accion, detalle = "") {
+  if (typeof project !== "string" || !SLUG.test(project) || project.startsWith("."))
+    return { ok: false, reason: "parametros" };
+  const base = path.resolve(PROJECTS_DIR, project);
+  /** @type {string[]} */
+  const paths = [];
+  for (const { rel, text } of files) {
+    const m = rel.match(/^(?:ficha\.md|hilos\/(\S+\.md))$/);
+    if (!m || (m[1] !== undefined && !THREAD_FILE.test(m[1]))) continue;
+    const p = path.resolve(base, ...rel.split("/"));
+    if (path.relative(base, p).startsWith("..")) continue;
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text, "utf8");
+    paths.push(p);
+  }
+  if (paths.length) recordChange({ accion, actor: "escriba", proyecto: project, detalle, rutas: paths });
+  return { ok: true, paths };
 }
 
 /**

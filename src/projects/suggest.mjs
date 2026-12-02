@@ -10,8 +10,9 @@
  */
 import path from "node:path";
 import { DEPRIORITIZED_REPOS, PROJECTS_DIR, STOPWORDS } from "../config.mjs";
+import { isIncognito } from "../sessions/index.mjs";
 import { locate } from "../sessions/workspace.mjs";
-import { abIds, norm } from "./model.mjs";
+import { abIds, norm, UNASSIGNED } from "./model.mjs";
 
 /** @typedef {import("./model.mjs").SessionRow} SessionRow */
 /** @typedef {import("./model.mjs").Project} Project */
@@ -19,7 +20,7 @@ import { abIds, norm } from "./model.mjs";
 /** @typedef {ReturnType<typeof perfil>} Profile What is compared of each project, built once per query. */
 /** @typedef {{ project: string, title: string, score: number, hilo: string | null, motivos: string[] }} Suggestion One scored candidate project for an unassigned session. */
 /** @typedef {{ project: string, title: string, hilo: string | null, via: string }} Owner The project a session already belongs to. */
-/** @typedef {Owner | { project: null, sugerencias: Suggestion[] }} Assignment One entry of GET /api/flujos/sesiones (asignaciones), keyed by session id. */
+/** @typedef {Owner | { project: null, incognito?: true, sugerencias: Suggestion[] }} Assignment One entry of GET /api/flujos/sesiones (asignaciones), keyed by session id; an incognito chat has no project and no suggestions. */
 
 const PALABRA = /[\p{L}\p{N}_]{5,}/gu;
 // Palabras demasiado comunes para distinguir proyectos (+ config.stopwords).
@@ -141,13 +142,20 @@ export function suggestAssignments(sessions, flujos) {
   const out = {};
   /** @type {Map<string, Owner>} */
   const dueno = new Map();
+  // «sueltos» takes everything nobody took: it does not count as an owner (unless assigned by hand), so the
+  // suggestions go on.
   for (const p of flujos.projects)
     for (const c of p.chats ?? []) {
+      if (p.slug === UNASSIGNED && c.via !== "asignada") continue;
       if (!dueno.has(c.session_id) || c.via === "asignada")
         dueno.set(c.session_id, { project: p.slug, title: p.title, hilo: c.hilo, via: c.via });
     }
-  const perfiles = flujos.projects.map(perfil);
+  const perfiles = flujos.projects.filter((p) => p.slug !== UNASSIGNED).map(perfil);
   for (const s of sessions) {
+    if (isIncognito(s)) {
+      out[s.session_id] = { project: null, incognito: true, sugerencias: [] };
+      continue;
+    }
     const d = dueno.get(s.session_id);
     if (d) {
       out[s.session_id] = d;

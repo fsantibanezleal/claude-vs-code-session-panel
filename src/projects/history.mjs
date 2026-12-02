@@ -26,6 +26,8 @@ const IGNORE = [
   "# Generado por el panel de sesiones (flujos/historial.mjs)",
   ".escriba.json",
   ".escriba.json.tmp",
+  ".sueltos.json",
+  ".sueltos.json.tmp",
   ".ado.json",
   ".ado.json.tmp",
   "*/.escriba/",

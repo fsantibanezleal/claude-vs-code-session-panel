@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME, LIMITS, PROJECTS_DIR, RESERVATION_HOURS as STALE_H } from "../config.mjs";
-import { openUrl, summarizeTranscript } from "../sessions/index.mjs";
+import { isIncognito, openUrl, summarizeTranscript } from "../sessions/index.mjs";
 
 /** @typedef {ReturnType<typeof import("../sessions/index.mjs").collectSessions>["sessions"][number]} SessionRow */
 /** @typedef {{ raw: string, at: string | null, age_h: number | null, stale: boolean, hilo: string, target: string, motivo: string }} Reservation A line of "En curso / reservas". */
@@ -16,12 +16,14 @@ import { openUrl, summarizeTranscript } from "../sessions/index.mjs";
 /** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, via?: string }} SessionInfo The session a thread names as its origin (or its live chat). */
 /** @typedef {{ sid: string, project: string, hilo: string, since: string }} ScribeRunning What the scribe is working on now (scribe.mjs). */
 /** @typedef {{ on: boolean, last_run: string | null, pending_kb: number, sessions: number, running: boolean, error: string | null, cost_usd: number, passes: number, forced: boolean }} ScribeThreadStatus Added to each thread by annotate(). */
-/** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, hilo: string | null, first_prompt: string, note: string | null, note_kind: string | null, via: string, via_us: number | null | undefined }} ProjectChat A session that belongs to a project (assigned, origin, named or citing a linked story). */
+/** @typedef {{ session_id: string, title: string | null, state: string, alive: boolean, open_url: string, last_activity: string | null, hilo: string | null, first_prompt: string, note: string | null, note_kind: string | null, via: string, via_us: number | null | undefined, tema?: string | null, resumen?: string | null }} ProjectChat A session that belongs to a project (assigned, origin, named or citing a linked story); the chats of "sueltos" add the topic and the summary of the index (unassigned.mjs). */
 /** @typedef {{ name: string, session: string, estado: string, file: string, exists: boolean, chars: number, over: boolean, mtime: string | null, markdown: string, session_info: SessionInfo | null, chats: ProjectChat[], escriba?: ScribeThreadStatus }} Thread A thread (hilos/*.md) with its table row and live state. */
-/** @typedef {{ slug: string, title: string, updated: string | null, estado: string, path: string, ficha_path: string, ficha_chars: number, ficha_over: boolean, ficha_mtime: string | null, markdown: string, bloqueos: string[], inconsistencias: string[], proximos: string[], reservas: Reservation[], hilos: Thread[], chats: ProjectChat[], etiquetas: string[], historias: StoryLink[], asignadas: ChatAssignment[], us_detectadas: number[] }} Project One project card (GET /api/flujos, without the markdown after lightening). */
-/** @typedef {{ dir: string, limits: typeof LIMITS, stale_hours: number, projects: Project[], generated_at: string, escriba?: { on: boolean, model: string, running: ScribeRunning | null } }} ProjectsList What listProjects returns (annotate() in scribe.mjs adds `escriba`). */
+/** @typedef {{ slug: string, title: string, updated: string | null, estado: string, path: string, ficha_path: string, ficha_chars: number, ficha_over: boolean, ficha_mtime: string | null, markdown: string, bloqueos: string[], inconsistencias: string[], proximos: string[], reservas: Reservation[], hilos: Thread[], chats: ProjectChat[], etiquetas: string[], historias: StoryLink[], asignadas: ChatAssignment[], us_detectadas: number[], sueltos?: true }} Project One project card (GET /api/flujos, without the markdown after lightening); `sueltos` marks the special project that gathers the chats no other project took. */
+/** @typedef {{ dir: string, limits: typeof LIMITS, stale_hours: number, projects: Project[], generated_at: string, escriba?: { on: boolean, model: string, running: ScribeRunning | null, sueltos: import("./unassigned.mjs").UnassignedStatus } }} ProjectsList What listProjects returns (annotate() in scribe.mjs adds `escriba`). */
 
 export { LIMITS, PROJECTS_DIR };
+/** The special project that gathers the chats without a project (its index is written by unassigned.mjs). */
+export const UNASSIGNED = "sueltos";
 export const SLUG = /^[\w.-]+$/;
 /** A thread file is a plain name inside hilos/: no folder part, no leading dot (so no "..", nothing outside). */
 export const THREAD_FILE = /^[\w-][\w.-]*\.md$/;
@@ -291,6 +293,27 @@ function sessionInfo(prefix, sessions) {
 }
 
 /**
+ * One chat of a project's list.
+ * @param {SessionRow} s
+ * @param {{ hilo: string | null, via: string, via_us: number | null | undefined }} link how it got into the project
+ * @returns {ProjectChat}
+ */
+const chatRow = (s, { hilo, via, via_us }) => ({
+  session_id: s.session_id,
+  title: s.title ?? s.auto_title,
+  state: s.state,
+  alive: !!s.pid,
+  open_url: s.open_url,
+  last_activity: s.last_activity,
+  hilo,
+  first_prompt: String(s.first_prompt ?? "").slice(0, 160),
+  note: s.note ?? null,
+  note_kind: s.note_kind ?? null,
+  via,
+  via_us,
+});
+
+/**
  * @param {SessionRow[]} [sessions]
  * @returns {ProjectsList}
  */
@@ -362,7 +385,10 @@ export function listProjects(sessions = []) {
     };
     /** @type {ProjectChat[]} */
     const chats = [];
-    for (const s of sessions) {
+    // «sueltos» does not look by name or story: it takes what no other project took (built at the end). An incognito
+    // chat enters no project.
+    for (const s of d.name === UNASSIGNED ? [] : sessions) {
+      if (isIncognito(s)) continue;
       const sid = s.session_id.toLowerCase();
       const asig = asignadas.get(sid);
       if (asig && asig.project !== d.name) continue;
@@ -374,20 +400,13 @@ export function listProjects(sessions = []) {
         ? hilos.find((h) => h.name === asig.hilo)
         : (origen ??
           hilos.find((h) => new RegExp(`\\b${h.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(fp)));
-      chats.push({
-        session_id: s.session_id,
-        title: s.title ?? s.auto_title,
-        state: s.state,
-        alive: !!s.pid,
-        open_url: s.open_url,
-        last_activity: s.last_activity,
-        hilo: hilo?.name ?? null,
-        first_prompt: fp.slice(0, 160),
-        note: s.note ?? null,
-        note_kind: s.note_kind ?? null,
-        via: asig ? "asignada" : origen ? "origen" : slugRe.test(fp) ? "nombre" : "us",
-        via_us: asig || origen || slugRe.test(fp) ? null : porUs,
-      });
+      chats.push(
+        chatRow(s, {
+          hilo: hilo?.name ?? null,
+          via: asig ? "asignada" : origen ? "origen" : slugRe.test(fp) ? "nombre" : "us",
+          via_us: asig || origen || slugRe.test(fp) ? null : porUs,
+        }),
+      );
     }
     chats.sort(
       (a, b) =>
@@ -428,6 +447,30 @@ export function listProjects(sessions = []) {
         .filter((id) => !usIds.has(id))
         .slice(0, 12),
     });
+  }
+  // «sueltos»: the chats no project took (not by assignment, name, story or origin session), except incognito ones.
+  const sp = projects.find((p) => p.slug === UNASSIGNED);
+  if (sp) {
+    const taken = new Set(projects.filter((p) => p !== sp).flatMap((p) => p.chats.map((c) => c.session_id)));
+    sp.chats = sessions
+      .filter(
+        (s) =>
+          !taken.has(s.session_id) &&
+          !isIncognito(s) &&
+          (asignadas.get(s.session_id.toLowerCase())?.project ?? UNASSIGNED) === UNASSIGNED,
+      )
+      .map((s) =>
+        chatRow(s, {
+          hilo: null,
+          via: asignadas.has(s.session_id.toLowerCase()) ? "asignada" : "suelto",
+          via_us: null,
+        }),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.alive) - Number(a.alive) || Date.parse(b.last_activity ?? "0") - Date.parse(a.last_activity ?? "0"),
+      );
+    sp.sueltos = true;
   }
   projects.sort(
     (a, b) =>
