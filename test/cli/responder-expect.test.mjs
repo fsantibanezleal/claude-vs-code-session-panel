@@ -12,7 +12,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "panel-cli-expect-"));
-const SID = "dddddddd-0000-4000-8000-0000000000d1";
+const SID = "cccccccc-0000-4000-8000-0000000000d1";
 const REQ = "toolu_01EXPECT";
 const transcript = path.join(TMP, "claude", "projects", "c--repo", `${SID}.jsonl`);
 fs.mkdirSync(path.dirname(transcript), { recursive: true });
