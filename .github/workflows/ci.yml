@@ -1,4 +1,4 @@
-﻿# CI of the panel. Supply-chain rules R7 to R14 of docs/dependencies.md are enforced here and by
+# CI of the panel. Supply-chain rules R7 to R14 of docs/dependencies.md are enforced here and by
 # scripts/check-supply-chain.mjs (which also checks this file: SHA-pinned actions, least privilege, no injection).
 #
 # Every `uses:` is a full commit SHA with its tag in a comment. The SHAs were resolved with
