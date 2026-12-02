@@ -372,8 +372,10 @@ export function detectElevation({ platform = process.platform, probe = netSessio
     return false;
   }
 }
+/** net.exe by absolute path: a bare name resolves through PATH and the current folder, so a planted net.exe would run. */
+const NET_EXE = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "net.exe");
 function netSession() {
-  execFileSync("net", ["session"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+  execFileSync(NET_EXE, ["session"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
 }
 /** Whether this process is elevated (detectElevation, measured the first time it is asked). */
 export function panelElevated() {

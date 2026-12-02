@@ -6,6 +6,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Fixed
 
+- The elevation probe started `net` by bare name, so a `net.exe` earlier on PATH or in the working folder would run at
+  every panel start; it now runs `%SystemRoot%\System32\net.exe` (supply-chain rule R15, 2026-12-02). The agent skill's
+  `responder` row and rule 6 name `--expect` and the `changed` answer (port review F9 follow-up).
 - The hands-free tooltip of the Jefe dialog is upstream's again («Escucha siempre y atiende lo que empieza con
   «Jarvis…»); the incognito module's doc says that the fixed Claude folders are resolved with realpath (a junctioned folder
   is followed, only entries named by the session's UUID are reached) (port review F11 and F6, 2026-12-02).
