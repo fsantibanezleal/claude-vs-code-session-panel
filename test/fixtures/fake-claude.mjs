@@ -108,9 +108,12 @@ async function turno(msg) {
   }
   if (msg.includes("LARGO")) {
     texto("largo"); // the turn has started: a test can wait for this before it interrupts
+    // Like a real turn in progress, it keeps the process alive even if its input closes (only an interrupt or a kill ends it).
+    const keepAlive = setInterval(() => {}, 1000);
     await new Promise((resolve) => {
       inLong = () => resolve(undefined);
     });
+    clearInterval(keepAlive);
     return fin(false, "error_during_execution");
   }
   if (msg.includes("CONTROL")) {

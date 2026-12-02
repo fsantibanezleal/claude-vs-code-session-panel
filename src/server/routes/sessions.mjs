@@ -3,6 +3,7 @@
  *   GET  /api/sesiones                 todas las sesiones (?hours=12&archivadas=1&pausa_h=&conflicto_h=)
  *   GET  /api/hoy                      resumen del dia agrupado por repo (Markdown)
  *   GET  /api/actividad?dia=           linea de tiempo del dia, tokens y costo estimado por sesion
+ *   GET  /api/costos?mes=AAAA-MM       en que se va el costo del mes: categorias, re-cache tras pausas, contexto, top (activity/costs.mjs)
  *   GET  /api/buscar?q=&dias=          busqueda en todas las conversaciones
  *   GET  /api/git                      estado git de los repos y PR de las sesiones
  *   GET  /api/pendientes               permisos/preguntas que esperan decision (deducidos del transcript)
@@ -22,17 +23,29 @@
  *   GET  /api/permisos                 modo de aprobacion remota + pedidos
  *   POST /api/permisos/modo            { on, hours }
  *   POST /api/permisos/decidir         { ids, decision, skip_risky? }
+ * Panel-owned sessions (panel-cli/engine.mjs + manager.mjs; off with config.cliSessions.enabled = false):
+ *   send / answer / close / pending branch to the manager when the session is the panel's (no UI Automation).
+ *   POST /api/sesiones/nueva           { cwd, prompt, model?, modo?, effort?, verificacion?: { cmd, max_intentos? } } -> { session_id }
+ *   POST /api/sesiones/<id>/tarea      { accion: detener | reanudar }   verifiable task with escalation (panel-cli/escalation.mjs)
+ *   POST /api/sesiones/<id>/permiso    { request_id?, decision: allow|deny, respuestas?, mensaje?, recordar? }
+ *   POST /api/sesiones/<id>/interrumpir
+ *   POST /api/sesiones/<id>/motor      { model?, modo?, effort? }   model/mode at once; effort relaunches the process
+ *   POST /api/sesiones/<id>/al-panel   closes the VS Code tab and leaves the session to the panel
+ *   POST /api/sesiones/<id>/a-vscode   the panel lets it go (closes its process); the page opens it in VS Code
+ *   GET  /api/sesiones/<id>/vivo       SSE: notices of the process (to refresh at once)
  * Send, answer, close, open and auto-accept go through src/automation (one UI worker, one queue); all are off with
  * config.keyboard = false.
  */
 
 import { dayActivity } from "../../activity/activity.mjs";
 import { detectClashes, markRepos, whoEdits } from "../../activity/clashes.mjs";
+import { analyzeMonth, markCache } from "../../activity/costs.mjs";
 import { dailyMarkdown } from "../../activity/daily.mjs";
 import { searchTranscripts } from "../../activity/search.mjs";
 import {
   automationSnapshot,
   closeSession,
+  decisionOf,
   locateSession,
   respondToSession,
   revealSession,
@@ -49,20 +62,88 @@ import {
   WAIT_SECS,
 } from "../../automation/permissions.mjs";
 import { buscarArchivo, revelar } from "../../automation/reveal.mjs";
-import { ATTACHMENTS } from "../../config.mjs";
+import { ATTACHMENTS, CLI_SESSIONS } from "../../config.mjs";
+import { errorField, errorMessage } from "../../errors.mjs";
 import { gitInfo } from "../../integrations/git.mjs";
+import {
+  isPanelSession,
+  markEngine,
+  modelAlias,
+  panelPending,
+  escalation as realEscalation,
+} from "../../panel-cli/engine.mjs";
+import { manager as realManager } from "../../panel-cli/manager.mjs";
 import { saveAttachment } from "../../sessions/attachments.mjs";
-import { collectSessions, pendingRequest, sessionDetail, sessionRow, setSessionMeta } from "../../sessions/index.mjs";
+import {
+  collectSessions,
+  openUrl,
+  pendingRequest,
+  processesOfSession,
+  sessionDetail,
+  sessionRow,
+  setSessionMeta,
+} from "../../sessions/index.mjs";
 import { num } from "../http.mjs";
 
 /** @typedef {import("../http.mjs").Router} Router */
+/** @typedef {import("../http.mjs").Ctx} Ctx */
+/** @typedef {import("../../sessions/collect.mjs").SessionRow & { motor?: string | null }} MarkedRow a row after markEngine */
+/** @typedef {import("../../sessions/pending.mjs").PendingRequest} PendingRequest */
+/**
+ * What the routes of the panel-owned sessions need besides the config; the tests inject a manager over a fake CLI.
+ * @typedef {{ manager?: import("../../panel-cli/manager.mjs").PanelManager, escalation?: import("../../panel-cli/engine.mjs").EscalationApi }} PanelDeps
+ */
+/**
+ * What GET /api/sesiones/<id>/vivo pushes for each event of the process (Server-Sent Events, one JSON per message).
+ * @typedef {{ seq: number, tipo: string, texto: string | null }} LiveNotice
+ */
+/**
+ * The answer of the panel-session actions that fail: the page words `reason` (see its RAZON table).
+ * @typedef {{ ok: false, reason: string, error?: string }} PanelFailure
+ */
 
 const SID = "([0-9a-f-]{36})";
 /** @param {string} suffix */
 const sid = (suffix) => new RegExp(`^\\/api\\/sesiones\\/${SID}\\/${suffix}$`, "i");
 
-/** @param {Router} router */
-export function register(router) {
+const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
+/**
+ * @param {unknown} v
+ * @returns {v is Record<string, unknown>}
+ */
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+/** @param {unknown} v @returns {string | undefined} */
+const optString = (v) => (typeof v === "string" && v ? v : undefined);
+
+/**
+ * @param {Router} router
+ * @param {PanelDeps} [deps]
+ */
+export function register(router, { manager = realManager, escalation = realEscalation } = {}) {
+  /** @param {string} id */
+  const ofPanel = (id) => isPanelSession(id, { manager });
+  /**
+   * Runs an action of the manager and answers its result, or { ok: false, reason } with the error's own status. The
+   * panel sessions need no UI Automation, so this never looks at config.keyboard.
+   * @param {Ctx} c
+   * @param {() => object} fn
+   */
+  const withManager = (c, fn) => {
+    if (!CLI_SESSIONS.on) {
+      c.json(404, { ok: false, reason: "cli_desactivado" });
+      return;
+    }
+    try {
+      c.json(200, fn());
+    } catch (e) {
+      c.json(Number(errorField(e, "status") ?? 400), {
+        ok: false,
+        reason: errorField(e, "reason") ?? "error",
+        error: errorMessage(e),
+      });
+    }
+  };
+
   router.get("/api/sesiones", (c) => {
     const data = collectSessions({
       hours: num(c.query.get("hours"), 12, 1, 168),
@@ -71,6 +152,8 @@ export function register(router) {
       conflictHours: num(c.query.get("conflicto_h"), undefined, 1, 168),
     });
     markRepos(data.sessions, detectClashes(data.sessions));
+    markEngine(data.sessions, { manager });
+    markCache(data.sessions);
     c.json(200, data);
   });
   // Chequeo previo de un chat antes de editar (regla 2): ¿hay otra sesion abierta tocando ese repo o archivo?
@@ -85,6 +168,14 @@ export function register(router) {
     });
   });
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
+  router.get("/api/costos", (c) => {
+    const mes = c.query.get("mes") ?? new Date().toISOString().slice(0, 7);
+    try {
+      c.json(200, analyzeMonth(mes, { force: c.query.get("forzar") === "1" }));
+    } catch (e) {
+      c.json(400, { ok: false, reason: errorMessage(e) });
+    }
+  });
   router.get("/api/actividad", (c) => {
     const dia = c.query.get("dia");
     c.json(200, dayActivity(dia !== null && /^\d{4}-\d{2}-\d{2}$/.test(dia) ? dia : undefined));
@@ -99,17 +190,25 @@ export function register(router) {
   );
   router.get("/api/git", (c) => c.json(200, gitInfo(collectSessions({ hours: 24 }).sessions)));
 
-  // Solo sesiones vivas de VS Code que esperan tu decision (necesita_input). NO viene del hook (la politica lo bloquea).
+  // Live VS Code sessions and panel-owned sessions that wait for your decision (necesita_input). NOT from the hook (the
+  // policy blocks it).
   router.get("/api/pendientes", (c) => {
     const out = [];
-    for (const s of collectSessions({ hours: 24 }).sessions) {
-      if (!s.pid || s.entrypoint !== "claude-vscode" || s.state !== "necesita_input") continue;
-      /** @type {ReturnType<typeof pendingRequest>} */
+    const sessions = collectSessions({ hours: 24 }).sessions;
+    markEngine(sessions, { manager });
+    for (const s of /** @type {MarkedRow[]} */ (sessions)) {
+      if (s.state !== "necesita_input") continue;
+      const panel = s.motor === "panel";
+      if (!panel && (!s.pid || s.entrypoint !== "claude-vscode")) continue;
+      /** @type {PendingRequest | null} */
       let p = null;
       try {
-        p = pendingRequest(s.session_id);
+        if (panel) {
+          const pp = panelPending(s.session_id, manager);
+          p = "kind" in pp ? pp : null;
+        } else p = pendingRequest(s.session_id);
       } catch {}
-      if (!p) continue; // pendingRequest returns null when nothing is pending
+      if (!p) continue; // nothing is pending
       const detail = "detail" in p ? p.detail : null;
       const questions = "questions" in p ? p.questions : null;
       const risk =
@@ -131,6 +230,7 @@ export function register(router) {
         questions: questions ?? null,
         risky: !!risk,
         risk_reason: risk,
+        motor: s.motor ?? null,
       });
     }
     c.json(200, { pendientes: out, generated_at: new Date().toISOString() });
@@ -142,21 +242,40 @@ export function register(router) {
   // Fila de cualquier sesion (aunque sea vieja): para abrir su conversacion en el panel desde Proyectos.
   router.get(sid("fila"), (c) => {
     const row = sessionRow(c.params[0]);
-    if (row) markRepos([row], []);
+    if (row) {
+      markRepos([row], []);
+      markEngine([row], { manager });
+      markCache([row]);
+    }
     c.json(row ? 200 : 404, row ?? { error: "Sesión no encontrada" });
   });
   router.get(sid("pendiente"), (c) => {
-    /** @type {ReturnType<typeof pendingRequest>} */
+    const id = c.params[0] ?? "";
+    /** @type {ReturnType<typeof panelPending> | PendingRequest | null} */
     let p = null;
     try {
-      p = pendingRequest(c.params[0]);
+      p = ofPanel(id) ? panelPending(id, manager) : pendingRequest(id);
     } catch {}
     c.json(200, p ?? { pending: false });
   });
   router.post(sid("meta"), (c) => c.json(200, setSessionMeta(c.params[0], c.body)));
-  router.post(sid("enviar"), async (c) => c.json(200, await sendToSession(c.params[0], String(c.body.text ?? ""))), {
-    limit: 64 * 1024,
-  });
+  router.post(
+    sid("enviar"),
+    async (c) => {
+      const id = c.params[0] ?? "";
+      const text = String(c.body.text ?? "");
+      if (!ofPanel(id)) {
+        c.json(200, await sendToSession(id, text));
+        return;
+      }
+      try {
+        c.json(200, manager.message(id, text));
+      } catch (e) {
+        c.json(200, { ok: false, reason: errorField(e, "reason") ?? "error", error: errorMessage(e) });
+      }
+    },
+    { limit: 128 * 1024 },
+  );
   router.post(sid("adjunto"), (c) => c.json(200, saveAttachment(c.params[0], c.query.get("name"), c.body)), {
     limit: ATTACHMENTS.maxBytes,
     raw: true,
@@ -167,18 +286,166 @@ export function register(router) {
     c.json(200, p ? revelar(p) : { ok: false, reason: "no_encontrado" });
   });
   router.post("/api/revelar", (c) => c.json(200, revelar(c.body.path)));
-  router.post(sid("cerrar"), async (c) => c.json(200, await closeSession(c.params[0])));
-  router.post(sid("responder"), async (c) =>
+  // "Close" on a panel-owned session puts its process to sleep (it stays the panel's and resumes on the next message).
+  router.post(sid("cerrar"), async (c) => {
+    const id = c.params[0] ?? "";
+    c.json(200, ofPanel(id) ? manager.sleep(id) : await closeSession(id));
+  });
+  router.post(sid("responder"), async (c) => {
+    const id = c.params[0] ?? "";
+    const answer = {
+      decision: typeof c.body.decision === "string" ? c.body.decision : undefined,
+      keys: Array.isArray(c.body.keys) ? c.body.keys : undefined,
+      options: Array.isArray(c.body.options) ? c.body.options : undefined,
+      expect: typeof c.body.expect === "string" ? c.body.expect : null,
+    };
+    if (!ofPanel(id)) {
+      c.json(200, await respondToSession(id, answer));
+      return;
+    }
+    // A panel session answers over the protocol, bound to the request the person reviewed (expect = its request id):
+    // when the prompt in line is another one nothing is answered and the reason is "changed", as for VS Code.
+    const options = (answer.options ?? [])
+      .map((o) => String(o))
+      .filter((o) => o.trim())
+      .slice(0, 8);
+    const d = decisionOf(answer);
+    if (!d && !options.length) {
+      c.json(200, { ok: false, reason: "no_keys" });
+      return;
+    }
     c.json(
       200,
-      await respondToSession(c.params[0], {
-        decision: typeof c.body.decision === "string" ? c.body.decision : undefined,
-        keys: Array.isArray(c.body.keys) ? c.body.keys : undefined,
-        options: Array.isArray(c.body.options) ? c.body.options : undefined,
-        expect: typeof c.body.expect === "string" ? c.body.expect : null,
+      manager.answerAsKeys(id, { keys: d ? [d === "yes" ? "1" : "2"] : undefined, options, expect: answer.expect }),
+    );
+  });
+
+  // ---------- panel-owned sessions ----------
+  router.post(
+    "/api/sesiones/nueva",
+    (c) =>
+      withManager(c, () => {
+        const cwd = String(c.body.cwd ?? "").trim();
+        const v = isRecord(c.body.verificacion) ? c.body.verificacion : null;
+        if (v?.cmd && !String(v.cmd).trim())
+          throw Object.assign(new Error("Falta el comando de verificación"), { reason: "verificacion" });
+        const model = optString(c.body.model);
+        const effort = optString(c.body.effort);
+        const r = manager.create({ cwd, prompt: c.body.prompt, model, modo: optString(c.body.modo), effort });
+        if (!v?.cmd) return r;
+        return {
+          ...r,
+          tarea: escalation.watch(r.session_id, { cmd: v.cmd, cwd, model, effort, maxIntentos: v.max_intentos }),
+        };
       }),
+    { limit: 128 * 1024 },
+  );
+  router.post(sid("tarea"), (c) =>
+    withManager(c, () => {
+      const id = c.params[0] ?? "";
+      return c.body.accion === "reanudar" ? escalation.resume(id) : escalation.stop(id);
+    }),
+  );
+  router.post(
+    sid("permiso"),
+    (c) =>
+      withManager(c, () =>
+        manager.decide(c.params[0] ?? "", c.body.request_id ? String(c.body.request_id) : null, {
+          decision: c.body.decision,
+          respuestas: isRecord(c.body.respuestas) ? c.body.respuestas : undefined,
+          mensaje: c.body.mensaje,
+          recordar: c.body.recordar === true,
+        }),
+      ),
+    { limit: 64 * 1024 },
+  );
+  router.post(sid("interrumpir"), (c) => withManager(c, () => manager.interrupt(c.params[0] ?? "")));
+  router.post(sid("motor"), (c) =>
+    withManager(
+      c,
+      () =>
+        manager.configure(c.params[0] ?? "", {
+          model: optString(c.body.model),
+          modo: optString(c.body.modo),
+          effort: optString(c.body.effort),
+        }) ?? { ok: false, reason: "no_es_del_panel" },
     ),
   );
+  router.post(sid("a-vscode"), (c) =>
+    withManager(c, () => {
+      const id = c.params[0] ?? "";
+      return { ...manager.release(id), open_url: openUrl(id) };
+    }),
+  );
+  // To the panel: closes the VS Code tab (UI Automation), waits for its process to end and registers the session.
+  router.post(sid("al-panel"), async (c) => {
+    const id = c.params[0] ?? "";
+    if (!CLI_SESSIONS.on) {
+      c.json(404, { ok: false, reason: "cli_desactivado" });
+      return;
+    }
+    if (manager.owns(id)) {
+      c.json(200, { ok: true, ya: true });
+      return;
+    }
+    const row = sessionRow(id);
+    if (!row?.cwd) {
+      c.json(404, { ok: false, reason: "not_found" });
+      return;
+    }
+    const others = () => processesOfSession(id);
+    if (others().some((p) => p.entrypoint === "claude-vscode")) {
+      const r = await closeSession(id);
+      if (!r?.ok) {
+        c.json(200, { ok: false, reason: `cerrar_pestana:${"reason" in r ? r.reason : "error"}` });
+        return;
+      }
+      for (let i = 0; i < 20 && others().length; i++) await sleep(500);
+    }
+    const left = others();
+    if (left.length) {
+      c.json(200, { ok: false, reason: "sigue_abierta", procesos: left });
+      return;
+    }
+    try {
+      c.json(200, manager.adopt(id, { cwd: row.cwd, model: modelAlias(row.model) }));
+    } catch (e) {
+      c.json(200, { ok: false, reason: errorField(e, "reason") ?? "error", error: errorMessage(e) });
+    }
+  });
+  router.get(sid("vivo"), (c) => {
+    const id = c.params[0] ?? "";
+    if (!ofPanel(id)) {
+      c.json(404, { ok: false, reason: "no_es_del_panel" });
+      return;
+    }
+    c.res.writeHead(200, {
+      "content-type": "text/event-stream; charset=utf-8",
+      "cache-control": "no-store",
+      connection: "keep-alive",
+    });
+    /** @param {string} chunk */
+    const push = (chunk) => {
+      try {
+        c.res.write(chunk);
+      } catch {
+        /* the page went away: its close event unsubscribes */
+      }
+    };
+    push(": ok\n\n");
+    const off = manager.subscribe(id, (e) => {
+      /** @type {LiveNotice} */
+      const notice = { seq: e.seq, tipo: e.tipo, texto: e.texto ?? null };
+      push(`data: ${JSON.stringify(notice)}\n\n`);
+    });
+    const ping = setInterval(() => push(": ping\n\n"), 25000);
+    ping.unref();
+    c.req.on("close", () => {
+      off();
+      clearInterval(ping);
+    });
+  });
+
   router.post(
     sid("abrir"),
     async (c) => c.json(200, await revealSession(c.params[0], { prompt: String(c.body.prompt ?? "") })),

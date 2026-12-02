@@ -112,6 +112,8 @@ function isolatedEnv() {
     PANEL_DATA_DIR: dataDir,
     PANEL_WORKSPACE_ROOTS: workRoot,
     PANEL_SCRIBE: "0",
+    // The CLI the panel runs for panel-owned sessions and asks for its version at start: node, never the real claude.
+    PANEL_CLAUDE_EXE: process.execPath,
     PANEL_KEYBOARD: "0",
     PANEL_GITHUB: "0",
     PANEL_PROJECTS_GIT: "0",
@@ -133,8 +135,9 @@ const freePort = () =>
 /**
  * @typedef {{ method?: string, url?: string, headers?: Record<string, string>, body?: string | null, host?: string | null }} Req
  * The fields of the JSON answers the probes read; every one is optional because a probe also checks error answers.
- * @typedef {{ escriba?: boolean, teclado?: boolean, claude_home?: string, data_dir?: string,
- *   sessions?: { session_id: string }[], turns?: unknown[], note?: string, available?: boolean, all?: boolean,
+ * @typedef {{ escriba?: boolean, teclado?: boolean, sesiones_cli?: boolean, roots?: unknown[], cli_sessions?: unknown,
+ *   claude_home?: string, data_dir?: string, mes?: string, total_usd?: number, llamadas?: number,
+ *   sessions?: { session_id: string, motor?: string | null, cache?: { ctx: number } | null }[], turns?: unknown[], note?: string, available?: boolean, all?: boolean,
  *   ok?: boolean, reason?: string, choques?: unknown[], otras?: unknown[] }} ResponseJson
  * @typedef {{ status: number, ms: number, headers?: import("node:http").IncomingHttpHeaders, type?: string, text?: string,
  *   json?: ResponseJson | null, error?: string }} Res
@@ -306,12 +309,31 @@ async function probe(port) {
       `claude_home=${diag.json?.claude_home} data_dir=${diag.json?.data_dir}`,
   );
 
+  record(
+    "GET /api/config tells the page about panel sessions and the workspace roots",
+    cfg,
+    (isJson(cfg) && cfg.json.sesiones_cli === true && Array.isArray(cfg.json.roots)) ||
+      `sesiones_cli=${cfg.json?.sesiones_cli}`,
+  );
+  record(
+    "GET /api/diagnostico reports the panel sessions settings",
+    diag,
+    (isJson(diag) && typeof diag.json.cli_sessions === "object" && diag.json.cli_sessions !== null) ||
+      `cli_sessions=${JSON.stringify(diag.json?.cli_sessions)}`,
+  );
+
   const ses = await request(port, { url: "/api/sesiones?hours=1" });
   const row = ses.json?.sessions?.find((s) => s.session_id === sid);
   record(
     "GET /api/sesiones lists the fixture session",
     ses,
     (isJson(ses) && !!row) || `sessions=${ses.json?.sessions?.length}`,
+  );
+
+  record(
+    "GET /api/sesiones marks the VS Code session with its engine and its cache",
+    ses,
+    (row?.motor === "vscode" && row.cache?.ctx === 12) || `motor=${row?.motor} cache=${JSON.stringify(row?.cache)}`,
   );
 
   const det = await request(port, { url: `/api/sesiones/${sid}/detalle` });
@@ -344,6 +366,16 @@ async function probe(port) {
     (isJson(clashes) && Array.isArray(clashes.json.choques) && Array.isArray(clashes.json.otras)) ||
       clashes.text?.slice(0, 120),
   );
+  const month = new Date().toISOString().slice(0, 7);
+  const costs = await request(port, { url: `/api/costos?mes=${month}` });
+  record(
+    "GET /api/costos answers the month analysis",
+    costs,
+    (isJson(costs) && costs.json.mes === month && typeof costs.json.total_usd === "number") ||
+      costs.text?.slice(0, 120),
+  );
+  const badMonth = await request(port, { url: "/api/costos?mes=noviembre" });
+  record("GET /api/costos with a bad month is a 400", badMonth, badMonth.status === 400);
   const hoy = await request(port, { url: "/api/hoy" });
   record("GET /api/hoy", hoy, hoy.status === 200 && hoy.type?.startsWith("text/markdown"));
 
@@ -414,6 +446,36 @@ async function probe(port) {
     "restart VS Code without the confirmation is a 400",
     noConfirm,
     (noConfirm.status === 400 && noConfirm.json?.reason === "confirmar") || noConfirm.text?.slice(0, 120),
+  );
+  // Panel-owned sessions: nothing is started here (the CLI is node, never claude); the refusals prove the routes are wired
+  // and that a VS Code session is not taken for the panel's.
+  const badNew = await request(port, {
+    method: "POST",
+    url: "/api/sesiones/nueva",
+    headers: auth,
+    body: JSON.stringify({ cwd: path.join(tmp, "missing"), prompt: "smoke" }),
+  });
+  record(
+    "POST /api/sesiones/nueva with a missing folder is a 400 and starts nothing",
+    badNew,
+    (badNew.status === 400 && badNew.json?.reason === "cwd") || badNew.text?.slice(0, 120),
+  );
+  const notPanel = await request(port, {
+    method: "POST",
+    url: `/api/sesiones/${sid}/permiso`,
+    headers: auth,
+    body: JSON.stringify({ decision: "allow" }),
+  });
+  record(
+    "POST /api/sesiones/<id>/permiso on a VS Code session is refused (409)",
+    notPanel,
+    (notPanel.status === 409 && notPanel.json?.reason === "dormida") || notPanel.text?.slice(0, 120),
+  );
+  const notLive = await request(port, { url: `/api/sesiones/${sid}/vivo` });
+  record(
+    "GET /api/sesiones/<id>/vivo is only for panel sessions (404)",
+    notLive,
+    (notLive.status === 404 && notLive.json?.reason === "no_es_del_panel") || notLive.text?.slice(0, 120),
   );
   for (const [name, req] of automationCases) {
     const r = await request(port, req);

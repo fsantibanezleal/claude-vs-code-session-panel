@@ -984,7 +984,7 @@ export function createManager({
     };
   }
 
-  return {
+  const api = {
     create,
     adopt,
     release,
@@ -1028,8 +1028,12 @@ export function createManager({
       }
     },
   };
+  created.add(api);
+  return api;
 }
 /** @typedef {ReturnType<typeof createManager>} PanelManager */
+/** Every manager this process created: what closeAllPanelProcesses closes. @type {Set<{ closeAll: () => void }>} */
+const created = new Set();
 
 /**
  * The installed CLI's version (to warn when it is not the tested one); null when it cannot be read.
@@ -1055,7 +1059,18 @@ function shared() {
 export const manager = /** @type {PanelManager} */ (
   new Proxy(/** @type {object} */ ({}), { get: (_, k) => Reflect.get(shared(), k) })
 );
-/** Kills every process of the server's manager, if one was ever created (shutdown). */
+
+/**
+ * Kills every process every manager of this process started, and refuses new launches (the server is stopping).
+ * Safe to call again.
+ */
 export function closeAllPanelProcesses() {
-  instance?.closeAll();
+  for (const m of created) m.closeAll();
+}
+/**
+ * Makes sure no `claude -p` outlives this process: when it exits, whatever the reason, the processes of the managers
+ * are killed (a `process.exit` skips the code that follows it, but never the exit event).
+ */
+export function killPanelProcessesOnExit() {
+  process.once("exit", closeAllPanelProcesses);
 }

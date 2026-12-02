@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { removeTree } from "../fixtures/remove-tree.mjs";
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "panel-cli-escalation-"));
 Object.assign(process.env, {
@@ -24,9 +25,9 @@ const { createEscalation, startRung, LADDER, runVerification, failureMessage } =
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "fake-claude.mjs");
 /** @type {ReturnType<typeof createManager>[]} */
 const started = [];
-after(() => {
+after(async () => {
   for (const m of started) m.closeAll();
-  fs.rmSync(TMP, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  await removeTree(TMP);
 });
 const fakeManager = () => {
   const g = createManager({

@@ -18,6 +18,7 @@
  *   activity/                  day activity, search, daily summary, clashes
  *   projects/                  model (read), changes (write), history (git), scribe, suggestions, finish
  *   automation/                VS Code actions and auto-accept through one UI Automation worker (powershell/)
+ *   panel-cli/                 panel-owned sessions: claude -p driven without VS Code (config.cliSessions)
  *   integrations/              git, gh and az without a shell, Azure DevOps work items
  *   ../web/                    the front end (no build step)
  *
@@ -28,8 +29,19 @@ import http from "node:http";
 import { startAutoAccept, stopAutoAccept } from "../automation/auto-accept.mjs";
 import { setMode } from "../automation/permissions.mjs";
 import { stopWorker } from "../automation/ui-worker.mjs";
-import { ADO_ORG, CONFIG_FILE, PORT, PROFILE, PROJECTS_DIR, SCRIBE, VERSION, WORKSPACE_ROOTS } from "../config.mjs";
+import {
+  ADO_ORG,
+  CLI_SESSIONS,
+  CONFIG_FILE,
+  PORT,
+  PROFILE,
+  PROJECTS_DIR,
+  SCRIBE,
+  VERSION,
+  WORKSPACE_ROOTS,
+} from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
+import { cliVersion, closeAllPanelProcesses, killPanelProcessesOnExit } from "../panel-cli/manager.mjs";
 import { startHistory } from "../projects/history.mjs";
 import { startScribe } from "../projects/scribe.mjs";
 import { openSessionsDb } from "../sessions/index.mjs";
@@ -73,10 +85,12 @@ server.on("error", (/** @type {NodeJS.ErrnoException} */ e) => {
 function shutdown() {
   stopAutoAccept();
   stopWorker();
+  closeAllPanelProcesses(); // no claude -p of a panel-owned session outlives the server
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();
 }
 for (const sig of ["SIGINT", "SIGTERM", "SIGBREAK"]) process.on(sig, shutdown);
+killPanelProcessesOnExit(); // and none survives any other way out either (an uncaught error, process.exit)
 process.on("unhandledRejection", (e) =>
   console.error(`[${new Date().toISOString()}] promesa rechazada sin manejar:`, e),
 );
@@ -94,4 +108,14 @@ server.listen(PORT, "127.0.0.1", () => {
   startHistory(); // projects folder in git: one commit per change + a sweep of external edits every minute
   startScribe(); // keeps hilos/*.md up to date from the transcripts
   startAutoAccept(); // approves the permission prompts of the chats it is switched on for
+  // Panel-owned sessions: the claude -p protocol is not a public API, so warn when the CLI is not the tested version.
+  if (CLI_SESSIONS.on)
+    cliVersion().then((v) => {
+      if (!v) console.warn("  sesiones del panel: no se pudo leer la version del CLI de Claude");
+      else if (v !== CLI_SESSIONS.tested)
+        console.warn(
+          `  sesiones del panel: CLI ${v}, probado con ${CLI_SESSIONS.tested}; revisa test/panel-cli/manager.test.mjs y una sesion real`,
+        );
+      else console.log(`  sesiones del panel: CLI ${v} (probado)`);
+    });
 });

@@ -10,6 +10,7 @@ import { manager as realManager } from "./manager.mjs";
 
 /** @typedef {import("./manager.mjs").PanelManager} PanelManager */
 /** @typedef {import("../sessions/pending.mjs").PendingRequest} PendingRequest */
+/** @typedef {import("./escalation.mjs").Escalation} EscalationApi */
 
 /**
  * The pending request of a panel session: the format of pendingRequest plus the request id and whether "do not ask
