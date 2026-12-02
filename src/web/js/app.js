@@ -8,6 +8,7 @@ import { clearDraft, setDraft } from "./drafts.js";
 import { errorMessage } from "./errors.js";
 import { icon, VIEW_ICON } from "./icons.js";
 import { initIncognito } from "./incognito.js";
+import { initJefe } from "./jefe-dialog.js";
 import { actionWhy, openVs } from "./open.js";
 import { answerPanel, followLive, initPanelCli, panelAction, sendToPanel } from "./panel-cli.js";
 import { initPerms, loadPerms, TOKEN } from "./permissions.js";
@@ -35,6 +36,7 @@ import {
 } from "./ui.js";
 import { openViewer } from "./viewer.js";
 import { VIEWS } from "./views.js";
+import { initVoice } from "./voice-pc.js";
 import { initVscode } from "./vscode-rescue.js";
 
 /** @typedef {import("./api-types.js").SessionRow} SessionRow */
@@ -915,6 +917,8 @@ initPanelCli({
   openChat: (id) => ctx.openChat(id),
   rows: () => state.data?.sessions ?? [],
 });
+initJefe({ load: () => load(), openChat: (id) => ctx.openChat(id) });
+initVoice({ load: () => load(), openChat: (id) => ctx.openChat(id) });
 $("#btn-help").addEventListener("click", () => /** @type {HTMLDialogElement} */ ($("#dlg-help")).showModal());
 $("#btn-bell").addEventListener("click", () => {
   save((s) => {

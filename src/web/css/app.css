@@ -4721,3 +4721,144 @@ button.pj-ovhead:hover {
   border-radius: 8px;
   flex: none;
 }
+
+/* Jefe (js/jefe-dialog.js) */
+.jefe-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jefe-op {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: auto;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+}
+.jefe-tarea {
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+}
+
+/* Voice of Jarvis (js/voice-pc.js) */
+.jarvis-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.jarvis-voice label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.jarvis-voice input[type="checkbox"],
+.jarvis-voice input[type="range"] {
+  width: auto;
+  height: auto;
+  margin: 0;
+}
+.jarvis-voice input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+.voice-privacy {
+  flex: 1 1 100%;
+  margin: 0;
+}
+#settings .voice-privacy {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 12px;
+}
+#btn-voice.on {
+  color: var(--violet);
+  border-color: var(--violet);
+}
+#btn-voice.live {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+  animation: voice-pulse 1.2s var(--ease) infinite;
+}
+.voice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(380px, calc(100vw - 32px));
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+.voice[hidden] {
+  display: none;
+}
+.voice-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-h .btn {
+  height: 26px;
+  width: 26px;
+}
+.voice p {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  max-height: 9em;
+  overflow: auto;
+}
+.voice-acc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.voice-acc:empty {
+  display: none;
+}
+.voice.listening,
+.voice.open-mic {
+  border-color: var(--accent);
+}
+.voice.listening .voice-h svg,
+.voice.open-mic .voice-h svg {
+  color: var(--accent);
+  animation: voice-pulse 1.2s var(--ease) infinite;
+}
+.voice.thinking .voice-h svg {
+  color: var(--violet);
+}
+.voice.speaking .voice-h svg {
+  color: var(--blue);
+}
+.voice.deciding {
+  border-color: var(--amber);
+}
+.voice.deciding .voice-h svg {
+  color: var(--amber);
+}
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #btn-voice.live,
+  .voice.listening .voice-h svg,
+  .voice.open-mic .voice-h svg {
+    animation: none;
+  }
+}

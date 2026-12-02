@@ -18,6 +18,8 @@ const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c);
 // vscode: only the two forms the panel itself uses; any other extension's URI stays out.
 const ABSOLUTE = /^(https?:|vscode:\/\/anthropic\.claude-code\/|vscode:\/\/file\/|mailto:|#)/i;
+// A link to a conversation of the panel (the ones Jarvis leaves): same tab; the panel intercepts the click and opens it.
+const CHAT_LINK = /^\/\?chat=[0-9a-f-]{36}$/i;
 const MAX_QUOTE_DEPTH = 6;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
 const FENCE = /^\s*(```+|:::)\s*([\w-]*)/;
@@ -71,6 +73,7 @@ function inline(text, opts, links = true) {
       // they are known, so the link holds real HTML.
       // biome-ignore lint/suspicious/noControlCharactersInRegex: NUL delimits the placeholder slots of this renderer.
       const inner = inline(label, opts, false).replace(/\u0000(\d+)\u0000/g, (m, i) => slots[Number(i)] ?? m);
+      if (CHAT_LINK.test(u)) return keep(`<a href="${esc(u)}" class="chatlink">${inner}</a>`);
       const m = !href && opts.mention?.(u);
       if (m) return keep(`<a href="#" class="docmention" data-docmention="${esc(m)}">${inner}</a>`);
       return keep(

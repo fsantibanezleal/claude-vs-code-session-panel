@@ -1,5 +1,6 @@
-// Panel de ajustes: apariencia, datos visibles, colores, vistas, avisos, umbrales y el acceso desde el celular.
+// Panel de ajustes: apariencia, datos visibles, colores, vistas, avisos, umbrales, el acceso desde el celular y la voz.
 
+import { CFG } from "./config.js";
 import { icon, VIEW_ICON } from "./icons.js";
 import { TOKEN } from "./permissions.js";
 import {
@@ -13,6 +14,16 @@ import {
   settings,
 } from "./store.js";
 import { ago, CLI_ON, esc, toast } from "./ui.js";
+import {
+  handsFree,
+  readAloud,
+  setHandsFree,
+  setReadAloud,
+  setSpeed,
+  speed,
+  VOICE_OK,
+  VOICE_PRIVACY,
+} from "./voice-pc.js";
 
 /** @typedef {import("./api-types.js").LanStatus} LanStatus */
 /** @typedef {import("./api-types.js").LanPairing} LanPairing */
@@ -26,6 +37,8 @@ const TABS = [
   ["umbrales", "Umbrales"],
   ["celular", "Celular"],
 ];
+/** The tabs: the voice one only when the server has voice switched on (config voice.enabled with Jarvis). */
+const tabs = () => (CFG.voz ? [...TABS, ["voz", "Voz"]] : TABS);
 let tab = "apariencia";
 const NL = String.fromCharCode(10);
 
@@ -156,6 +169,8 @@ function pane(knownRepos) {
       ].join("");
     case "celular":
       return `<div data-lan><div class="muted">Cargando…</div></div>`;
+    case "voz":
+      return voiceHtml();
     case "umbrales":
       return [
         field(
@@ -331,15 +346,55 @@ function setPath(path, value) {
   });
 }
 
+/** The voice tab: the privacy of the dictation said plainly, the three controls and what the server allows. */
+function voiceHtml() {
+  const privacy = `<p class="voice-privacy"><b>Privacidad.</b> ${esc(VOICE_PRIVACY)}</p>`;
+  if (!VOICE_OK)
+    return `${privacy}<p class="muted">Este navegador no tiene dictado por voz o la página no está en un contexto seguro: usa Chrome o Edge en http://127.0.0.1. En el celular no hay voz.</p>`;
+  return [
+    privacy,
+    field(
+      "Leer las respuestas de Jarvis en voz alta",
+      "",
+      `<label class="switch"><input type="checkbox" data-voice="leer" ${readAloud() ? "checked" : ""}><i></i></label>`,
+    ),
+    field(
+      "Manos libres («Jarvis, …»)",
+      "Segundo interruptor: deja el micrófono abierto hasta que lo apagues; se ve una burbuja mientras escucha",
+      `<label class="switch"><input type="checkbox" data-voice="manos" ${handsFree() ? "checked" : ""}><i></i></label>`,
+    ),
+    field(
+      "Velocidad de la voz",
+      "0,8× a 2×",
+      `<input class="input num" type="number" data-voice="vel" value="${speed()}" min="0.8" max="2" step="0.1">`,
+    ),
+    field(
+      "Permisos y preguntas por voz",
+      "Los activa el PC en su configuración (voice.approvals); sin eso Jarvis solo avisa que el permiso está en la pantalla",
+      `<b>${CFG.voz_permisos ? "Activado" : "Apagado"}</b>`,
+    ),
+  ].join("");
+}
+/** @param {Event} e @returns {boolean} whether it was a voice control */
+function voiceChange(e) {
+  const x = /** @type {HTMLInputElement} */ (e.target);
+  const what = x.dataset.voice;
+  if (!what) return false;
+  if (what === "leer") setReadAloud(x.checked);
+  if (what === "manos") setHandsFree(x.checked);
+  if (what === "vel") setSpeed(Math.min(2, Math.max(0.8, Number(x.value) || 1.1)));
+  return true;
+}
+
 /** @param {() => string[]} knownRepos @param {() => void} onTestNotify */
 export function openSettings(knownRepos, onTestNotify) {
   const el = /** @type {HTMLElement} */ (document.getElementById("settings")); // static in index.html
   const stabs = /** @type {HTMLElement} */ (el.querySelector(".stabs")); // static in index.html
   const spane = /** @type {HTMLElement} */ (el.querySelector(".spane")); // static in index.html
   const render = () => {
-    stabs.innerHTML = TABS.map(
-      ([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`,
-    ).join("");
+    stabs.innerHTML = tabs()
+      .map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? "on" : ""}">${l}</button>`)
+      .join("");
     spane.innerHTML = pane(knownRepos());
     if (tab === "celular") lanRender(spane);
   };
@@ -401,6 +456,7 @@ export function openSettings(knownRepos, onTestNotify) {
   };
   el.onchange = async (e) => {
     if (tab === "celular" && (await lanChange(e, spane))) return;
+    if (tab === "voz" && voiceChange(e)) return;
     const x = /** @type {HTMLInputElement} */ (e.target);
     const color = x.dataset.color;
     if (color) {

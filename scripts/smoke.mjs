@@ -135,7 +135,7 @@ const freePort = () =>
 /**
  * @typedef {{ method?: string, url?: string, headers?: Record<string, string>, body?: string | null, host?: string | null }} Req
  * The fields of the JSON answers the probes read; every one is optional because a probe also checks error answers.
- * @typedef {{ escriba?: boolean, teclado?: boolean, sesiones_cli?: boolean, roots?: unknown[], cli_sessions?: unknown,
+ * @typedef {{ escriba?: boolean, teclado?: boolean, sesiones_cli?: boolean, jefe?: boolean, jarvis?: boolean, voz?: boolean, voz_permisos?: boolean, roots?: unknown[], cli_sessions?: unknown,
  *   claude_home?: string, data_dir?: string, mes?: string, total_usd?: number, llamadas?: number,
  *   sessions?: { session_id: string, motor?: string | null, cache?: { ctx: number } | null }[], turns?: unknown[], note?: string, available?: boolean, keyboard?: boolean, all?: boolean,
  *   enabled?: boolean, escuchando?: string[],
@@ -374,6 +374,47 @@ async function probe(port) {
     "the PC server refuses a private-address Host (phone traffic only comes through the paired network server)",
     foreign,
     foreign.status === 421,
+  );
+
+  // The Jefe, Jarvis and voice are off by default: the page is told so and their routes refuse.
+  record(
+    "GET /api/config reports the Jefe, Jarvis and voice switched off",
+    cfg,
+    (isJson(cfg) &&
+      cfg.json.jefe === false &&
+      cfg.json.jarvis === false &&
+      cfg.json.voz === false &&
+      cfg.json.voz_permisos === false) ||
+      `config=${JSON.stringify([cfg.json?.jefe, cfg.json?.jarvis, cfg.json?.voz, cfg.json?.voz_permisos])}`,
+  );
+  const jefeOff = await request(port, {
+    method: "POST",
+    url: "/api/jefe",
+    headers: auth,
+    body: JSON.stringify({ texto: "revisa el panel" }),
+  });
+  record(
+    "POST /api/jefe with the Jefe off answers 404 jefe_desactivado (nothing is routed or launched)",
+    jefeOff,
+    (jefeOff.status === 404 && jefeOff.json?.reason === "jefe_desactivado") || `${jefeOff.status} ${jefeOff.text}`,
+  );
+  const jarvisOff = await request(port, { url: "/api/jarvis" });
+  record(
+    "GET /api/jarvis with Jarvis off answers 404 jarvis_desactivado",
+    jarvisOff,
+    (jarvisOff.status === 404 && jarvisOff.json?.reason === "jarvis_desactivado") ||
+      `${jarvisOff.status} ${jarvisOff.text}`,
+  );
+  const voiceOff = await request(port, {
+    method: "POST",
+    url: `/api/sesiones/${sid}/responder`,
+    headers: auth,
+    body: JSON.stringify({ keys: ["1"], por_voz: true, expect: "x" }),
+  });
+  record(
+    "an answer by voice with voice.approvals off is refused (voz_permisos_apagado)",
+    voiceOff,
+    voiceOff.json?.reason === "voz_permisos_apagado" || `${voiceOff.status} ${voiceOff.text}`,
   );
 
   const ses = await request(port, { url: "/api/sesiones?hours=1" });
@@ -899,6 +940,10 @@ const FACTS = `(async () => {
   await wait(900);
   const lanPane = document.querySelector("#settings [data-lan]")?.innerText ?? "";
   out.lanTab = lanPane.includes("Acceso desde el celular") && lanPane.includes("Apagado") && lanPane.includes("Ninguno") && !document.querySelector("#settings .lan-qr");
+  // Jefe, Jarvis and voice off: no button, no dialog, no bubble, no voice tab or help row, and Alt+J does nothing.
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "j", altKey: true, bubbles: true }));
+  await wait(200);
+  out.jefeOff = document.querySelector("#btn-jefe")?.hidden === true && document.querySelector("#btn-voice")?.hidden === true && !document.querySelector("#dlg-jefe") && !document.querySelector("#voice") && !document.querySelector('#settings [data-tab="voz"]') && [...document.querySelectorAll("[data-voice-only]")].every((e) => e.hidden);
   return out;
 })()`;
 
@@ -985,6 +1030,11 @@ const FACTS_MOBILE = `(async () => {
   document.querySelector("#act-menu")?.click();
   await wait(500);
   out.menuSheet = document.querySelector("#sheet")?.hidden === false && !!document.querySelector('#sheet [data-vs="mostrar"]');
+  // Jefe and Jarvis off: the home has no Jefe form; the phone never carries voice.
+  document.querySelector("#sheet-bg")?.click();
+  document.querySelector('#tabs [data-tab="inicio"]')?.click();
+  await wait(700);
+  out.noJefeBox = !document.querySelector("#f-jefe") && !document.querySelector("#btn-voice, #voice");
   return out;
 })()`;
 
@@ -1011,6 +1061,11 @@ async function mobileProbe(port) {
     at,
     (!!f?.projectsView && !!f?.searchOrNew && !!f?.menuSheet) || JSON.stringify(f),
   );
+  record(
+    "phone page (/m): with the Jefe and Jarvis off the home has no Jefe form, and there is no voice",
+    at,
+    !!f?.noJefeBox || JSON.stringify(f),
+  );
 }
 
 /** @param {number} port */
@@ -1019,7 +1074,7 @@ async function frontEndProbe(port) {
   if (!page) return;
   const { at, problems: p } = page;
   const f =
-    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, proposeButton?: boolean, alertsSaved?: string | null, lanTab?: boolean } | null} */ (
+    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, proposeButton?: boolean, alertsSaved?: string | null, lanTab?: boolean, jefeOff?: boolean } | null} */ (
       page.facts
     );
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
@@ -1080,6 +1135,11 @@ async function frontEndProbe(port) {
     "front end: Ajustes > Celular shows the phone access off, with no pairing code and no device",
     at,
     !!f?.lanTab || JSON.stringify(f),
+  );
+  record(
+    "front end: with the Jefe, Jarvis and voice off there is no Jefe button, no microphone, no dialog and no voice tab",
+    at,
+    !!f?.jefeOff || JSON.stringify(f),
   );
 }
 
@@ -1144,6 +1204,115 @@ async function frontEndOffProbe(env) {
   }
 }
 
+// The same page with the Jefe, Jarvis and voice switched ON (and its approvals): the Jefe button opens its dialog with both
+// modes, the voice only shows where the browser can (and then says plainly where the audio goes), hands-free is off until
+// its own switch, and nothing listens: no microphone is opened and nothing is spoken (the page only reads what is there).
+const FACTS_ON = `(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = {};
+  out.jefeButton = document.querySelector("#btn-jefe")?.hidden === false;
+  document.querySelector("#btn-jefe")?.click();
+  await wait(400);
+  const d = document.querySelector("#dlg-jefe");
+  out.dialog = !!d?.open && [...d.querySelectorAll("[data-modo]")].filter((b) => !b.hidden).length === 2;
+  d?.querySelector('[data-modo="jarvis"]')?.click();
+  await wait(200);
+  const voice = d?.querySelector("#jarvis-voice");
+  const handsFree = voice?.querySelector("[name=manos]");
+  out.voiceShown = voice?.hidden === false;
+  out.voiceButton = document.querySelector("#btn-voice")?.hidden === false;
+  out.voiceConsistent = out.voiceShown === out.voiceButton;
+  out.handsFreeOff = !out.voiceShown || (handsFree?.checked === false && !document.querySelector("#voice"));
+  out.dialogPrivacy = !out.voiceShown || /Google/.test(voice.innerText) && /Microsoft/.test(voice.innerText);
+  d?.close();
+  document.querySelector("#btn-settings")?.click();
+  await wait(300);
+  out.voiceTab = !!document.querySelector('#settings [data-tab="voz"]');
+  document.querySelector('#settings [data-tab="voz"]')?.click();
+  await wait(300);
+  const pane = document.querySelector("#settings .spane")?.innerText ?? "";
+  out.settingsPrivacy = /Google/.test(pane) && /Microsoft/.test(pane) && /audio/.test(pane);
+  out.approvalsOn = !out.voiceShown || (pane.includes("Permisos y preguntas por voz") && pane.includes("Activado"));
+  return out;
+})()`;
+
+/**
+ * The page with `PANEL_JEFE`, `PANEL_JARVIS`, `PANEL_VOICE` and `PANEL_VOICE_APPROVALS` on (a second server over the same
+ * Claude home and its own data folder; stopped by the PID this run started).
+ * @param {NodeJS.ProcessEnv} env
+ */
+async function frontEndOnProbe(env) {
+  const name = "front end with the Jefe, Jarvis and voice on";
+  const port = await freePort();
+  const onData = path.join(tmp, "data-on");
+  fs.mkdirSync(onData, { recursive: true });
+  const on = spawn(process.execPath, [path.join(ROOT, "src", "server", "main.mjs"), "--port", String(port)], {
+    cwd: ROOT,
+    env: {
+      ...env,
+      PANEL_JEFE: "1",
+      PANEL_JARVIS: "1",
+      PANEL_VOICE: "1",
+      PANEL_VOICE_APPROVALS: "1",
+      PANEL_DATA_DIR: onData,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+  });
+  on.stdout.on("data", () => {});
+  on.stderr.on("data", () => {});
+  try {
+    if (!(await waitForHealth(port, on))) {
+      record(name, { status: 0, ms: BOOT_TIMEOUT_MS }, `second server did not answer /health (exit=${on.exitCode})`);
+      return;
+    }
+    const cfg = await request(port, { url: "/api/config" });
+    record(
+      "with the Jefe, Jarvis and voice on the page is told so",
+      cfg,
+      (isJson(cfg) &&
+        cfg.json.jefe === true &&
+        cfg.json.jarvis === true &&
+        cfg.json.voz === true &&
+        cfg.json.voz_permisos === true) ||
+        JSON.stringify(cfg.json),
+    );
+    const page = await loadPage(port, FACTS_ON, name);
+    if (!page) return;
+    const { at, problems: p } = page;
+    const f = /** @type {Record<string, boolean> | null} */ (page.facts);
+    const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
+    record(
+      "front end (Jefe, Jarvis, voice on): no exception, no console error (CSP included), no failed request",
+      at,
+      p.exceptions.length + p.console.length + p.failed.length + p.http.length === 0 ||
+        list([...p.exceptions, ...p.console, ...p.failed, ...p.http]),
+    );
+    record(
+      "front end (Jefe, Jarvis, voice on): the Jefe button opens its dialog with the Derivar and Jarvis modes",
+      at,
+      (!!f?.jefeButton && !!f.dialog) || JSON.stringify(f),
+    );
+    record(
+      "front end (Jefe, Jarvis, voice on): voice shows only where the browser can, hands-free is off, and the audio's destination is said (Google, Microsoft) in the dialog and in Ajustes",
+      at,
+      (!!f?.voiceConsistent &&
+        !!f.handsFreeOff &&
+        !!f.dialogPrivacy &&
+        !!f.voiceTab &&
+        !!f.settingsPrivacy &&
+        !!f.approvalsOn) ||
+        JSON.stringify(f),
+    );
+  } finally {
+    if (on.exitCode === null) {
+      on.kill();
+      const until = Date.now() + 5000;
+      while (on.exitCode === null && on.signalCode === null && Date.now() < until) await sleep(100);
+    }
+  }
+}
+
 // ---------- main ----------
 /** @type {import("node:child_process").ChildProcessByStdio<null, import("node:stream").Readable, import("node:stream").Readable> | null} */
 let child = null;
@@ -1178,6 +1347,7 @@ try {
     await frontEndProbe(port);
     await mobileProbe(port);
     await frontEndOffProbe(env);
+    await frontEndOnProbe(env);
   }
   const failed = results.filter((r) => !r.ok);
   for (const r of results)
