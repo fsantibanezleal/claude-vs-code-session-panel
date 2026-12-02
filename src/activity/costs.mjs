@@ -201,6 +201,7 @@ function* transcripts(dir, since) {
  * @property {Record<string, number>} por_dia
  * @property {Record<string, number>} por_modelo
  * @property {TopSession[]} top_sesiones
+ * @property {Record<string, { usd: number, mensajes: number, recache_usd: number }>} por_sesion every session of the month, to group them by project and thread (GET /api/flujos/costos)
  * @property {MainModelCost[]} por_modelo_principal
  * @property {number} concentracion_top10_pct
  */
@@ -439,6 +440,12 @@ export function analyzeMonth(
     por_dia: rounded(Object.fromEntries(Object.entries(perDay).sort())),
     por_modelo: rounded(Object.fromEntries(Object.entries(perModel).sort((a, b) => b[1] - a[1]))),
     top_sesiones: top,
+    por_sesion: Object.fromEntries(
+      sessions.map((s) => [
+        s.session_id,
+        { usd: r2(s.usd), mensajes: inMonth(prompts, s.session_id), recache_usd: r2(s.recache_usd) },
+      ]),
+    ),
     por_modelo_principal: Object.entries(byMain)
       .sort((a, b) => b[1].usd - a[1].usd)
       .map(([modelo, x]) => ({

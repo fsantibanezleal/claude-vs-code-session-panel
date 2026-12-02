@@ -143,6 +143,19 @@ if ($Action -eq "Show") {
     Out-Json $after
 }
 
+# Is this process elevated (administrator)? Restarting VS Code from an elevated process would open it elevated too.
+function Test-Elevated {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    return ([Security.Principal.WindowsPrincipal]::new($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# How VS Code is started: "explorer" opens it through explorer.exe, which hands it the normal token of the Windows
+# session; "direct" is Start-Process, which inherits the token of this process. Elevated needs explorer.exe to exist.
+function Get-StartMode([bool]$Elevated, [bool]$ExplorerRunning) {
+    if ($Elevated -and $ExplorerRunning) { return "explorer" }
+    return "direct"
+}
+
 # Restart
 $st = Get-VsState
 $healthy = @($st.ventanas | Where-Object { Test-Healthy $_ }).Count
@@ -167,12 +180,19 @@ if (-not $path -or -not (Test-Path -LiteralPath $path)) {
 if (-not $path) { Out-Json @{ ok = $false; reason = "sin_exe"; cerrados = $closed } }
 # Without the VSCODE_*/ELECTRON_* variables a VS Code terminal inherits (otherwise Code.exe starts as an internal process).
 Get-ChildItem Env: | Where-Object { $_.Name -match '^(VSCODE_|ELECTRON_)' } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
-Start-Process -FilePath $path
+# If this process is elevated (the panel started from an administrator console), Start-Process would open VS Code as
+# "[Administrator]" and with it its terminals and chats. explorer.exe opens it with the normal token of the session.
+$elevated = Test-Elevated
+$startMode = Get-StartMode $elevated ([bool](Get-Process explorer -ErrorAction SilentlyContinue))
+if ($startMode -eq "explorer") { Start-Process -FilePath (Join-Path $env:WINDIR "explorer.exe") -ArgumentList "`"$path`"" }
+else { Start-Process -FilePath $path }
 # Waits for the new window (VS Code restores the windows and conversations of last time).
 $deadline = (Get-Date).AddSeconds(20)
 do { Start-Sleep -Milliseconds 700; $now = Get-VsState } while ($now.ventanas.Count -eq 0 -and (Get-Date) -lt $deadline)
 $now.cerrados = $closed
 $now.abierto = $true
+$now.elevado = $elevated
+$now.abierto_sin_elevar = ($startMode -eq "explorer")
 $now.ok = $now.ventanas.Count -gt 0
 if (-not $now.ok) { $now.reason = "sin_ventana_tras_abrir" }
 Out-Json $now

@@ -3359,6 +3359,18 @@ mark {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 12px;
   padding: 14px 18px 4px;
+  container-type: inline-size;
+  grid-auto-flow: row dense;
+}
+/* Hilos por estado and Chats del proyecto: double width to read the names, only when two columns fit (2x320 + 12). */
+@container (min-width: 652px) {
+  .pj-grid > .pj-wide {
+    grid-column: span 2;
+  }
+}
+/* Hilos por estado: the whole row (all 3 columns on a wide screen); 1 / -1 never overflows. */
+.pj-grid > .pj-hiloscard {
+  grid-column: 1 / -1;
 }
 .pj-card {
   border: 1px solid var(--line);
@@ -3423,6 +3435,11 @@ mark {
 .pj-hrow:hover,
 .pj-hrow.on {
   background: var(--hover);
+}
+/* «sueltos»: every chat of the index, scrollable */
+.pj-chatlist {
+  max-height: 460px;
+  overflow-y: auto;
 }
 .pj-hrow .muted {
   overflow: hidden;
@@ -4580,4 +4597,268 @@ dialog.nueva {
   max-height: 220px;
   overflow: auto;
   white-space: pre-wrap;
+}
+
+/* ---- Projects v2: thread states, steps, instructions, costs, settings, archived ---- */
+.pj-ovgroup {
+  margin: 2px 0 6px;
+}
+.pj-ovhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+button.pj-ovhead {
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+button.pj-ovhead:hover {
+  color: var(--text-2);
+}
+.pj-ov {
+  font-size: 10.5px;
+  padding: 1px 6px;
+}
+.pj-prs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 4px 22px;
+}
+.pj-prchip {
+  font-size: 10.5px;
+}
+.pj-h.ov-te_espera {
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+.pj-h.ov-revision {
+  box-shadow: inset 0 0 0 1px var(--violet);
+}
+.pj-h.ov-aterrizando {
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+.pj-waitdot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.pj-pasos li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.pj-pasos li > span {
+  flex: 1;
+  min-width: 0;
+}
+.pj-play {
+  flex: none;
+  opacity: 0.55;
+}
+.pj-pasos li:hover .pj-play {
+  opacity: 1;
+}
+.pj-cost {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.pj-cost b {
+  font-size: 16px;
+}
+.pj-ajustes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.pj-ajustes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+.pj-ajustes select {
+  max-width: 100%;
+  font-size: 12px;
+}
+.pj-archbar {
+  padding: 4px 10px;
+}
+.pj-item.pj-arch {
+  opacity: 0.6;
+}
+
+/* Ajustes > Celular: pairing QR (src/server/lan.mjs) */
+.lan-qr {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 6px 0 10px;
+}
+.lan-qr svg {
+  width: 220px;
+  height: 220px;
+  border-radius: 8px;
+  flex: none;
+}
+
+/* Jefe (js/jefe-dialog.js) */
+.jefe-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.jefe-op {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  height: auto;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+}
+.jefe-tarea {
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+}
+
+/* Voice of Jarvis (js/voice-pc.js) */
+.jarvis-voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.jarvis-voice label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.jarvis-voice input[type="checkbox"],
+.jarvis-voice input[type="range"] {
+  width: auto;
+  height: auto;
+  margin: 0;
+}
+.jarvis-voice input[type="range"] {
+  width: 110px;
+  accent-color: var(--accent);
+}
+.voice-privacy {
+  flex: 1 1 100%;
+  margin: 0;
+}
+#settings .voice-privacy {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 12px;
+}
+#btn-voice.on {
+  color: var(--violet);
+  border-color: var(--violet);
+}
+#btn-voice.live {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+  animation: voice-pulse 1.2s var(--ease) infinite;
+}
+.voice {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 60;
+  width: min(380px, calc(100vw - 32px));
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+.voice[hidden] {
+  display: none;
+}
+.voice-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-h .btn {
+  height: 26px;
+  width: 26px;
+}
+.voice p {
+  margin: 6px 0 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  max-height: 9em;
+  overflow: auto;
+}
+.voice-acc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.voice-acc:empty {
+  display: none;
+}
+.voice.listening,
+.voice.open-mic {
+  border-color: var(--accent);
+}
+.voice.listening .voice-h svg,
+.voice.open-mic .voice-h svg {
+  color: var(--accent);
+  animation: voice-pulse 1.2s var(--ease) infinite;
+}
+.voice.thinking .voice-h svg {
+  color: var(--violet);
+}
+.voice.speaking .voice-h svg {
+  color: var(--blue);
+}
+.voice.deciding {
+  border-color: var(--amber);
+}
+.voice.deciding .voice-h svg {
+  color: var(--amber);
+}
+@keyframes voice-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #btn-voice.live,
+  .voice.listening .voice-h svg,
+  .voice.open-mic .voice-h svg {
+    animation: none;
+  }
 }

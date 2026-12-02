@@ -42,6 +42,7 @@
  * @property {string} title
  * @property {string | null} auto_title
  * @property {boolean} pinned
+ * @property {string | null} custom_title the title the person set in the panel (what a continued session inherits)
  * @property {boolean} archived
  * @property {boolean} unseen
  * @property {string | null} finished_at
@@ -76,6 +77,7 @@
  * @property {number | null} transcript_mb
  * @property {string | null} transcript_path
  * @property {boolean} hooks_active
+ * @property {boolean} incognito the first message starts with "[incognito]": kept out of projects and the scribe, deleted once closed (src/sessions/incognito.mjs)
  * @property {RepoClash[]} [repo_choques] added by /api/sesiones and /api/sesiones/<id>/fila
  * @property {AutoAcceptEvent | null} [auto_last] set by the page after each poll (app.js load): the latest auto-accept outcome
  * @property {number | null} [context_tokens] what the conversation occupies in the context window at its last call (src/sessions/collect.mjs)
@@ -367,6 +369,7 @@
  * @property {number} [cerrados] processes closed by a restart
  * @property {number} [quedan] processes left after a failed close
  * @property {boolean} [abierto]
+ * @property {string} [texto] the diagnosis in words, after the action (src/automation/vscode-rescue.mjs withDiagnosis)
  */
 
 // ---------- Panel-owned sessions (claude -p without VS Code) and cost and cache ----------
@@ -543,6 +546,43 @@
 /**
  * POST /api/sesiones/<id>/motor: the PanelState after the change, or a PanelFailure.
  * @typedef {PanelState | PanelFailure} MotorReply
+ */
+
+// ---------- Phone access on the home Wi-Fi (src/server/lan.mjs) ----------
+
+/**
+ * A private address of the PC (src/server/lan.mjs addresses): the Wi-Fi one first, virtual adapters last.
+ * @typedef {{ nombre: string, address: string, virtual: boolean }} LanAddress
+ */
+
+/**
+ * A paired phone as GET /api/lan lists it (no hash of its secret).
+ * @typedef {object} LanDevice
+ * @property {string} id
+ * @property {string} nombre
+ * @property {string} creado
+ * @property {string | null} visto
+ * @property {string} vence
+ * @property {string | null} ip
+ * @property {boolean} vencido
+ */
+
+/**
+ * GET /api/lan, and POST /api/lan/activar (src/server/lan.mjs lanState).
+ * @typedef {object} LanStatus
+ * @property {true} ok
+ * @property {boolean} enabled
+ * @property {number} puerto
+ * @property {string[]} escuchando addresses the second server listens on (empty when off or when it could not)
+ * @property {string | null} direccion the address that would be used
+ * @property {LanAddress[]} direcciones
+ * @property {string | null} error why it is not listening, in words
+ * @property {LanDevice[]} dispositivos
+ */
+
+/**
+ * POST /api/lan/emparejar: the one-use pairing URL with its QR as an SVG string, or why there is none.
+ * @typedef {{ ok: true, url: string, qr: string, vence: string } | { ok: false, reason: string }} LanPairing
  */
 
 export {};

@@ -375,3 +375,78 @@ test("asignar sesion: una ficha que existe pero no se puede leer da hilo_no_exis
   fs.mkdirSync(f); // existsSync(ficha) es true pero leerla falla (EISDIR): read() devuelve null
   assert.equal(C.assignSession("proy_u", SID, "frente-x").reason, "hilo_no_existe");
 });
+
+test("projects v2: resolve/reopen a thread, settings and instructions in proyecto.json without losing the rest", async () => {
+  assert.equal(C.createProject("proy_v2", "Proyecto v2", "", [], { etiquetas: ["panel"] }).ok, true);
+  assert.equal(C.createThread("proy_v2", "uno").ok, true);
+  const meta = () => JSON.parse(fs.readFileSync(path.join(DIR, "proy_v2", "proyecto.json"), "utf8"));
+
+  assert.equal(C.setThreadResolved("proy_v2", "uno", true).ok, true);
+  assert.ok(meta().hilos.uno.resuelto);
+  assert.equal(C.setThreadResolved("proy_v2", "uno", false).ok, true);
+  assert.ok(meta().hilos.uno.reabierto && !meta().hilos.uno.resuelto);
+  assert.equal(C.setThreadResolved("proy_v2", "../x", true).reason, "parametros");
+
+  assert.equal(C.setSettings("proy_v2", { avisos: "turnos", perfil: "mecanica", archivado: true }).ok, true);
+  assert.equal(C.setSettings("proy_v2", { avisos: "otro" }).reason, "avisos");
+  let m = meta();
+  assert.deepEqual([m.avisos, m.perfil, typeof m.archivado, m.etiquetas], ["turnos", "mecanica", "string", ["panel"]]);
+  // Another write of proyecto.json (tags) keeps the new fields.
+  assert.equal(C.setTags("proy_v2", ["panel", "v2"]).ok, true);
+  m = meta();
+  assert.deepEqual([m.avisos, m.perfil, !!m.hilos.uno], ["turnos", "mecanica", true]);
+  assert.equal(C.setSettings("proy_v2", { archivado: false, avisos: "normal", perfil: null }).ok, true);
+  m = meta();
+  assert.deepEqual(["archivado" in m, "avisos" in m, "perfil" in m], [false, false, false]);
+
+  const r = C.saveInstructions("proy_v2", "- Responde en español.\r\n", null);
+  assert.equal(r.ok, true);
+  assert.equal(C.saveInstructions("proy_v2", "otra", null).reason, "cambio_en_disco");
+  assert.equal(C.saveInstructions("proy_v2", "x".repeat(16001), r.mtime).reason, "muy_largo");
+  const p = project("proy_v2");
+  assert.deepEqual([p.instrucciones.exists, p.instrucciones.chars, p.avisos, p.archivado], [true, 23, "normal", null]);
+  assert.equal(C.saveInstructions("proy_v2", "  ", p.instrucciones.mtime).borrado, true);
+  assert.equal(fs.existsSync(path.join(DIR, "proy_v2", "instrucciones.md")), false);
+  await H.waitForHistory();
+  assert.ok(log().some((l) => l.startsWith("panel|instrucciones: proy_v2")));
+  assert.ok(log().some((l) => l.startsWith("panel|resolver_hilo: proy_v2/uno")));
+});
+
+test("projects v2: instructions are restorable from the history like the card", async () => {
+  assert.equal(C.createProject("proy_v2r", "Proyecto v2 restaurar").ok, true);
+  const first = C.saveInstructions("proy_v2r", "- primera\n", null);
+  assert.equal(first.ok, true);
+  await H.waitForHistory();
+  const commit = execFileSync("git", ["-C", DIR, "log", "--format=%H", "-1", "--", "proy_v2r/instrucciones.md"], {
+    encoding: "utf8",
+  }).trim();
+  assert.equal(C.saveInstructions("proy_v2r", "- segunda\n", first.mtime).ok, true);
+  assert.equal((await C.restoreVersion(commit, "proy_v2r/instrucciones.md")).ok, true);
+  assert.equal(fs.readFileSync(path.join(DIR, "proy_v2r", "instrucciones.md"), "utf8"), "- primera\n");
+});
+
+test("projects v2: a traversal project or thread never reaches the disk (writers refuse it)", async () => {
+  // A ficha.md one level above the projects folder would make "../" look like an existing project.
+  const outside = path.join(path.dirname(DIR), `outside-${path.basename(DIR)}`);
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, "ficha.md"), "# Ficha · fuera\n");
+  try {
+    for (const bad of ["..", "../x", "..\\x", ".", ".hidden", "a/b", ""]) {
+      assert.equal(C.setThreadResolved(bad, "uno", true).ok, false, `project ${JSON.stringify(bad)}`);
+      assert.equal(C.setSettings(bad, { avisos: "turnos" }).ok, false, `project ${JSON.stringify(bad)}`);
+      assert.equal(C.saveInstructions(bad, "x", null).ok, false, `project ${JSON.stringify(bad)}`);
+    }
+    for (const bad of ["..", "../x", "a/b", ".hidden", "", "x\0y"])
+      assert.equal(C.setThreadResolved("proy_v2", bad, true).ok, false, `thread ${JSON.stringify(bad)}`);
+    assert.equal(fs.existsSync(path.join(outside, "proyecto.json")), false);
+    assert.equal(fs.existsSync(path.join(outside, "instrucciones.md")), false);
+    assert.equal(fs.existsSync(path.join(path.dirname(DIR), "proyecto.json")), false);
+    assert.equal(
+      (await C.restoreVersion("HEAD", "../x/instrucciones.md")).reason,
+      "ruta",
+      "restore refuses a path outside",
+    );
+  } finally {
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

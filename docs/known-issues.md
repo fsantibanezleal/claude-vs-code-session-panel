@@ -64,6 +64,36 @@ Además, los enlaces repetidos abrieron varias pestañas «Claude Code» vacías
 **Si vuelve a pasar,** anota la hora y guarda la carpeta más reciente de `%APPDATA%\Code\logs` (sobre todo `main.log`
 y `window*/renderer.log`), y también `%TEMP%\monitor-aprobar.log`. Con eso se puede confirmar o descartar la hipótesis 2.
 
+## VS Code se abre como «[Administrator]» después de reiniciarlo desde el panel
+
+**Síntoma.** Después de «Reiniciar VS Code» (botón VS Code del panel o `claude-sessions vscode reiniciar`), la barra
+de título dice `… - Visual Studio Code [Administrator]`. Sus terminales, y los chats de Claude que abre, también
+quedan elevados.
+
+**Causa (confirmada el 2026-12-01).** Alguien arrancó el panel como administrador, por ejemplo con
+`node src\server\main.mjs` o `panel.ps1 -Action Start` desde una consola elevada. Un proceso de Windows hereda el token
+de quien lo lanza: el panel quedó elevado y abrió VS Code con `Start-Process`, que también lo dejó elevado. El ciclo
+se repite solo. Desde ese VS Code las terminales son de administrador, y un panel arrancado desde ellas vuelve a
+quedar elevado. La tarea programada «Claude Session Panel» no causa esto, porque corre con `RunLevel Limited`.
+
+Cómo verlo: `/api/diagnostico` → `"elevated": true`, o en el registro de arranque del panel la línea
+`ATENCION: el panel corre como administrador`.
+
+**Corrección.**
+
+- `src/automation/powershell/vscode-rescue.ps1` (Reiniciar): si el proceso está elevado, abre `Code.exe` a través de `explorer.exe`, que lo
+  abre con el token normal de la sesión de Windows. La salida JSON incluye `elevado` y `abierto_sin_elevar`.
+- `scripts/panel.ps1 -Action Start|Restart`: desde una consola elevada, arranca el panel con la tarea programada (sin
+  elevar). Si la tarea no está instalada, o se pasó `-Port` o `-Config`, avisa en rojo y arranca igual.
+- El panel avisa al arrancar y en `/api/diagnostico` (`elevated`).
+- Queda un caso sin cubrir: con el panel elevado y VS Code cerrado, abrir un chat desde el panel (`src/automation/open-chat.mjs`)
+  todavía puede levantar VS Code elevado. La solución de fondo es no arrancar el panel como administrador.
+
+**Para salir del estado elevado.** Cierra VS Code entero. Desde una PowerShell normal (no «Ejecutar como
+administrador») corre `scripts\panel.ps1 -Action Restart` o `Start-ScheduledTask "Claude Session Panel"`, y abre VS Code
+desde el menú Inicio. Si sigue diciendo «[Administrator]», revisa que el acceso directo o `Code.exe` no tenga marcado
+«Ejecutar como administrador» en Propiedades → Compatibilidad.
+
 ## El envío desde el panel dice `not_confirmed`
 
 Falta el atajo `Ctrl+Alt+Shift+F9 → claude-vscode.focus` en `%APPDATA%\Code\User\keybindings.json`. Corre
@@ -80,6 +110,32 @@ compatible («tortuga»). Funciona, pero más lento. Por eso el script usa video
 Windows 11 quedó en pantalla negra), resolución fija por firmware y snapshots con la VM apagada (el snapshot en vivo se
 colgó). Si la integridad de memoria (aislamiento del núcleo) está activa, el hipervisor sigue encendido aunque
 `hypervisorlaunchtype` esté en `Off`.
+
+## Chats incógnito: lo que no se borra
+
+Un chat incógnito borra su rastro **local** (transcripción, subagentes, `debug/`, `file-history/`, `session-env/`,
+`todos/`, sus líneas de `history.jsonl`, los adjuntos del panel y sus filas en `panel.db`). No puede borrar:
+
+- Lo que la conversación viajó a la API: es igual que en cualquier chat.
+- Los archivos que el propio chat creó o editó en tus repositorios.
+- Un chat cerrado hace más de 7 días: el barrido mira las sesiones de los últimos 7 días.
+
+Mientras el chat siga abierto, o si VS Code mantiene abierto el archivo, el borrado se reintenta solo (cada minuto) hasta
+que se libere; «Terminar» lo intenta 10 veces y, si no puede, lo deja para ese barrido.
+
+## El acceso desde el celular va sin cifrar
+
+**Ajustes › Celular** abre el panel en la IP privada del PC (Wi-Fi de casa) por HTTP plano: no hay HTTPS en una dirección
+privada sin un certificado que el celular no conoce. Por eso:
+
+- Es para una **red de confianza** (la de tu casa). No lo prendas en el Wi-Fi de una oficina, de un café o de un hotel: quien
+  esté en la misma red puede ver el tráfico, incluida la cookie del dispositivo, y con ella ver tus conversaciones y aprobar
+  permisos.
+- La cookie del dispositivo es `HttpOnly` y `SameSite=Strict`, pero no puede ser `Secure` (eso exige HTTPS).
+- Lo que el panel sí hace: escucha solo en una dirección privada de este PC (nunca en una pública, aunque el archivo `lan.json`
+  diga otra), exige que el `Host` sea esa dirección y puerto, pide un dispositivo emparejado en **cada** pedido (también en las
+  lecturas), canjea el código del QR una sola vez y con un límite de intentos por dirección, y guarda solo el hash del secreto.
+- Un celular perdido: **Revocar** en Ajustes › Celular lo deja fuera al instante; apagar el interruptor cierra el servidor.
 
 ## Los choques no ven ediciones hechas con comandos de terminal
 

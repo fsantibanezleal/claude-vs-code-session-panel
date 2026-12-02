@@ -96,6 +96,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   confirmation.
 - A panel approval is bound to the request you reviewed (`expect`): refused when the session moved on to another prompt.
 - Clicks land on target on scaled displays (the automation is DPI aware).
+- VS Code was reopened as "[Administrator]" after "Reiniciar VS Code" when the panel ran elevated (started from an
+  administrator console, for example a terminal of an elevated VS Code): `Start-Process` inherited the elevation and the
+  cycle repeated. `vscode-rescue.ps1` now opens VS Code through `explorer.exe` (the normal token of the session) when
+  it is elevated, `panel.ps1 Start/Restart` from an elevated console starts the panel through the scheduled task
+  (RunLevel Limited), and the panel warns at startup and in `/api/diagnostico` (`elevated`). One case stays open: with
+  the panel elevated and VS Code closed, opening a chat from the panel can still start VS Code elevated (known issues)
+  (upstream 302baab, 5bc38ec).
 
 ### Changed
 
@@ -116,6 +123,119 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 ### Added
 
+- **Jefe: one message picks the project and the thread** (`src/projects/router.mjs`, `routes/jefe.mjs`, `web/js/jefe.js`,
+  `jefe-dialog.js`; off by default, `jefe.enabled`): a free message becomes a decision (follow a thread, new thread,
+  resume the project, new project, loose chat) made by one isolated Haiku query like the scribe's, validated against the
+  projects that exist, with a fallback by hints when the model fails; the panel launches the panel session with the
+  usual first message and opens it, or shows 2 or 3 options when it doubts, and never creates a project on its own. It
+  can also write to an open chat instead of launching one (it always asks when that chat is working) and split a message
+  into several tasks that are confirmed together. Planning functions live in one module that imports nothing
+  browser-specific, so the CLI loads it in Node. The phone home gets the same box when it is on (upstream feat/jefe
+  0831575, 474a8da)
+- **CLI actions on the running panel** (`src/cli/actions.mjs`): `pendientes`, `responder`, `enviar`, `archivar`, `hilo`,
+  `nueva` and `derivar`, with the panel's write token and only on 127.0.0.1. Added here: `responder` refuses the
+  permission of the session that asks and every permission of Jarvis (`self_approval`) (upstream feat/jefe f32245e)
+- **Jarvis: a panel session that runs the panel** (`src/projects/jarvis.mjs`, `routes/jarvis.mjs`; off by default,
+  `jarvis.enabled`): Sonnet, kept alive between messages, its id in `<data>/jarvis.json`, the read commands of our CLI
+  allowed from the start (`reglas` of `manager.create`), everything that acts through the normal permission prompt.
+  Added here: it is never auto-accepted (neither its flag nor the global switch reach it, and the page cannot turn it on,
+  remember a permission or pick an approving mode for it); the links it leaves (`/?chat=<id>`) open the conversation on
+  the PC and on the phone (upstream feat/jefe 168db17)
+- **Voice with Jarvis on the PC** (`web/js/voice.js`, `voice-pc.js`; off by default, `voice.enabled`, which needs
+  Jarvis): push to talk with the microphone button or Alt+J, hands-free with the wake word "Jarvis", spoken replies with a
+  speed control. The browser's dictation sends the audio to Google (Chrome) or Microsoft (Edge): the settings dialog and
+  the user guide say so. Added here: hands-free is a second switch with a
+  visible bubble, answering permissions and questions by voice is a setting of its own (`voice.approvals`) and the answer
+  carries the request id it was asked about (the server refuses it with `changed` otherwise, and from the phone or for a
+  session that is not Jarvis), and the phone page carries no voice. The ported branch head is 0e4d190; the branch is
+  not merged upstream and may still change (upstream feat/jefe 61ce1ed, 0e4d190)
+- **Panel on the phone, on the home Wi-Fi** (`src/server/lan.mjs`, `routes/lan.mjs`, `qr.mjs`): an optional second
+  server on the PC's private address (same port), off by default and switched on from Ajustes > Celular (state in
+  `<data>/lan.json`, no restart). Every request from the network, reads included, needs a paired device: a one-use code
+  that expires in 5 minutes, shown as a QR, gives the phone an `HttpOnly` `SameSite=Strict` cookie for 90 days (only the
+  hash of its secret is stored; revocable). The `Host` must be that address and port; `/api/lan/*` only answers from the
+  PC. The QR encoder has no dependencies. Added here over upstream: the pairing exchange is rate limited per remote
+  address (5 a minute) and a used, an expired and an unknown code get the same refusal, the server never binds a
+  public, loopback or wildcard address even if `lan.json` names one, every answer carries the frame, content type and
+  referrer headers and a CSP, an error in a route is a generic 500 (the detail goes to the log), switching off cuts the
+  open connections, a malformed cookie is a 401 and not a 500, and a missing or corrupt `lan.json` means off (upstream
+  7a36f80).
+- **The phone version at `/m`** (`src/web/mobile.html`, `js/mobile.js`, `css/mobile.css`): a front end of its own for one
+  hand, under the page CSP (no inline script). Inicio is an inbox of what needs you (approve or reject with the command
+  in view and a risk warning, one button per option of a question, quick replies), then what is working and your turn;
+  Chats read like a messaging app (folded tool steps, older messages on demand, the pending request above the reply box,
+  a draft per chat, info sheet with the generated files); Proyectos with Pasos, Hilos, Chats and Ficha, Retomar and
+  Seguir este hilo; a new session through the panel CLI with task-type cards; search; and a menu with VS Code status,
+  bring to front, restart and the full version. A paired phone that opens `/` goes to `/m` (`?completo=1` keeps the
+  desktop version); the PC is never redirected. The search hits mark the person's own messages with "Tú:" (upstream
+  tested for a role that the server never sends) (upstream 4f7affb, 5a8933f, dde0495).
+- **Shared prompts** (`src/web/js/prompts.js`): the prompts of Retomar, Seguir hilo, Nuevo hilo, Consolidar and Condensar
+  live in one module that the desktop dialogs and the phone page both use (upstream 5a8933f).
+- Smoke gate: probes that the phone access is off and nothing listens beyond `127.0.0.1`, and a headless-browser run of
+  `/m` and of the Celular settings tab (upstream 7a36f80).
+- **Seguir desde la ficha inherits the attributes** (`src/projects/inheritance.mjs`): the new session gets the note and
+  its kind, pinned, auto-accept, own title and the project and thread of the previous one (with the scribe seeded). The
+  panel registers the inheritance (`POST /api/herencia`, `<data>/herencias.json`, which survives a restart) and
+  recognises the child by "Continúa la sesión <8>" in its first message. It expires after 2 hours; a child that cannot
+  be written yet (database busy) is retried (upstream 302baab).
+- **Errors and what was tried**: the scribe keeps in each thread the section "Errores y lo que se probó (no repetir)"
+  (the literal error, the attempt, the result and what to do; it includes the person's corrections) and in the card
+  "No repetir" (up to 6 lessons of the project). The prompts of new chats ask to review them before proposing
+  (upstream 302baab).
+- **The scribe learns rules and errors from the project chats** (`src/projects/learnings.mjs`; upstream 38a6927): about
+  every 40 KB of a chat (or when it closes) it reads what is new and adds the main session's errors to "No repetir" in
+  the card and the rules the person said explicitly ("siempre…", "no toques…", "usa X") to "## Reglas aprendidas" in
+  `instrucciones.md`. Lines are only added (deduplicated, dated, with the chat), the hand-written text never changes, a
+  malformed model answer writes nothing, and each pass is one commit with actor `escriba`. "Terminar" runs a last pass
+  after saving; a failure there does not fail it (upstream 38a6927).
+- **Proponer instructions** (`POST /api/flujos/instrucciones/proponer` and a button in the instructions editor): the
+  scribe drafts `instrucciones.md` from the card, the latest threads and the current text; it is saved only when the
+  person presses Guardar (upstream 38a6927).
+- **Projects v2** (what is useful of Claude Code Projects, without the cloud; upstream 03d684c, 302baab, a7bf41e):
+  - **Threads by state** (`src/projects/thread-states.mjs`): Te espera, Trabajando, Listo para revisión (open PR),
+    Aterrizando (approved PR), Quieto and Resuelto. Computed from the state of the thread's chats and the PRs they cite
+    (`integrations/git.mjs` `prInfo`, read only). The project list shows the counts and a red dot with the threads that
+    wait for you.
+  - **Resolve / reopen** a thread by hand (`proyecto.json` `hilos.<hilo>.resuelto|reabierto`). A thread also resolves
+    by itself when all its PRs complete (with no open chat), when the card says closed, or after 7 days without
+    activity; if one of its chats works again it leaves Resuelto. The resolved ones are folded.
+  - **Next steps with a play button**: each step of the card opens "Nuevo hilo" with name and goal already set.
+  - **Project instructions** (`<project>/instrucciones.md`, up to 16 000 characters): fixed rules apart from the state.
+    The scribe only adds to "Reglas aprendidas" (upstream 38a6927); the prompts of Retomar, Seguir hilo, Nuevo hilo and "Seguir desde la ficha" cite
+    them. With history and restore. Writes are refused outside the project folder, like every other project write.
+  - **Usage of the month per project and thread** (`GET /api/flujos/costos?mes=`): cost equivalent to the API,
+    messages, USD per message and re-cache. A pill in the list and a card in the detail.
+  - **Alerts per project** (`proyecto.json` `avisos`): like the browser's, also every time a chat ends, or only when it
+    needs you. Archived projects do not alert. `GET /api/flujos/avisos`; the browser notifications need no inline script.
+  - **Archive a project** (`proyecto.json` `archivado`): it leaves the list (chip "Archivados") and its alerts go silent.
+  - **Default profile of the project** (`proyecto.json` `perfil`): wins over the suggestion by words when opening the
+    project's chats ("Nueva CLI" applies it; in VS Code it says which `/model` and `/effort` to set).
+  - `POST /api/flujos/hilo/estado`, `POST /api/flujos/ajustes`, `POST /api/flujos/instrucciones`; the PRs of the
+    sessions keep their URL. The Hilos por estado and Chats del proyecto cards are twice as wide when two columns fit.
+
+- **Loose chats** (`src/projects/unassigned.mjs`): the special project `sueltos` receives the chats no project took (not by
+  assignment, name, story or origin session). When the scribe has no thread to summarize it writes one line per chat
+  (topic and summary, with Haiku) in `sueltos/hilos/indice.md` and rebuilds the card as a map: chats grouped by topic and
+  groups that look like a project (grouped by repo when the model fails). The first time it also seeds the old chats
+  without a project. Assigning a chat to a project takes it out of the index by itself. State in `.sueltos.json` of the
+  projects folder (kept out of the history). The Projects view lists every chat of the index, titled by topic, with the
+  summary on hover and a scrollable list; the card is rewritten in the same commit as the index, with the last topic map
+  (pruned of the chats that left, new ones under "Sin agrupar") or a by-repo map until the first topic map arrives
+  (upstream 4cac045, 1dab2d1).
+- **Incognito chats** (`src/sessions/incognito.mjs`, `src/web/js/incognito.js`): an "Incógnito" button in the top bar (VS
+  Code or the panel's CLI); the mark is `[incognito]` at the start of the first message. They show while alive, so they
+  can be answered, but never enter a project, "sueltos", the scribe or a thread, and "Terminar" only closes and deletes
+  them. Once closed (no live process, not owned by the panel, two minutes without activity) the sweep deletes their
+  transcript and subagents, `debug/`, `file-history/`, `session-env/`, `todos/`, their lines of `history.jsonl`, the
+  panel's attachments folder and their rows in `panel.db` (upstream 4cac045, fcb73e8).
+  - The deletion is fenced, because it removes files the panel did not write: the session must be marked incognito,
+    closed and not panel-owned (checked again at the moment of deleting, whoever asks); the id must be a UUID; every path
+    is a direct child, named by that id, of one of the folders above; a symlink or junction is removed as a link and
+    never followed; `history.jsonl` is rewritten through a temporary file in its folder and renamed over it; the
+    transcript, which is what lets the next sweep find the session again, goes last and only when everything else could
+    be removed. The assignment route refuses an incognito chat (`reason: "incognito"`).
+  - The Chrome-style hat-and-glasses icon marks the button, the dialog and the badge of an incognito row
+    (upstream 387983f).
 - **Panel-owned sessions** (server side; the front end follows): every session has an owner, VS Code (a tab driven
   through UI Automation) or the panel (`claude -p` driven over stdin/stdout, no focus and no UI Automation). The usual
   routes (send, answer, close, pending, the inbox) look at the owner and branch; the panel answers permissions, questions

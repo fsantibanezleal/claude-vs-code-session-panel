@@ -7,7 +7,19 @@
  */
 
 const argv = process.argv.slice(2);
-const SUBCOMMANDS = new Set(["sesiones", "choques", "proyectos", "ficha", "vscode", "terminar", "ayuda", "help"]);
+/** The subcommands that act on the running panel (implemented in actions.mjs). */
+export const ACTION_COMMANDS = ["pendientes", "responder", "enviar", "archivar", "hilo", "nueva", "derivar"];
+const SUBCOMMANDS = new Set([
+  "sesiones",
+  "choques",
+  "proyectos",
+  "ficha",
+  "vscode",
+  "terminar",
+  "ayuda",
+  "help",
+  ...ACTION_COMMANDS,
+]);
 const hasSub = SUBCOMMANDS.has(argv[0]);
 /** The subcommand (no subcommand is the session summary). */
 export const sub = hasSub ? argv[0] : argv.includes("--help") || argv.includes("-h") ? "ayuda" : "sesiones";
@@ -29,7 +41,7 @@ export const val = (f) => {
 };
 
 // Positionals: what is neither an option nor the value of an option that takes one.
-const WITH_VALUE = new Set(["--hours", "--horas", "--excluir"]);
+const WITH_VALUE = new Set(["--hours", "--horas", "--excluir", "--opcion", "--cwd", "--model", "--effort", "--modo"]);
 export const pos = args.filter((a, i) => !a.startsWith("--") && !WITH_VALUE.has(args[i - 1]));
 export const JSON_OUT = flag("--json");
 /** The session that asks (marked "(esta sesión)" and excluded from clashes): --excluir, or the caller's own id. */

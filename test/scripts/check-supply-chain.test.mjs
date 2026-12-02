@@ -737,6 +737,15 @@ test("R15: a server with no uncaughtException handler fails", () => {
   );
 });
 
+test("R15: a server module imported by a module that registers uncaughtException passes; one nobody covers fails", () => {
+  // The handler is process-wide: a second server started by the entry (the LAN server of main.mjs) is covered by it.
+  const lan = 'import http from "node:http";\nexport const open = () => http.createServer(() => {}).listen(0);\n';
+  const entry = 'import { open } from "./lan.mjs";\nprocess.on("uncaughtException", () => {});\nopen();\n';
+  assert.equal(run(repo({ "src/server/main.mjs": entry, "src/server/lan.mjs": lan }), "R15").exit, 0);
+  const lonely = 'import { open } from "./lan.mjs";\nopen();\n';
+  failsWith(repo({ "src/server/main.mjs": lonely, "src/server/lan.mjs": lan }), "R15", /lan\.mjs.*uncaughtException/);
+});
+
 // --------------------------------------------------------------------------------------------------------------- R16
 test("R16: a missing SECURITY.md or a CODEOWNERS that skips a required path fails", () => {
   failsWith(repo({ "SECURITY.md": null }), "R16", /SECURITY\.md is missing/);

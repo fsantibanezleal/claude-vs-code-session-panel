@@ -150,5 +150,7 @@ test("analyzeMonth: categories, re-cache after a pause, subagents and dedupe", (
       correcciones_pct: 50,
     },
   ]);
+  // Every session of the month, to group them by project and thread (upstream 03d684c, /api/flujos/costos).
+  assert.deepEqual(d.por_sesion, { [SID]: { usd: 1.2, mensajes: 2, recache_usd: 0.48 } });
   assert.throws(() => analyzeMonth("noviembre"), /mes inválido/);
 });

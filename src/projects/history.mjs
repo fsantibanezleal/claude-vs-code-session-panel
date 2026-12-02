@@ -23,9 +23,11 @@ import { errorField, errorMessage } from "../errors.mjs";
 
 const ACTORES = new Set(["panel", "escriba", "chat", "sistema"]);
 const IGNORE = [
-  "# Generado por el panel de sesiones (flujos/historial.mjs)",
+  "# Generado por el panel de sesiones (projects/history.mjs)",
   ".escriba.json",
   ".escriba.json.tmp",
+  ".sueltos.json",
+  ".sueltos.json.tmp",
   ".ado.json",
   ".ado.json.tmp",
   "*/.escriba/",

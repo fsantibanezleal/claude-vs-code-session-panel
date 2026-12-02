@@ -21,6 +21,9 @@
   "keyboard": true,
   "cliSessions": { "enabled": true, "idleMinutes": 15 },
   "escalation": { "shellCommands": false },
+  "jefe": { "enabled": false },
+  "jarvis": { "enabled": false },
+  "voice": { "enabled": false, "approvals": false },
   "cacheTtlMinutes": 60,
 
   "azureDevOps": { "org": null },

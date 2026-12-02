@@ -11,6 +11,7 @@
  * Every path or switch lives here (not in each module): a new install or a second profile (for example a
  * sandbox with its own CLAUDE_CONFIG_DIR and port) is just another config file.
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -95,6 +96,9 @@ export const CONFIG_FILE = path.resolve(env("CONFIG") ?? path.join(roaming, APP_
  * @property {boolean} [keyboard]
  * @property {{enabled?: boolean, idleMinutes?: number}} [cliSessions]
  * @property {{shellCommands?: boolean}} [escalation]
+ * @property {{enabled?: boolean}} [jefe]
+ * @property {{enabled?: boolean}} [jarvis]
+ * @property {{enabled?: boolean, approvals?: boolean}} [voice]
  * @property {number} [cacheTtlMinutes]
  * @property {{org?: string}} [azureDevOps]
  * @property {{enabled?: boolean}} [github]
@@ -117,7 +121,7 @@ function readConfigFile() {
 const file = readConfigFile();
 /**
  * A sub-object of the config file, or an empty one.
- * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions" | "escalation"} K
+ * @template {"tags" | "scribe" | "vscode" | "azureDevOps" | "github" | "cliSessions" | "escalation" | "jefe" | "jarvis" | "voice"} K
  * @param {K} k
  * @returns {NonNullable<ConfigFile[K]>}
  */
@@ -180,7 +184,7 @@ export const PROJECTS_DIR = path.resolve(
 );
 export const TOOLS_DIR = path.resolve(pick(resolvePath(env("TOOLS_DIR")), path.join(APP_ROOT, "tools")));
 export const HISTORY_ON = pick(envBool(env("PROJECTS_GIT")), file.projectsHistory, true);
-export const LIMITS = { ficha: 4500, hilo: 5500, ...(file.limits ?? {}) };
+export const LIMITS = { ficha: 4500, hilo: 5500, instrucciones: 16000, ...(file.limits ?? {}) };
 export const RESERVATION_HOURS = Number(pick(file.reservationHours, 24));
 
 /** Attachments sent from the panel to a chat: kept out of synced folders and deleted after `dias` days. */
@@ -249,6 +253,31 @@ export const ESCALATION = {
   // arguments); with this on it runs through the system shell, so && | > and %VAR% work. A token holder can run any
   // command either way: the setting only decides whether shell syntax is interpreted (dependency-security S2).
   shellCommands: pick(envBool(env("ESCALATION_SHELL")), escalation.shellCommands, false),
+};
+
+// ---------- Jefe, Jarvis and voice (upstream feat/jefe; every one off by default) ----------
+/**
+ * "Jefe": one free message picks the project and the thread, and the panel launches a panel session (POST /api/jefe).
+ * Off: the routes answer 404 and the page shows nothing of it.
+ */
+export const JEFE = { on: pick(envBool(env("JEFE")), sub("jefe").enabled, false) };
+/**
+ * "Jarvis": a long-lived panel session (Sonnet) that runs the panel through the CLI. It needs the panel sessions
+ * (cliSessions) and is never auto-accepted. Off: the routes answer 404.
+ */
+export const JARVIS = { on: pick(envBool(env("JARVIS")), sub("jarvis").enabled, false) && CLI_SESSIONS.on };
+const voice = sub("voice");
+/**
+ * Voice on the PC: dictation and spoken replies to Jarvis (the browser sends the audio to its vendor's service: Google in
+ * Chrome, Microsoft in Edge). `approvals` lets the person answer Jarvis's permissions and questions by voice; it needs
+ * `enabled`. Voice talks to Jarvis, so it is on only when Jarvis is.
+ */
+export const VOICE = {
+  on: pick(envBool(env("VOICE")), voice.enabled, false) && JARVIS.on,
+  approvals:
+    pick(envBool(env("VOICE")), voice.enabled, false) &&
+    JARVIS.on &&
+    pick(envBool(env("VOICE_APPROVALS")), voice.approvals, false),
 };
 
 // ---------- VS Code ----------
@@ -328,12 +357,46 @@ export function publicConfig() {
     locale: LOCALE,
     sesiones_cli: CLI_SESSIONS.on,
     roots: WORKSPACE_ROOTS,
+    jefe: JEFE.on,
+    jarvis: JARVIS.on,
+    voz: VOICE.on,
+    voz_permisos: VOICE.approvals,
   };
+}
+
+/** @type {boolean | null} */
+let elevated = null;
+/**
+ * Does the panel run as administrator? Then everything it opens (VS Code on restart, claude sessions, their terminals)
+ * comes out elevated: VS Code shows "[Administrator]" (upstream 302baab). `net session` only works elevated. Measured
+ * once by panelElevated.
+ * @param {{ platform?: string, probe?: () => void }} [opts] for tests: the platform and the command that throws when the process is not elevated
+ * @returns {boolean}
+ */
+export function detectElevation({ platform = process.platform, probe = netSession } = {}) {
+  if (platform !== "win32") return false;
+  try {
+    probe();
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** net.exe by absolute path: a bare name resolves through PATH and the current folder, so a planted net.exe would run. */
+const NET_EXE = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "net.exe");
+function netSession() {
+  execFileSync(NET_EXE, ["session"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+}
+/** Whether this process is elevated (detectElevation, measured the first time it is asked). */
+export function panelElevated() {
+  elevated ??= detectElevation();
+  return elevated;
 }
 
 /** Summary printed at startup and served by /api/diagnostico. */
 export function describeConfig() {
   return {
+    elevated: panelElevated(),
     config_file: CONFIG_FILE,
     config_file_found: fs.existsSync(CONFIG_FILE),
     profile: PROFILE,
@@ -353,5 +416,8 @@ export function describeConfig() {
     locale: LOCALE,
     cli_sessions: CLI_SESSIONS.on ? { idle_minutes: CLI_SESSIONS.idleMin, tested_cli: CLI_SESSIONS.tested } : false,
     escalation_shell_commands: ESCALATION.shellCommands,
+    jefe: JEFE.on,
+    jarvis: JARVIS.on,
+    voice: VOICE.on ? { approvals: VOICE.approvals } : false,
   };
 }

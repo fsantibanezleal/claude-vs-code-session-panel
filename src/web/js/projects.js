@@ -3,11 +3,22 @@
 // chats (retomar, hilo, consolidar, condensar). Las acciones estan en proyectos-dialogos.js y el historial en
 // proyectos-historial.js. No escribe en repos.
 
-import { CFG } from "./config.js";
+import { CFG, LOCALE } from "./config.js";
 import { icon } from "./icons.js";
 import { lru } from "./lru.js";
 import { renderMarkdown } from "./markdown.js";
-import { api, copy, editarHilo, moverHilo, nuevoHilo, nuevoProyecto, prompts, sacarHilo } from "./projects-dialogs.js";
+import { PROFILES } from "./profiles.js";
+import {
+  api,
+  copy,
+  editarHilo,
+  editInstructions,
+  moverHilo,
+  nuevoHilo,
+  nuevoProyecto,
+  prompts,
+  sacarHilo,
+} from "./projects-dialogs.js";
 import { mountHistorial } from "./projects-history.js";
 import {
   historiasCard,
@@ -19,6 +30,7 @@ import {
   wireMeta,
 } from "./projects-meta.js";
 import { STATE_LABEL } from "./store.js";
+import { threadName } from "./thread-name.js";
 import { ago, esc, NOTE_KIND_META, plain, toast } from "./ui.js";
 
 const L = CFG.vscode_label;
@@ -28,6 +40,8 @@ const L = CFG.vscode_label;
 /** @typedef {import("./project-types.js").Hilo} Hilo */
 /** @typedef {import("./project-types.js").Chat} Chat */
 /** @typedef {import("./project-types.js").TextoReply} TextoReply */
+/** @typedef {import("./project-types.js").ThreadOverview} ThreadOverview */
+/** @typedef {Extract<import("./project-types.js").CostosPayload, { ok: true }>} Costs GET /api/flujos/costos, once it answered. */
 /** @typedef {import("./api-types.js").SessionRow} SessionRow */
 /** @typedef {import("./ui.js").Tgt} Tgt */
 /** @typedef {{ setOrder?: (ids: string[]) => void, openChat?: (id: string) => void }} ProyectosCtx what the shell gives the view */
@@ -44,6 +58,61 @@ let selTab = "ficha";
 /** @type {string | null} */
 let histFile = null; // selTab: "ficha" | <archivo de hilo> | "historial"
 const tagOn = new Set(); // filtro de etiquetas de la lista (todas deben estar)
+let showArchived = false; // the list shows the archived projects
+let showResolved = false; // the detail unfolds the resolved threads
+/** @type {Costs | null} */
+let COSTS = null; // /api/flujos/costos of the month (asked at most every 2 minutes)
+let costsAt = 0;
+
+/** Asks for the month's cost per project and thread; true when there is a new answer. */
+async function loadCosts() {
+  if (Date.now() - costsAt < 120_000) return false;
+  costsAt = Date.now();
+  try {
+    /** @type {import("./project-types.js").CostosPayload} */
+    const r = await fetch("/api/flujos/costos", { cache: "no-store" }).then((x) => x.json());
+    if (r.ok) {
+      COSTS = r;
+      return true;
+    }
+  } catch {}
+  return false;
+}
+/** @param {Project} p */
+const costOf = (p) => COSTS?.proyectos[p.slug] ?? null;
+/** @param {number | null | undefined} v */
+const usd = (v) =>
+  `US$ ${Number(v ?? 0).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// State of each thread (src/projects/thread-states.mjs), in the style of the Overview view of Claude Code Projects.
+/** @type {Record<ThreadOverview["estado"], { label: string, cls: string, ico: string }>} */
+const OV = {
+  te_espera: { label: "Te espera", cls: "necesita_input", ico: "hand" },
+  trabajando: { label: "Trabajando", cls: "trabajando", ico: "activity" },
+  revision: { label: "Listo para revisión", cls: "unseen", ico: "pr" },
+  aterrizando: { label: "Aterrizando", cls: "q", ico: "check" },
+  quieto: { label: "Quieto", cls: "cerrada", ico: "pause" },
+  resuelto: { label: "Resuelto", cls: "cerrada", ico: "checkAll" },
+};
+/** @type {ThreadOverview["estado"][]} */
+const OV_ORDER = ["te_espera", "trabajando", "revision", "aterrizando", "quieto", "resuelto"];
+/** @param {Hilo} h */
+const ovOf = (h) => h.overview?.estado ?? "quieto";
+/** @param {Hilo} h */
+const ovPill = (h) => {
+  const o = OV[ovOf(h)];
+  return `<span class="pill ${o.cls} pj-ov" title="${esc(h.overview?.motivo ?? "")}">${icon(o.ico, { size: 11 })}${o.label}</span>`;
+};
+/** A PR link opens only when it is an https URL (the transcripts can hold any text). @param {string | undefined} url */
+const prHref = (url) => (url && /^https:\/\//.test(url) ? url : "#");
+/** @param {Hilo} h */
+const prChips = (h) =>
+  (h.overview?.prs ?? [])
+    .map(
+      (x) =>
+        `<a class="chip pj-prchip" href="${esc(prHref(x.url))}" target="_blank" rel="noopener" title="${esc(`${x.title ?? ""}\n${x.state?.label ?? "sin datos"}`)}">${icon("pr", { size: 11 })}${esc(x.repo)}#${esc(x.id)} · ${esc(x.state?.label ?? "…")}</a>`,
+    )
+    .join("");
 
 async function load(force = false) {
   if (fetching || (!force && Date.now() - lastFetch < 5000)) return false;
@@ -146,20 +215,28 @@ function listHtml(projects, data) {
       ${(data.choques ?? []).length ? `<span class="pill conflict" title="${esc(data.choques.map((c) => `${c.nivel === "archivo" ? c.file : c.repo}: ${c.sesiones.map((s) => s.title).join(" / ")}`).join("\n"))}">${icon("alert", { size: 12 })}${data.choques.length} choque${data.choques.length > 1 ? "s" : ""}</span>` : ""}
       <button class="btn pj-newbtn" data-newproj title="Crear un pseudoproyecto (opcional: armarlo desde sesiones existentes)">${icon("plus", { size: 13 })}Nuevo proyecto</button></div>` +
     tagFilterHtml(data.etiquetas, tagOn) +
+    (projects.some((p) => p.archivado)
+      ? `<div class="pj-archbar"><button class="chipfilter ${showArchived ? "on" : ""}" data-verarch title="Mostrar u ocultar los proyectos archivados">${icon("archive", { size: 12 })}Archivados · ${projects.filter((p) => p.archivado).length}</button></div>`
+      : "") +
     projects
+      .filter((p) => showArchived || !p.archivado)
       .filter((p) => [...tagOn].every((t) => (p.etiquetas ?? []).includes(t)))
       .map((p) => {
         const act = activeRes(p),
           st = staleRes(p),
           over = p.ficha_over || p.hilos.some((h) => h.over);
-        return `<div class="item pj-item ${selProj === p.slug ? "sel" : ""}" data-pj="${esc(p.slug)}">
+        const waiting = p.overview?.te_espera ?? 0,
+          cost = costOf(p);
+        return `<div class="item pj-item ${selProj === p.slug ? "sel" : ""} ${p.archivado ? "pj-arch" : ""}" data-pj="${esc(p.slug)}">
         <div class="strip" style="background:${act.length ? "var(--blue)" : p.bloqueos.length ? "var(--amber)" : "var(--line-2)"}"></div>
         <span class="pj-ico">${icon("layers", { size: 15 })}</span>
         <div class="body">
-          <div class="l1"><span class="ttl">${esc(p.title)}</span><span class="when">${p.ficha_mtime ? ago(p.ficha_mtime) : ""}</span></div>
+          <div class="l1"><span class="ttl">${esc(p.title)}</span>${waiting ? `<span class="pj-waitdot" title="${waiting} hilo${waiting > 1 ? "s" : ""} te espera${waiting > 1 ? "n" : ""}">${waiting}</span>` : ""}<span class="when">${p.archivado ? "archivado · " : ""}${p.ficha_mtime ? ago(p.ficha_mtime) : ""}</span></div>
           <div class="l2"><span class="txt">${esc(oneLine(p.estado))}</span></div>
           <div class="l3">
             <span class="pill cerrada" title="Hilos (vivos)">${icon("branch", { size: 12 })}${p.hilos.length} hilos${liveCount(p) ? ` · <b>${liveCount(p)} vivo${liveCount(p) > 1 ? "s" : ""}</b>` : ""}</span>
+            ${ovSummary(p)}
+            ${cost?.usd ? `<span class="pill cerrada" title="Costo equivalente a la API este mes (${cost.mensajes} mensajes, ${cost.sesiones} chats)">${icon("zap", { size: 12 })}${usd(cost.usd)}</span>` : ""}
             ${act.length ? `<span class="pill trabajando" title="Reservas activas">${icon("hand", { size: 12 })}${act.length} reservado</span>` : ""}
             ${st.length ? `<span class="pill cerrada" title="Reservas vencidas (más de 24 h)">${icon("clock", { size: 12 })}${st.length} vencida</span>` : ""}
             ${p.bloqueos.length ? `<span class="pill esperando">${icon("alert", { size: 12 })}${p.bloqueos.length} bloqueos</span>` : ""}
@@ -179,12 +256,31 @@ function listHtml(projects, data) {
           </div>
           ${(p.etiquetas ?? []).length ? `<div class="pj-tags">${tagChips(p)}</div>` : ""}
           ${notasHtml(p, 2)}
-          <div class="pj-hilos">${p.hilos.map((h) => `<span class="pj-h ${h.over ? "over" : ""}" data-pj="${esc(p.slug)}" data-tab="${esc(h.file)}">${hiloDot(h)}${esc(h.name)}</span>`).join("")}</div>
+          <div class="pj-hilos">${p.hilos
+            .filter((h) => ovOf(h) !== "resuelto")
+            .map(
+              (h) =>
+                `<span class="pj-h ${h.over ? "over" : ""} ov-${ovOf(h)}" data-pj="${esc(p.slug)}" data-tab="${esc(h.file)}" title="${esc(`${OV[ovOf(h)].label}: ${h.overview?.motivo ?? ""}`)}">${hiloDot(h)}${esc(h.name)}</span>`,
+            )
+            .join("")}</div>
         </div>
       </div>`;
       })
       .join("")
   );
+}
+
+/** Count pills per state (without "quieto" and "resuelto", which ask for nothing). @param {Project} p */
+function ovSummary(p) {
+  const c = p.overview?.conteo;
+  if (!c) return "";
+  return /** @type {const} */ (["te_espera", "trabajando", "revision", "aterrizando"])
+    .filter((k) => c[k])
+    .map(
+      (k) =>
+        `<span class="pill ${OV[k].cls}" title="Hilos: ${OV[k].label}">${icon(OV[k].ico, { size: 12 })}${c[k]} ${OV[k].label.toLowerCase()}</span>`,
+    )
+    .join("");
 }
 
 const CERRADO = new Set(["Closed", "Cerrado", "Done", "Removed", "Resolved"]);
@@ -230,7 +326,9 @@ function detailHtml(p, data) {
       <button class="btn primary" data-copy="retomar" title="Abre un chat en ${esc(L)} con el prompt y lo envía (Shift+clic: solo copiar)">${icon("external")}Retomar proyecto</button>
       <button class="btn" data-copy="nuevo" title="Crea el hilo y, si quieres, abre su chat en ${esc(L)}">${icon("plus")}Nuevo hilo</button>
       <button class="btn" data-copy="consolidar" title="Abre la consolidación en ${esc(L)} (Shift+clic: solo copiar)">${icon("rotate")}Consolidar ficha</button>
+      <button class="btn ghost" data-archivar="${p.archivado ? "0" : "1"}" title="${p.archivado ? "Volver a mostrarlo en la lista y en los avisos" : "Ocultarlo de la lista y silenciar sus avisos (no borra nada)"}">${icon(p.archivado ? "unarchive" : "archive")}${p.archivado ? "Desarchivar" : "Archivar"}</button>
     </div>
+    ${settingsHtml(p)}
     ${tagsEditHtml(p, data.etiquetas)}
     <div class="pj-grid">
       <section class="pj-card ${act.length ? "hot" : ""}">
@@ -251,36 +349,42 @@ function detailHtml(p, data) {
         ${st.length ? `<div class="muted small">${st.length} vencida(s): libérala(s) o pide «Consolidar ficha».</div>` : ""}
         ${choquesHtml(p)}
       </section>
-      <section class="pj-card">
-        <h4>${icon("branch", { size: 14 })}Hilos</h4>
-        ${p.hilos
-          .map(
-            (h) => `<div class="pj-hrow ${selTab === h.file ? "on" : ""}" data-tab="${esc(h.file)}">
-            ${hiloDot(h)}<b>${esc(h.name)}</b><span class="muted small">${esc(h.estado)}</span><span class="spacer"></span>
-            ${escribaHtml(h)}${sizeBar(h.chars, data.limits.hilo)}
+      <section class="pj-card pj-hiloscard pj-wide">
+        <h4>${icon("branch", { size: 14 })}Hilos por estado</h4>
+        ${threadsByState(
+          p,
+          (h) => `<div class="pj-hrow ${selTab === h.file ? "on" : ""}" data-tab="${esc(h.file)}">
+            ${hiloDot(h)}<b>${esc(h.name)}</b>${ovPill(h)}<span class="muted small">${esc(h.estado)}</span><span class="spacer"></span>
+            ${threadCost(p, h)}${escribaHtml(h)}${sizeBar(h.chars, data.limits.hilo)}
+            ${
+              ovOf(h) === "resuelto"
+                ? `<button class="btn ghost icon" data-resolver="0" data-hilo="${esc(h.name)}" title="Reabrir este hilo">${icon("unarchive")}</button>`
+                : `<button class="btn ghost icon" data-resolver="1" data-hilo="${esc(h.name)}" title="Marcar como resuelto (sale de la lista; se reabre solo si un chat suyo vuelve a trabajar)">${icon("checkAll")}</button>`
+            }
             <button class="btn ghost icon" data-guardar="${esc(h.name)}" title="Guardar ahora: el escribano resume lo nuevo de sus chats sin esperar">${icon("rotate")}</button>            <button class="btn ghost icon" data-copyh="${esc(h.file)}" title="Seguir este hilo en un chat nuevo de ${esc(L)} (Shift+clic: solo copiar)">${icon("external")}</button>
             ${h.over ? `<button class="btn ghost icon" data-condense="${esc(h.file)}" title="Condensarlo en un chat nuevo de ${esc(L)} (Shift+clic: solo copiar)">${icon("minimize")}</button>` : ""}
             ${h.session_info?.open_url ? `<a class="btn ghost icon" href="${esc(h.session_info.open_url)}" data-chatpanel="${esc(h.session_info.session_id)}" title="Ver aquí el chat origen: ${esc(h.session_info.title ?? "")} (Ctrl+clic: abrir en ${esc(L)})">${icon("message")}</a>` : ""}
-          </div>`,
-          )
-          .join("")}
+          </div>${(h.overview?.prs ?? []).length ? `<div class="pj-prs">${prChips(h)}</div>` : ""}`,
+        )}
       </section>
-      <section class="pj-card">
-        <h4>${icon("message", { size: 14 })}Chats del proyecto <span class="muted small">(últimos 7 días)</span></h4>
+      ${instructionsHtml(p, data)}
+      ${costsHtml(p)}
+      <section class="pj-card pj-wide">
+        <h4>${icon("message", { size: 14 })}Chats del proyecto <span class="muted small">${p.sueltos ? `(todos los del índice · ${(p.chats ?? []).length})` : "(últimos 7 días)"}</span></h4>
         ${
           (p.chats ?? []).length
-            ? p.chats
-                .filter((c, i) => i < 8 || c.note || c.note_kind)
+            ? `<div class="${p.sueltos ? "pj-chatlist" : ""}">${p.chats
+                .filter((c, i) => p.sueltos || i < 8 || c.note || c.note_kind)
                 .map(
                   (
                     c,
-                  ) => `<div class="pj-hrow pj-chatrow" data-chatpanel="${esc(c.session_id)}" title="Ver el chat aquí · ${esc(c.first_prompt)}">
-            <span class="dot ${c.alive ? c.state : "cerrada"}"></span><b class="pj-ct">${esc(c.title ?? c.session_id.slice(0, 8))}</b>
-            <span class="muted small">${c.via === "asignada" ? `${icon("check", { size: 11 })}asignada · ` : ""}${c.via_us ? `por AB#${c.via_us}` : c.hilo ? `hilo ${esc(c.hilo)}` : "sin hilo"} ·${c.alive ? esc(STATE_LABEL[c.state] ?? c.state) : esc(ago(c.last_activity))}</span><span class="spacer"></span>
+                  ) => `<div class="pj-hrow pj-chatrow" data-chatpanel="${esc(c.session_id)}" title="${c.resumen ? `${esc(c.resumen)} · ` : ""}Ver el chat aquí · ${esc(c.first_prompt)}">
+            <span class="dot ${c.alive ? c.state : "cerrada"}"></span><b class="pj-ct">${esc(c.tema && c.tema !== "(sin resumir)" ? c.tema : (c.title ?? c.session_id.slice(0, 8)))}</b>
+            <span class="muted small">${c.via === "asignada" ? `${icon("check", { size: 11 })}asignada · ` : ""}${p.sueltos ? esc(c.session_id.slice(0, 8)) : c.via_us ? `por AB#${c.via_us}` : c.hilo ? `hilo ${esc(c.hilo)}` : "sin hilo"} ·${c.alive ? esc(STATE_LABEL[c.state] ?? c.state) : esc(ago(c.last_activity))}</span><span class="spacer"></span>
             ${c.open_url ? `<a class="btn ghost icon" href="${esc(c.open_url)}" data-vsonly title="Abrir en ${esc(L)}">${icon("external")}</a>` : ""}
           </div>${c.note || c.note_kind ? notaLinea(c, "pj-chatnote") : ""}`,
                 )
-                .join("")
+                .join("")}</div>`
             : `<div class="muted">Ningún chat está en este proyecto. Asígnalos desde la Bandeja (barra «Proyecto» de cada sesión) o usa «Retomar proyecto».</div>`
         }
       </section>
@@ -291,7 +395,7 @@ function detailHtml(p, data) {
       </section>
       <section class="pj-card">
         <h4>${icon("flag", { size: 14 })}Próximos pasos</h4>
-        ${p.proximos.length ? `<ol>${p.proximos.map((b) => `<li>${renderInline(b)}</li>`).join("")}</ol>` : `<div class="muted">—</div>`}
+        ${p.proximos.length ? `<ol class="pj-pasos">${p.proximos.map((b, i) => `<li><span>${renderInline(b)}</span><button class="btn ghost icon pj-play" data-paso="${i}" title="Arrancar este paso como hilo nuevo (nombre y objetivo ya puestos; puedes cambiarlos)">${icon("send", { size: 13 })}</button></li>`).join("")}</ol>` : `<div class="muted">—</div>`}
       </section>
     </div>
     <div class="pj-tabs">
@@ -313,6 +417,75 @@ function detailHtml(p, data) {
         ? `<div class="pj-hist" id="pjhist"></div>`
         : `<article class="prose pj-prose" data-texto>${proseHtml(p, tab)}</article>`
     }`;
+}
+/** Threads grouped by state; the resolved ones are folded at the end. @param {Project} p @param {(h: Hilo) => string} row paints each thread */
+function threadsByState(p, row) {
+  if (!p.hilos.length)
+    return `<div class="muted">Sin hilos. Crea uno con «Nuevo hilo» o arranca un próximo paso con ${icon("send", { size: 12 })}.</div>`;
+  return OV_ORDER.map((k) => {
+    const hs = p.hilos.filter((h) => ovOf(h) === k);
+    if (!hs.length) return "";
+    if (k === "resuelto")
+      return `<div class="pj-ovgroup"><button class="pj-ovhead linklike" data-verres>${icon("chevron", { size: 11 })}${OV[k].label} · ${hs.length}</button>${showResolved ? hs.map(row).join("") : ""}</div>`;
+    return `<div class="pj-ovgroup"><div class="pj-ovhead"><span class="pill ${OV[k].cls}">${icon(OV[k].ico, { size: 11 })}${OV[k].label}</span><span class="muted small">${hs.length}</span></div>${hs.map(row).join("")}</div>`;
+  }).join("");
+}
+
+/** @param {Project} p @param {Hilo} h */
+function threadCost(p, h) {
+  const x = costOf(p)?.por_hilo[h.name];
+  return x?.usd
+    ? `<span class="pj-esc" title="Este mes: ${x.mensajes} mensajes en ${x.sesiones} chat(s)${x.usd_por_mensaje ? ` · ${usd(x.usd_por_mensaje)} por mensaje` : ""}">${usd(x.usd)}</span>`
+    : "";
+}
+
+/** The month's usage: cost equivalent to the API per project and thread (src/activity/costs.mjs). @param {Project} p */
+function costsHtml(p) {
+  const c = costOf(p);
+  const threads = Object.entries(c?.por_hilo ?? {}).sort((a, b) => b[1].usd - a[1].usd);
+  return `<section class="pj-card">
+    <h4>${icon("zap", { size: 14 })}Uso del mes <span class="muted small">${esc(COSTS?.mes ?? "")} · equivalente API</span></h4>
+    ${
+      !COSTS
+        ? `<div class="muted">Calculando…</div>`
+        : !c
+          ? `<div class="muted">Sin uso este mes en los chats del proyecto.</div>`
+          : `
+      <div class="pj-cost"><b>${usd(c.usd)}</b><span class="muted small">${c.mensajes} mensajes · ${c.sesiones} chats${c.usd_por_mensaje ? ` · ${usd(c.usd_por_mensaje)} por mensaje` : ""}</span></div>
+      ${c.recache_usd ? `<div class="muted small" title="Contexto reescrito tras pausas de más de una hora">Re-caché tras pausas: ${usd(c.recache_usd)}</div>` : ""}
+      ${threads.map(([n, x]) => `<div class="pj-hrow"><span>${esc(n)}</span><span class="spacer"></span><span class="muted small">${x.mensajes} msj</span><b>${usd(x.usd)}</b></div>`).join("")}
+      ${c.sin_hilo_usd ? `<div class="pj-hrow"><span><i>sin hilo</i></span><span class="spacer"></span><b>${usd(c.sin_hilo_usd)}</b></div>` : ""}`
+    }
+  </section>`;
+}
+
+/** The project's instructions (instrucciones.md): fixed rules, apart from the card's state. @param {Project} p @param {ProjectsPayload} data */
+function instructionsHtml(p, data) {
+  const i = p.instrucciones;
+  const max = data.limits.instrucciones ?? 16000;
+  return `<section class="pj-card">
+    <h4>${icon("shield", { size: 14 })}Instrucciones del proyecto</h4>
+    ${
+      i.exists
+        ? `<div class="muted small">${i.chars.toLocaleString(LOCALE)} / ${max.toLocaleString(LOCALE)} caracteres${i.mtime ? ` · ${esc(ago(i.mtime))}` : ""}${i.over ? " · <b>sobre el límite</b>" : ""}</div>
+      <div class="muted small">Los prompts de chats nuevos del proyecto las citan.</div>`
+        : `<div class="muted small">Sin instrucciones. Se llenan solas con las reglas que digas en los chats («siempre…», «no toques…»); para partir ya, pulsa Escribir y luego «Proponer».</div>`
+    }
+    <div><button class="btn" data-insedit>${icon("pencil")}${i.exists ? "Editar" : "Escribir instrucciones"}</button></div>
+  </section>`;
+}
+
+/** Alerts and default profile of the project (proyecto.json). @param {Project} p */
+function settingsHtml(p) {
+  const modes = [
+    ["normal", "Avisos: como los del navegador"],
+    ["turnos", "Avisos: también cada vez que un chat termina"],
+    ["solo_input", "Avisos: solo cuando te necesita"],
+  ];
+  return `<div class="pj-ajustes">
+    <label title="Qué avisos del navegador dan los chats de este proyecto">${icon("bell", { size: 13 })}<select class="input" data-ajuste="avisos">${modes.map(([v, t]) => `<option value="${v}" ${(p.avisos ?? "normal") === v ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+    <label title="Modelo y esfuerzo que se sugieren para los chats nuevos de este proyecto">${icon("sparkles", { size: 13 })}<select class="input" data-ajuste="perfil"><option value="">Perfil: según cada mensaje</option>${PROFILES.map((x) => `<option value="${esc(x.id)}" ${p.perfil === x.id ? "selected" : ""}>Perfil: ${esc(x.name)}</option>`).join("")}</select></label>
+  </div>`;
 }
 /** @param {Project} p @param {Hilo | undefined} tab */
 function proseHtml(p, tab) {
@@ -353,17 +526,37 @@ export function proyectos(host, rows, ctx) {
   const listEl = /** @type {HTMLElement | null} */ (host.querySelector("#pjlist")),
     detEl = /** @type {HTMLElement | null} */ (host.querySelector("#pjdetail"));
   if (!listEl || !detEl) return; // the markup above always creates both
+  loadCosts().then((changed) => {
+    if (!changed) return;
+    listEl.dataset.sig = "";
+    detEl.dataset.sig = "";
+    rerender();
+  });
   if (!DATA) {
     listEl.innerHTML = `<div class="empty">${error ? esc(error) : "Cargando proyectos…"}</div>`;
     return;
   }
   const projects = DATA.projects;
-  if (!selProj || !projects.some((p) => p.slug === selProj)) selProj = projects[0]?.slug ?? null;
+  if (!selProj || !projects.some((p) => p.slug === selProj))
+    selProj = (projects.find((p) => !p.archivado) ?? projects[0])?.slug ?? null;
   const p = projects.find((x) => x.slug === selProj);
   if (p && selTab !== "ficha" && selTab !== "historial" && !p.hilos.some((h) => h.file === selTab)) selTab = "ficha";
 
   /** @param {Project | undefined} x */
   const metaSig = (x) => [
+    x?.archivado,
+    x?.avisos,
+    x?.perfil,
+    x?.instrucciones.mtime,
+    x?.overview,
+    (x?.hilos ?? []).map((h) => [
+      h.overview?.estado,
+      h.overview?.motivo,
+      (h.overview?.prs ?? []).map((q) => q.state?.key),
+    ]),
+    x ? costOf(x) : null,
+    showResolved,
+    showArchived,
     x?.etiquetas,
     (x?.historias ?? []).map((h) => [h.id, h.state, h.title]),
     (x?.us_detectadas ?? []).map((h) => [h.id, h.title]),
@@ -506,6 +699,81 @@ export function proyectos(host, rows, ctx) {
       return;
     }
     if (tgt.closest("#pjhist")) return;
+    if (tgt.closest("[data-verarch]")) {
+      showArchived = !showArchived;
+      listEl.dataset.sig = "";
+      rerender();
+      return;
+    }
+    if (tgt.closest("[data-verres]")) {
+      showResolved = !showResolved;
+      rerender();
+      return;
+    }
+    const rs = tgt.closest("[data-resolver]");
+    if (rs && cur) {
+      const r = await api("/api/flujos/hilo/estado", {
+        project: cur.slug,
+        hilo: rs.dataset.hilo,
+        resuelto: rs.dataset.resolver === "1",
+      });
+      toast(
+        r.ok
+          ? r.resuelto
+            ? `Hilo ${rs.dataset.hilo} resuelto`
+            : `Hilo ${rs.dataset.hilo} reabierto`
+          : `No se pudo (${r.reason ?? "error"})`,
+        r.ok ? "check" : "alert",
+      );
+      await refresh();
+      return;
+    }
+    const ar = tgt.closest("[data-archivar]");
+    if (ar && cur) {
+      const on = ar.dataset.archivar === "1";
+      if (
+        on &&
+        !window.confirm(
+          `¿Archivar ${cur.slug}? Sale de la lista y sus chats dejan de avisar. No se borra nada; se desarchiva desde «Archivados».`,
+        )
+      )
+        return;
+      const r = await api("/api/flujos/ajustes", { project: cur.slug, archivado: on });
+      toast(
+        r.ok ? (on ? "Proyecto archivado" : "Proyecto desarchivado") : `No se pudo (${r.reason ?? "error"})`,
+        r.ok ? "check" : "alert",
+      );
+      if (on && !showArchived) selProj = null;
+      await refresh();
+      return;
+    }
+    const ins = tgt.closest("[data-insedit]");
+    if (ins && cur) {
+      const text = cur.instrucciones.exists
+        ? await cargarTexto(cur.slug, "@instrucciones", cur.instrucciones.mtime)
+        : "";
+      if (text === null) {
+        toast("No se pudieron leer las instrucciones", "alert");
+        return;
+      }
+      editInstructions(cur, text, refresh);
+      return;
+    }
+    const ps = tgt.closest("[data-paso]");
+    if (ps && cur) {
+      const step = plain(String(cur.proximos[Number(ps.dataset.paso)] ?? "").replace(/\*\*|`/g, ""));
+      let name = threadName(step);
+      if (cur.hilos.some((h) => h.name === name)) name = `${name}-2`.slice(0, 60);
+      nuevoHilo(
+        cur,
+        async (file) => {
+          selTab = file;
+          await refresh();
+        },
+        { name, goal: step.slice(0, 400) },
+      );
+      return;
+    }
     const tf = tgt.closest("[data-tagfilter]");
     if (tf) {
       const t = tf.dataset.tagfilter ?? "";
@@ -544,12 +812,12 @@ export function proyectos(host, rows, ctx) {
           rerender();
         });
       else if (k === "retomar" || k === "consolidar")
-        copy(prompts[k](cur), k === "retomar" ? "Retomar" : "Consolidar", e.shiftKey);
+        copy(prompts[k](cur), k === "retomar" ? "Retomar" : "Consolidar", e.shiftKey, { profileId: cur.perfil });
       return;
     }
     if (cph && cur) {
       const h = cur.hilos.find((x) => x.file === cph.dataset.copyh);
-      if (h) copy(prompts.hilo(cur, h), `Hilo ${h.name}`, e.shiftKey);
+      if (h) copy(prompts.hilo(cur, h), `Hilo ${h.name}`, e.shiftKey, { profileId: cur.perfil });
       return;
     }
     if (cnd && cur) {
@@ -597,5 +865,19 @@ export function proyectos(host, rows, ctx) {
       if (selTab === "historial") histFile = null;
       rerender();
     }
+  };
+  host.onchange = async (e) => {
+    const sel = /** @type {HTMLSelectElement | null} */ (/** @type {Tgt} */ (e.target).closest("[data-ajuste]"));
+    const cur = projects.find((x) => x.slug === selProj);
+    if (!sel || !cur) return;
+    const key = sel.dataset.ajuste ?? "";
+    const value = sel.value || null;
+    const r = await api("/api/flujos/ajustes", {
+      project: cur.slug,
+      [key]: key === "avisos" ? (value ?? "normal") : value,
+    });
+    toast(r.ok ? "Ajuste guardado" : `No se pudo (${r.reason ?? "error"})`, r.ok ? "check" : "alert");
+    await load(true);
+    rerender();
   };
 }

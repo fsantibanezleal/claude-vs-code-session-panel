@@ -33,6 +33,9 @@
  *   POST /api/sesiones/<id>/al-panel   closes the VS Code tab and leaves the session to the panel
  *   POST /api/sesiones/<id>/a-vscode   the panel lets it go (closes its process); the page opens it in VS Code
  *   GET  /api/sesiones/<id>/vivo       SSE: notices of the process (to refresh at once)
+ * The Jarvis session (projects/jarvis.mjs) is never auto-accepted: /meta refuses auto_accept for it, /permiso refuses "do not
+ * ask again", /motor refuses the modes that approve on their own, and an answer given by voice (por_voz: true) only works
+ * with config voice.approvals on, for the Jarvis session, from the PC and bound to the request id it was spoken for.
  * Send, answer, close, open and auto-accept go through src/automation (one UI worker, one queue); all are off with
  * config.keyboard = false.
  */
@@ -62,7 +65,7 @@ import {
   WAIT_SECS,
 } from "../../automation/permissions.mjs";
 import { buscarArchivo, revelar } from "../../automation/reveal.mjs";
-import { ATTACHMENTS, CLI_SESSIONS } from "../../config.mjs";
+import { ATTACHMENTS, CLI_SESSIONS, VOICE } from "../../config.mjs";
 import { errorField, errorMessage } from "../../errors.mjs";
 import { gitInfo } from "../../integrations/git.mjs";
 import {
@@ -73,6 +76,7 @@ import {
   escalation as realEscalation,
 } from "../../panel-cli/engine.mjs";
 import { manager as realManager } from "../../panel-cli/manager.mjs";
+import { isJarvisSession } from "../../projects/jarvis-state.mjs";
 import { saveAttachment } from "../../sessions/attachments.mjs";
 import {
   collectSessions,
@@ -84,6 +88,7 @@ import {
   setSessionMeta,
 } from "../../sessions/index.mjs";
 import { num } from "../http.mjs";
+import { isNetworkRequest } from "../lan.mjs";
 
 /** @typedef {import("../http.mjs").Router} Router */
 /** @typedef {import("../http.mjs").Ctx} Ctx */
@@ -276,7 +281,15 @@ export function register(router, { manager = realManager, escalation = realEscal
     } catch {}
     c.json(200, p ?? { pending: false });
   });
-  router.post(sid("meta"), (c) => c.json(200, setSessionMeta(c.params[0], c.body)));
+  router.post(sid("meta"), (c) => {
+    const id = c.params[0] ?? "";
+    // The Jarvis session is never auto-accepted: the page cannot turn it on (auto-accept.mjs ignores the flag anyway).
+    if (c.body.auto_accept && isJarvisSession(id)) {
+      c.json(200, { ok: false, reason: "jarvis_sin_autoaceptar" });
+      return;
+    }
+    c.json(200, setSessionMeta(id, c.body));
+  });
   router.post(
     sid("enviar"),
     async (c) => {
@@ -317,6 +330,24 @@ export function register(router, { manager = realManager, escalation = realEscal
       options: Array.isArray(c.body.options) ? c.body.options : undefined,
       expect: typeof c.body.expect === "string" ? c.body.expect : null,
     };
+    // An answer by voice (por_voz): only with voice.approvals on, for the Jarvis session, from the PC, and bound to the
+    // request id the spoken question was about (expect). The page asks the same way with the button: this only fences
+    // the voice path.
+    if (c.body.por_voz === true) {
+      const refusal = !VOICE.approvals
+        ? "voz_permisos_apagado"
+        : isNetworkRequest(c.req)
+          ? "voz_solo_pc"
+          : !isJarvisSession(id) || !ofPanel(id)
+            ? "voz_solo_jarvis"
+            : answer.expect
+              ? null
+              : "falta_expect";
+      if (refusal) {
+        c.json(200, { ok: false, reason: refusal });
+        return;
+      }
+    }
     if (!ofPanel(id)) {
       c.json(200, await respondToSession(id, answer));
       return;
@@ -370,27 +401,36 @@ export function register(router, { manager = realManager, escalation = realEscal
   router.post(
     sid("permiso"),
     (c) =>
-      withManager(c, () =>
-        manager.decide(c.params[0] ?? "", c.body.request_id ? String(c.body.request_id) : null, {
+      withManager(c, () => {
+        // "Do not ask again" would auto-approve what Jarvis does next: its actions always ask.
+        if (c.body.recordar === true && isJarvisSession(c.params[0] ?? ""))
+          throw Object.assign(new Error("Jarvis siempre pregunta: no se puede recordar el permiso"), {
+            reason: "jarvis_sin_autoaceptar",
+          });
+        return manager.decide(c.params[0] ?? "", c.body.request_id ? String(c.body.request_id) : null, {
           decision: c.body.decision,
           respuestas: isRecord(c.body.respuestas) ? c.body.respuestas : undefined,
           mensaje: c.body.mensaje,
           recordar: c.body.recordar === true,
-        }),
-      ),
+        });
+      }),
     { limit: 64 * 1024 },
   );
   router.post(sid("interrumpir"), (c) => withManager(c, () => manager.interrupt(c.params[0] ?? "")));
   router.post(sid("motor"), (c) =>
-    withManager(
-      c,
-      () =>
-        manager.configure(c.params[0] ?? "", {
-          model: optString(c.body.model),
-          modo: optString(c.body.modo),
-          effort: optString(c.body.effort),
-        }) ?? { ok: false, reason: "no_es_del_panel" },
-    ),
+    withManager(c, () => {
+      const id = c.params[0] ?? "";
+      const modo = optString(c.body.modo);
+      // The modes that approve on their own would be an auto-accept by another name.
+      if ((modo === "acceptEdits" || modo === "bypassPermissions") && isJarvisSession(id))
+        throw Object.assign(new Error("Jarvis no se acepta solo"), { reason: "jarvis_sin_autoaceptar" });
+      return (
+        manager.configure(id, { model: optString(c.body.model), modo, effort: optString(c.body.effort) }) ?? {
+          ok: false,
+          reason: "no_es_del_panel",
+        }
+      );
+    }),
   );
   router.post(sid("a-vscode"), (c) =>
     withManager(c, () => {

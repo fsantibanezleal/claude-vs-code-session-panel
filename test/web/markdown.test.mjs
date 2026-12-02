@@ -43,6 +43,16 @@ test("only the two vscode:// forms the panel uses become links", () => {
   assert.match(renderMarkdown("[x](VSCODE://file/C:/a.md)"), /<a href="VSCODE:\/\/file\/C:\/a\.md"/);
 });
 
+test("a link to a conversation of the panel (the ones Jarvis leaves) stays in the page; a malformed one does not", () => {
+  const id = "00000000-0000-4000-8000-000000000000";
+  assert.match(
+    renderMarkdown(`[Abrir chat](/?chat=${id})`),
+    /<a href="\/\?chat=00000000-0000-4000-8000-000000000000" class="chatlink">Abrir chat<\/a>/,
+  );
+  const bad = renderMarkdown("[x](/?chat=javascript:alert(1))");
+  assert.doesNotMatch(bad, /<a /);
+});
+
 test("20000 leading > render without throwing and nest at most 6 blockquotes", () => {
   const html = renderMarkdown(`${">".repeat(20000)} deep`);
   assert.equal((html.match(/<blockquote>/g) ?? []).length, 6);

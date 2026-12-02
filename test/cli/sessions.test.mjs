@@ -200,3 +200,61 @@ test("cli: sin subcomando sigue siendo el resumen de sesiones de siempre", () =>
   assert.equal(r.code, 0);
   assert.ok(Array.isArray(r.json().sessions));
 });
+
+// ---------------- actions on the running panel (src/cli/actions.mjs, upstream f32245e) ----------------
+test("acciones: uso incorrecto → 2; panel apagado → 1 con motivo, sin colgarse", () => {
+  assert.equal(run("responder").code, 2);
+  assert.equal(run("enviar").code, 2);
+  assert.equal(run("hilo", "demo", "hilo-a").code, 2, "falta --resuelto o --reabrir");
+  assert.equal(run("nueva", "hola").code, 2, "falta --cwd");
+  assert.equal(run("derivar", "x").code, 2);
+  const apagado = spawnSync(process.execPath, [CLI, "pendientes", "--json"], {
+    env: { ...ENV, PANEL_PORT: "1" },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(apagado.status, 1);
+  assert.equal(JSON.parse(apagado.stdout).ok, false);
+});
+
+test("acciones: la CLI nunca responde el permiso de Jarvis ni el de la sesión que pregunta (self_approval)", () => {
+  const JARVIS = "aaaaaaaa-0000-4000-8000-0000000000a1";
+  const MINE = "bbbbbbbb-0000-4000-8000-0000000000b1";
+  fs.mkdirSync(ENV.PANEL_DATA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(ENV.PANEL_DATA_DIR, "jarvis.json"), JSON.stringify({ session_id: JARVIS }));
+  // Refused before any lookup and before the panel is asked: even with the panel off the reason is the refusal.
+  for (const id of [JARVIS, JARVIS.slice(0, 8)]) {
+    const r = spawnSync(process.execPath, [CLI, "responder", id, "--aprobar", "--json"], {
+      env: { ...ENV, PANEL_PORT: "1" },
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+    assert.equal(r.status, 1, id);
+    assert.equal(JSON.parse(r.stdout).reason, "self_approval", id);
+  }
+  const own = spawnSync(process.execPath, [CLI, "responder", MINE.slice(0, 8), "--rechazar", "--json"], {
+    env: { ...ENV, PANEL_PORT: "1", CLAUDE_CODE_SESSION_ID: MINE },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(own.status, 1);
+  assert.equal(
+    JSON.parse(own.stdout).reason,
+    "self_approval",
+    "the session that asks cannot answer its own permission",
+  );
+  // Another session is not refused for that reason (here it is simply not found).
+  const other = spawnSync(process.execPath, [CLI, "responder", "cccccccc", "--aprobar", "--json"], {
+    env: { ...ENV, PANEL_PORT: "1" },
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  assert.equal(JSON.parse(other.stdout).reason, "no_encontrada");
+  fs.rmSync(path.join(ENV.PANEL_DATA_DIR, "jarvis.json"), { force: true });
+});
+
+test("acciones: ayuda lista los siete comandos nuevos", () => {
+  const h = run("ayuda").out;
+  for (const c of ["pendientes", "responder", "enviar", "archivar", "hilo", "nueva", "derivar"])
+    assert.match(h, new RegExp(`\n  ${c} `), c);
+});

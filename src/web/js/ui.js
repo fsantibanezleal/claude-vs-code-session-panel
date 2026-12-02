@@ -169,6 +169,8 @@ export function badges(r, { pin = true } = {}) {
   else if (r.repo_choques?.length)
     h += `<span class="pill esperando" title="Otra sesión abierta edita el mismo repo (${esc(r.repo_choques.map((c) => c.repo).join(", "))}): comparten árbol de trabajo y rama">${icon("branch", { size: 13 })}mismo repo</span>`;
   if (pin && r.pinned) h += `<span class="pill pinned" title="Fijada">${icon("pin", { size: 13 })}fijada</span>`;
+  if (r.incognito)
+    h += `<span class="pill" title="Incógnito: no entra a proyectos ni al escribano; se borra al cerrarla">${icon("incognito", { size: 13 })}incógnito</span>`;
   if (isOther(r))
     h += `<span class="pill" title="${esc(OTHER_NOTICE)}">${icon("terminal", { size: 13 })}otro proceso</span>`;
   if (isPanel(r))

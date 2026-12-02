@@ -31,7 +31,11 @@ test("a proyecto.json holding null does not break the project listing", () => {
   );
   for (const text of ["null", "5", '"x"', "[]"]) {
     fs.writeFileSync(path.join(PROJECTS, "demo", "proyecto.json"), text);
-    assert.deepEqual(readMeta("demo"), { etiquetas: [], historias: [], chats: [] }, `proyecto.json = ${text}`);
+    assert.deepEqual(
+      readMeta("demo"),
+      { etiquetas: [], historias: [], chats: [], hilos: {}, archivado: null, avisos: "normal", perfil: null },
+      `proyecto.json = ${text}`,
+    );
     assert.equal(listProjects([]).projects.length, 1);
   }
 });
@@ -49,6 +53,11 @@ test("writes with a non-string project, file, destination or tags answer ok:fals
     assert.equal(C.archiveThread("proy-ok", v).reason, "no_existe");
     assert.equal(C.releaseReservation(v, "x").reason, "parametros");
     assert.equal(C.setTags(v, []).reason, "parametros");
+    assert.equal(C.setThreadResolved(v, "hilo-uno", true).reason, "parametros");
+    assert.equal(C.setThreadResolved("proy-ok", v, true).reason, "parametros");
+    assert.equal(C.setSettings(v, { avisos: "turnos" }).reason, "parametros");
+    assert.equal(C.saveInstructions(v, "x", null).reason, "parametros");
+    assert.equal(C.saveInstructions("proy-ok", v, null).reason, "parametros");
     assert.equal(C.linkStory(v, "AB#12345").reason, "parametros");
     assert.equal(C.unlinkStory(v, "AB#12345").reason, "parametros");
     assert.equal(C.linkStories(v, [12345]).reason, "parametros");

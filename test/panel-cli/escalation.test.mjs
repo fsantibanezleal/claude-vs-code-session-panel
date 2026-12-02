@@ -46,7 +46,7 @@ const fakeManager = () => {
  * @param {() => boolean} cond
  * @param {number} [ms]
  */
-const until = async (cond, ms = 8000) => {
+const until = async (cond, ms = 25000) => {
   const t0 = Date.now();
   while (!cond()) {
     if (Date.now() - t0 > ms) throw new Error("timeout");

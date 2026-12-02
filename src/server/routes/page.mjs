@@ -1,7 +1,8 @@
 /**
  * Rutas del esqueleto: HTML del panel (con token y configuracion publica), archivos estaticos, /ver y /health.
  *   GET /                 panel HTML (se relee en cada pedido: editarlo no exige reiniciar)
- *   GET /static/<archivo> front (solo nombres simples dentro de static/)
+ *   GET /m                version para el celular (mobile.html + js/mobile.js): sesiones, responder y aprobar
+ *   GET /static/js|css|img/<archivo> front (solo nombres simples dentro de web/js, web/css y web/img)
  *   GET /ver/<ruta>       archivo generado por una sesion (solo los autorizados por resolveServable)
  *   GET /api/config       configuracion publica (perfil, rutas de flujos, interruptores)
  *   GET /health           ok
@@ -19,6 +20,7 @@ import { restartVscode, showVscode, vscodeState } from "../../automation/vscode-
 import { describeConfig, publicConfig, VERSION } from "../../config.mjs";
 import { collectSessions, resolveServable } from "../../sessions/index.mjs";
 import { hasConfiguredRoots, roots } from "../../sessions/workspace.mjs";
+import { isNetworkRequest } from "../lan.mjs";
 
 /** @typedef {import("../http.mjs").Router} Router */
 /** @typedef {import("../http.mjs").Ctx} Ctx */
@@ -26,6 +28,7 @@ import { hasConfiguredRoots, roots } from "../../sessions/workspace.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const WEB = path.resolve(here, "..", "..", "web");
 const HTML = path.join(WEB, "index.html");
+const MOBILE_HTML = path.join(WEB, "mobile.html");
 /** @type {Record<string, string>} */
 const MIME = { ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 /** @type {Record<string, string>} */
@@ -102,6 +105,26 @@ const PAGE_HEADERS = {
  */
 export function register(router, { token }) {
   const page = (/** @type {Ctx} */ c) => {
+    // Phone through the Wi-Fi (lan.mjs marks the requests of the network server): it goes to the phone version unless
+    // it asks for the full one (?completo=1 leaves a session cookie; ?completo=0 deletes it). From the PC never.
+    if (isNetworkRequest(c.req)) {
+      const q = c.query.get("completo");
+      const cookie = String(c.req.headers.cookie ?? "");
+      if (q === "1") c.res.setHeader("set-cookie", "panel_vista=completa; Path=/; SameSite=Strict");
+      else if (
+        q === "0" ||
+        (!/(?:^|;\s*)panel_vista=completa/.test(cookie) &&
+          /Mobi|Android|iPhone|iPad/i.test(String(c.req.headers["user-agent"] ?? "")))
+      ) {
+        // ?chat=<id> (the links Jarvis leaves): on the phone, that conversation.
+        const chat = /^[0-9a-f-]{36}$/i.test(c.query.get("chat") ?? "") ? `#s=${c.query.get("chat")}` : "";
+        c.send(302, "text/plain", "", {
+          location: `/m${chat}`,
+          ...(q === "0" ? { "set-cookie": "panel_vista=; Path=/; Max-Age=0" } : {}),
+        });
+        return;
+      }
+    }
     const cfg = publicConfig();
     let html = fs
       .readFileSync(HTML, "utf8")
@@ -116,6 +139,14 @@ export function register(router, { token }) {
     c.send(200, "text/html; charset=utf-8", html, { "content-security-policy": pageCsp(html), ...PAGE_HEADERS });
   };
   router.get("/", page);
+  // The phone page: same token and public configuration as the panel's, its own script and styles.
+  router.get("/m", (c) => {
+    const html = fs
+      .readFileSync(MOBILE_HTML, "utf8")
+      .replace("{{MONITOR_TOKEN}}", token.value)
+      .replace("{{PANEL_CONFIG}}", attr(JSON.stringify(publicConfig())));
+    c.send(200, "text/html; charset=utf-8", html, { "content-security-policy": pageCsp(html), ...PAGE_HEADERS });
+  });
   router.get("/index.html", page);
   router.get("/health", (c) => c.send(200, "text/plain", "ok"));
   router.get("/api/config", (c) => c.json(200, publicConfig()));
@@ -151,8 +182,8 @@ export function register(router, { token }) {
     c.json(200, await restartVscode({ force: c.body.force === true }));
   });
 
-  // Only simple names inside web/js and web/css: no traversal is expressible.
-  router.get(/^\/static\/(js|css)\/([a-z0-9_-]+\.(?:js|css|svg))$/i, (c) => {
+  // Only simple names inside web/js, web/css and web/img: no traversal is expressible.
+  router.get(/^\/static\/(js|css|img)\/([a-z0-9_-]+\.(?:js|css|svg))$/i, (c) => {
     const file = path.join(WEB, c.params[0].toLowerCase(), c.params[1]);
     if (!fs.existsSync(file)) {
       c.send(404, "text/plain", "no encontrado");

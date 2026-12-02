@@ -84,6 +84,14 @@ node src/cli/sessions.mjs proyectos                         # pseudoproyectos
 node src/cli/sessions.mjs ficha <proyecto> --json           # ficha, bloqueos, reservas e hilos
 node src/cli/sessions.mjs vscode estado                     # mostrar | reiniciar --si [--force]
 node src/cli/sessions.mjs terminar <id>                     # «Terminar» del panel (necesita el panel corriendo)
+# Acciones sobre el panel en marcha (las usa Jarvis; cualquier chat también):
+node src/cli/sessions.mjs pendientes                        # permisos y preguntas que esperan decisión
+node src/cli/sessions.mjs responder <id> --aprobar          # --rechazar | --opcion "<etiqueta>"
+node src/cli/sessions.mjs enviar <id> "texto"               # escribe en un chat abierto (panel o VS Code)
+node src/cli/sessions.mjs archivar <id>                     # --no para desarchivar
+node src/cli/sessions.mjs hilo <proyecto> <hilo> --resuelto # o --reabrir
+node src/cli/sessions.mjs nueva "texto" --cwd <carpeta>     # sesión del panel [--model --effort --modo]
+node src/cli/sessions.mjs derivar "texto" [--lanzar]        # el Jefe: a qué proyecto/hilo/chat va [--opcion N | --todas]
 node src/cli/sessions.mjs ayuda
 ```
 
@@ -112,6 +120,10 @@ Todo es opcional. El archivo vive en `%APPDATA%\claude-session-panel\config.json
 | `escalation.shellCommands`                        | `false`                               | El comando de verificación de una tarea con escalamiento corre **sin shell** (programa + argumentos; `npm` y `npx` funcionan). Con `true` corre por el shell del sistema y se aceptan `&&`, `\|`, `>` y `%VAR%` (también `PANEL_ESCALATION_SHELL=1`). |
 | `cacheTtlMinutes`                                 | `60`                                  | Duración de la caché de Claude Code desde la última respuesta; alimenta «caché vence en N min» y «Costos del mes» (también `PANEL_CACHE_TTL_MIN`).                                                                                                    |
 | `staleHours` / `conflictHours`                    | `3` / `24`                            | Cuándo una sesión pasa a «en pausa» y la ventana para detectar choques.                                                                                                                                                                               |
+| `jefe.enabled`                                    | `false`                               | El **Jefe**: un mensaje libre elige proyecto e hilo y lanza una sesión del panel (también `PANEL_JEFE=1`). Apagado, sus rutas responden 404 y la página no muestra nada. Usa Haiku, como el escribano.                                                |
+| `jarvis.enabled`                                  | `false`                               | **Jarvis**: una sesión del panel (Sonnet) que maneja el panel con la CLI; nunca se acepta sola y todo lo que cambia algo pasa por el permiso normal (también `PANEL_JARVIS=1`; necesita `cliSessions`).                                               |
+| `voice.enabled`                                   | `false`                               | **Voz con Jarvis** en el PC: dictado y respuestas en voz alta (también `PANEL_VOICE=1`; necesita `jarvis.enabled`). El dictado lo hace el navegador: el audio va a **Google (Chrome) o Microsoft (Edge)**. No funciona en el celular.                 |
+| `voice.approvals`                                 | `false`                               | Contestar por voz los permisos y preguntas de Jarvis (también `PANEL_VOICE_APPROVALS=1`; necesita `voice.enabled`). La respuesta viaja con el id de lo que se preguntó: si la pregunta cambió, no se responde.                                        |
 | `locale`                                          | `es-CL`                               | Formato de números y fechas (etiqueta BCP 47, p. ej. `es-ES` o `en-US`; también `PANEL_LOCALE`). Las horas se muestran siempre en la zona horaria del equipo.                                                                                         |
 
 Para ver la configuración efectiva: <http://127.0.0.1:7820/api/diagnostico>.
@@ -123,10 +135,17 @@ Para ver la configuración efectiva: <http://127.0.0.1:7820/api/diagnostico>.
 ## Seguridad y privacidad
 
 - Solo escucha en `127.0.0.1` y exige `Host: 127.0.0.1|localhost` (protección contra DNS rebinding).
+- Excepción opcional, apagada por defecto: **Ajustes › Celular** lo abre también en la IP privada del Wi-Fi de casa. Ahí
+  cada pedido, también las lecturas, exige un dispositivo emparejado con un QR de un solo uso (vence en 5 min; cookie
+  HttpOnly y SameSite=Strict de 90 días, se guarda solo su hash; revocable). Emparejar y prender o apagar solo se hace
+  desde el PC. Va sin cifrar (HTTP): úsalo en una red de confianza, no en la de una oficina ni en una pública.
 - Toda escritura (POST) exige un token aleatorio por arranque que solo va dentro del HTML del panel. Un POST que viene
   de otro sitio (`Origin` distinto del panel, o `Sec-Fetch-Site: cross-site` / `same-site`) se rechaza con 403 antes de
   leer el cuerpo, aunque traiga el token.
 - El comando de verificación de una tarea con escalamiento corre sin shell, salvo que actives `escalation.shellCommands`.
+- El Jefe, Jarvis y la voz vienen **apagados**. Jarvis nunca se acepta solo (ni con su casilla ni con el interruptor global)
+  y su CLI no responde sus propios permisos. La voz usa el dictado del navegador: **el audio va a Google (Chrome) o a
+  Microsoft (Edge)**; el manos libres tiene su propio interruptor y la voz no corre en el celular.
 - **No lo expongas en la red ni lo montes como servidor compartido**: lee todas tus transcripciones. Cada persona
   lo instala en su equipo.
 - Nunca abre los `*.key` de `~/.claude/sessions` ni sirve archivos con pinta de secreto (`.env`, `*token*`, `*.pem`…).

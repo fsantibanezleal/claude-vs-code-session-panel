@@ -323,7 +323,7 @@ export async function terminarSesion(r, { cerrar = true, follow = null } = {}) {
           ? `conversación integrada: ${ficha}`
           : "sin proyecto: no se guardó en ninguna ficha";
     toast(`${cierre ? `${cierre}; ` : ""}${guardado}.`, cierre.startsWith("Pestaña NO") ? "alert" : "check");
-    if (follow) openNext(st, r, follow);
+    if (follow) await openNext(st, r, follow);
   } finally {
     enCurso.delete(r.session_id);
     refresh(true);
@@ -332,18 +332,27 @@ export async function terminarSesion(r, { cerrar = true, follow = null } = {}) {
 
 /**
  * The message of the new session after "Seguir desde la ficha": the thread's, or resuming the project when it has no thread.
+ * With `parent` it ends in "Continúa la sesión <8>": with that mark the panel recognises the new session and copies the
+ * attributes of the previous one to it (note, pin, auto-accept, title, project and thread; src/projects/inheritance.mjs).
  * @param {Pick<FinishJob, "modo" | "project" | "hilo" | "hiloFile">} st
+ * @param {string | null} [parent] the session id the new one continues
  */
-export function nextPrompt(st) {
+export function nextPrompt(st, parent = null) {
   const sep = String(CFG.flujos_dir ?? "").includes("\\") ? "\\" : "/";
   const ficha = `${CFG.flujos_dir}${sep}${st.project}${sep}ficha.md`;
+  const ins = ` Si existe instrucciones.md en la carpeta del proyecto, síguelo. Antes de proponer, revisa «No repetir» y «Errores y lo que se probó».${parent ? ` (Continúa la sesión ${parent.slice(0, 8)}.)` : ""}`;
   if (st.modo === "hilo" && st.hilo)
-    return `Proyecto ${st.project}, sigo el hilo ${st.hilo}. Lee la ficha (${ficha}) y hilos/${st.hiloFile ?? `${st.hilo}.md`}. Vengo de una sesión anterior que se cerró para no reescribir su caché: retoma desde lo que dicen la ficha y el hilo.`;
-  return `Proyecto ${st.project}. Lee la ficha (${ficha}) y dime en qué estamos y qué sigue.`;
+    return `Proyecto ${st.project}, sigo el hilo ${st.hilo}. Lee la ficha (${ficha}) y hilos/${st.hiloFile ?? `${st.hilo}.md`}. Vengo de una sesión anterior que se cerró para no reescribir su caché: retoma desde lo que dicen la ficha y el hilo.${ins}`;
+  return `Proyecto ${st.project}. Lee la ficha (${ficha}) y dime en qué estamos y qué sigue.${ins}`;
 }
 /** @param {FinishJob} st @param {SessionRow} r @param {"cli" | "vscode"} follow */
-function openNext(st, r, follow) {
-  const prompt = nextPrompt(st);
+async function openNext(st, r, follow) {
+  const h = await post("/api/herencia", {
+    parent: r.session_id,
+    project: st.project ?? null,
+    hilo: st.modo === "hilo" ? (st.hilo ?? null) : null,
+  });
+  const prompt = nextPrompt(st, h.ok ? r.session_id : null);
   if (follow === "cli") newWithText({ prompt, cwd: r.cwd ?? "" });
   else
     openVs(

@@ -823,6 +823,19 @@ export function runChecks(opts) {
     R15() {
       const src = sourceFiles();
       let n = 0;
+      // uncaughtException is process-wide: a module that creates a server is covered when it registers the handler
+      // itself or a module that registers it imports it directly (the entry that starts every server of the process).
+      const handlerFiles = src.filter((s) => /process\.on\(\s*["']uncaughtException["']/.test(s.text));
+      /** @param {string} file */
+      const importedByHandler = (file) => {
+        const base = path.posix.basename(file.replace(/\\/g, "/"));
+        return handlerFiles.some(
+          (h) =>
+            h.file !== file &&
+            new RegExp(`from\\s+["'][^"']*/${base.replace(/\./g, "\\.")}["']`).test(h.text) &&
+            path.posix.dirname(h.file.replace(/\\/g, "/")) === path.posix.dirname(file.replace(/\\/g, "/")),
+        );
+      };
       for (const s of src) {
         n++;
         const clean = s.text
@@ -861,7 +874,7 @@ export function runChecks(opts) {
               id: `${s.file}:createReadStream`,
             });
         });
-        if (/\bcreateServer\(/.test(clean) && !/uncaughtException/.test(clean))
+        if (/\bcreateServer\(/.test(clean) && !/uncaughtException/.test(clean) && !importedByHandler(s.file))
           add("R15", "fail", `${s.file}: a server with no uncaughtException handler (log and exit cleanly)`, {
             file: s.file,
             id: `${s.file}:uncaughtException`,

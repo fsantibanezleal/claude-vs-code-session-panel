@@ -1,5 +1,5 @@
 /**
- * Pseudoproyectos — escrituras. Cada funcion escribe en disco y llama a recordChange() (historial.mjs), que deja
+ * Pseudoproyectos — escrituras. Cada funcion escribe en disco y llama a recordChange() (history.mjs), que deja
  * un commit con el actor (panel | escriba | chat | sistema), la accion, el proyecto y el hilo.
  *
  * Funciones (todas devuelven { ok, reason?, ... }):
@@ -11,9 +11,13 @@
  *   releaseReservation(project, line)                       quita una linea de "En curso / reservas"
  *   writeThreadByScribe(project, file, markdown, detalle)  escritura del escribano
  *   writeCardByScribe(project, markdown, detalle)       ficha consolidada por el escribano («Terminar sesion»)
+ *   writeFilesByScribe(project, archivos, accion, detalle)  varios archivos del proyecto en un solo commit («sueltos»)
  *   restoreVersion(hash, archivo)                            vuelve una ficha, un hilo o proyecto.json a su version de un commit
  *   setTags(project, etiquetas)                    proyecto.json: reemplaza las etiquetas
  *   linkStory(project, id, info) / unlinkStory(project, id)   proyecto.json: historias de usuario (AB#)
+ *   setThreadResolved(project, hilo, resolved)          proyecto.json: marks a thread resolved or reopens it
+ *   setSettings(project, { archivado, avisos, perfil }) proyecto.json: archive, alerts and default profile
+ *   saveInstructions(project, markdown, mtime)          instrucciones.md: the project's fixed rules
  * El ultimo argumento opcional { actor } cambia el autor registrado (por defecto "panel").
  */
 import fs from "node:fs";
@@ -21,8 +25,10 @@ import path from "node:path";
 import { localDay } from "../sessions/text.mjs";
 import { contentAt, recordChange } from "./history.mjs";
 import {
+  ALERT_MODES,
   assignmentMap,
   cells,
+  INSTRUCTIONS_FILE,
   LIMITS,
   META_FILE,
   norm,
@@ -413,11 +419,17 @@ export function releaseReservation(project, line, { actor = "panel" } = {}) {
 const metaPath = (project) => path.join(PROJECTS_DIR, project, META_FILE);
 /**
  * @param {string} project
- * @param {{ etiquetas?: string[], historias?: import("./model.mjs").StoryLink[], chats?: import("./model.mjs").ChatAssignment[] }} meta
+ * @param {Partial<import("./model.mjs").ProjectMeta>} meta
  */
 function writeMeta(project, meta) {
   const p = metaPath(project);
+  /** @type {Record<string, unknown>} */
   const out = { etiquetas: meta.etiquetas ?? [], historias: meta.historias ?? [], chats: meta.chats ?? [] };
+  // Optional fields: written only when they hold a value (proyecto.json stays as it was if they are not used).
+  if (meta.hilos && Object.keys(meta.hilos).length) out.hilos = meta.hilos;
+  if (meta.archivado) out.archivado = meta.archivado;
+  if (meta.avisos && meta.avisos !== "normal") out.avisos = meta.avisos;
+  if (meta.perfil) out.perfil = meta.perfil;
   fs.writeFileSync(p, `${JSON.stringify(out, null, 2)}\n`, "utf8");
   return p;
 }
@@ -649,6 +661,34 @@ export function writeCardByScribe(project, markdown, detalle = "") {
 }
 
 /**
+ * Escritura del escribano en varios archivos del proyecto en un solo commit («sueltos» y aprendizajes). Solo la ficha,
+ * instrucciones.md y archivos de hilos/ con un nombre simple; lo demas se ignora.
+ * @param {unknown} project
+ * @param {{ rel: string, text: string }[]} files
+ * @param {string} accion the action recorded in the history
+ * @param {string} [detalle]
+ * @returns {{ ok: false, reason: string } | { ok: true, paths: string[] }}
+ */
+export function writeFilesByScribe(project, files, accion, detalle = "") {
+  if (typeof project !== "string" || !SLUG.test(project) || project.startsWith("."))
+    return { ok: false, reason: "parametros" };
+  const base = path.resolve(PROJECTS_DIR, project);
+  /** @type {string[]} */
+  const paths = [];
+  for (const { rel, text } of files) {
+    const m = rel.match(/^(?:ficha\.md|instrucciones\.md|hilos\/(\S+\.md))$/);
+    if (!m || (m[1] !== undefined && !THREAD_FILE.test(m[1]))) continue;
+    const p = path.resolve(base, ...rel.split("/"));
+    if (path.relative(base, p).startsWith("..")) continue;
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, text, "utf8");
+    paths.push(p);
+  }
+  if (paths.length) recordChange({ accion, actor: "escriba", proyecto: project, detalle, rutas: paths });
+  return { ok: true, paths };
+}
+
+/**
  * Restaura una ficha o un hilo a su contenido en un commit (queda como un cambio nuevo, no reescribe la historia).
  * @param {unknown} hash
  * @param {unknown} archivo
@@ -656,7 +696,7 @@ export function writeCardByScribe(project, markdown, detalle = "") {
  */
 export async function restoreVersion(hash, archivo, { actor = "panel" } = {}) {
   if (typeof archivo !== "string") return { ok: false, reason: "ruta" };
-  const m = archivo.match(/^([\w.-]+)\/(ficha\.md|proyecto\.json|hilos\/[\w.-]+\.md)$/);
+  const m = archivo.match(/^([\w.-]+)\/(ficha\.md|proyecto\.json|instrucciones\.md|hilos\/[\w.-]+\.md)$/);
   if (!m || m[1].startsWith(".")) return { ok: false, reason: "ruta" };
   if (!fs.existsSync(fichaPath(m[1]))) return { ok: false, reason: "proyecto_no_existe" };
   const text = await contentAt(hash, archivo);
@@ -677,4 +717,114 @@ export async function restoreVersion(hash, archivo, { actor = "panel" } = {}) {
     rutas,
   });
   return { ok: true, chars: text.length, archivo };
+}
+
+// ---------- thread state, settings and instructions (Projects v2) ----------
+const nowIso = () => new Date().toISOString();
+/**
+ * A request value that names a project or a thread: plain text, no folder part, no leading dot ("..", ".hidden").
+ * @param {unknown} v
+ * @returns {v is string}
+ */
+const isPlainName = (v) => typeof v === "string" && SLUG.test(v) && !v.startsWith(".");
+
+/**
+ * Marks a thread resolved (resolved = true) or reopens it (false). See thread-states.mjs.
+ * @param {unknown} project
+ * @param {unknown} hilo
+ * @param {unknown} resolved
+ * @param {{ actor?: string }} [opts]
+ */
+export function setThreadResolved(project, hilo, resolved, { actor = "panel" } = {}) {
+  if (!isPlainName(project) || !isPlainName(hilo)) return { ok: false, reason: "parametros" };
+  if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
+  const meta = readMeta(project);
+  const prev = meta.hilos[hilo];
+  const hilos = { ...meta.hilos };
+  if (resolved) hilos[hilo] = { resuelto: nowIso(), reabierto: null };
+  else if (prev?.resuelto || resolved === false) hilos[hilo] = { resuelto: null, reabierto: nowIso() };
+  const p = writeMeta(project, { ...meta, hilos });
+  recordChange({
+    accion: resolved ? "resolver_hilo" : "reabrir_hilo",
+    actor,
+    proyecto: project,
+    hilo,
+    detalle: hilo,
+    rutas: [p],
+  });
+  return { ok: true, hilo, resuelto: !!resolved };
+}
+
+/**
+ * Project settings. Only the keys present change: archivado (bool), avisos (ALERT_MODES), perfil (an id or null).
+ * @param {unknown} project
+ * @param {unknown} [changes]
+ * @param {{ actor?: string }} [opts]
+ */
+export function setSettings(project, changes = {}, { actor = "panel" } = {}) {
+  if (!isPlainName(project) || typeof changes !== "object" || changes === null)
+    return { ok: false, reason: "parametros" };
+  if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
+  const want = /** @type {Record<string, unknown>} */ (changes);
+  const meta = readMeta(project);
+  const next = { ...meta };
+  /** @type {string[]} */
+  const detail = [];
+  if ("archivado" in want) {
+    next.archivado = want.archivado ? (meta.archivado ?? hoy()) : null;
+    detail.push(want.archivado ? "archivado" : "desarchivado");
+  }
+  if ("avisos" in want) {
+    const mode = ALERT_MODES.find((a) => a === want.avisos);
+    if (!mode) return { ok: false, reason: "avisos" };
+    next.avisos = mode;
+    detail.push(`avisos ${mode}`);
+  }
+  if ("perfil" in want) {
+    const profile = want.perfil;
+    if (profile !== null && !(typeof profile === "string" && /^[a-z]{2,20}$/.test(profile)))
+      return { ok: false, reason: "perfil" };
+    next.perfil = profile || null;
+    detail.push(`perfil ${profile || "automático"}`);
+  }
+  if (!detail.length) return { ok: true, sin_cambios: true };
+  const p = writeMeta(project, next);
+  recordChange({ accion: "ajustes", actor, proyecto: project, detalle: detail.join(" · "), rutas: [p] });
+  return { ok: true, archivado: next.archivado, avisos: next.avisos, perfil: next.perfil };
+}
+
+/**
+ * Saves instrucciones.md if nobody changed it since `mtime` (null = it did not exist). Empty text deletes it.
+ * @param {unknown} project
+ * @param {unknown} markdown
+ * @param {unknown} [mtime]
+ * @param {{ actor?: string }} [opts]
+ */
+export function saveInstructions(project, markdown, mtime = null, { actor = "panel" } = {}) {
+  if (!isPlainName(project) || typeof markdown !== "string") return { ok: false, reason: "parametros" };
+  if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
+  const text = markdown.replace(/\r/g, "");
+  if (text.length > LIMITS.instrucciones) return { ok: false, reason: "muy_largo", max: LIMITS.instrucciones };
+  const p = path.join(PROJECTS_DIR, project, INSTRUCTIONS_FILE);
+  /** @type {string | null} */
+  let cur = null;
+  try {
+    cur = fs.statSync(p).mtime.toISOString();
+  } catch {}
+  if (cur !== (mtime ?? null)) return { ok: false, reason: "cambio_en_disco", mtime: cur };
+  if (!text.trim()) {
+    if (!cur) return { ok: true, sin_cambios: true };
+    fs.rmSync(p);
+    recordChange({ accion: "instrucciones", actor, proyecto: project, detalle: "borradas", rutas: [p] });
+    return { ok: true, borrado: true };
+  }
+  fs.writeFileSync(p, text.endsWith("\n") ? text : `${text}\n`, "utf8");
+  recordChange({
+    accion: "instrucciones",
+    actor,
+    proyecto: project,
+    detalle: `${text.length} caracteres`,
+    rutas: [p],
+  });
+  return { ok: true, chars: text.length, mtime: fs.statSync(p).mtime.toISOString() };
 }
