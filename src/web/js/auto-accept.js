@@ -30,7 +30,7 @@ const REASON = {
 };
 
 /** @type {AutoAcceptStatus} */
-let state = { available: false, running: false, all: false, sessions: [], events: [], open: [] };
+let state = { available: false, keyboard: false, running: false, all: false, sessions: [], events: [], open: [] };
 /** @type {(id: string) => string} */
 let titleOf = (id) => id.slice(0, 8);
 let primed = false;
@@ -66,9 +66,13 @@ function paint() {
     .slice(0, 6)
     .map((e) => `${titleOf(e.session_id)}: ${outcomeText(e)}`)
     .join("\n");
+  // Which sessions the switch reaches: VS Code tabs need Windows and the keyboard on; the panel's own sessions do not.
+  const scope = state.keyboard
+    ? "todas las sesiones"
+    : "las sesiones del panel (las de VS Code necesitan keyboard: true)";
   btn.title = !state.available
-    ? "La aceptación automática necesita Windows y keyboard: true en config.json."
-    : `${state.all ? "Aceptación automática ACTIVA para todas las sesiones de VS Code (clic para apagar)." : "Aceptar automáticamente los permisos de TODAS las sesiones de VS Code (clic para activar)."}` +
+    ? "La aceptación automática necesita Windows y keyboard: true en config.json, o las sesiones del panel (cliSessions)."
+    : `${state.all ? `Aceptación automática ACTIVA para ${scope} (clic para apagar).` : `Aceptar automáticamente los permisos de ${scope} (clic para activar).`}` +
       `\nPor sesión: el botón del rayo en cada una. Las preguntas con opciones nunca se responden solas.` +
       (recent ? `\n\nÚltimos:\n${recent}` : "");
 }

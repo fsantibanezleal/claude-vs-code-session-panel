@@ -137,7 +137,7 @@ const freePort = () =>
  * The fields of the JSON answers the probes read; every one is optional because a probe also checks error answers.
  * @typedef {{ escriba?: boolean, teclado?: boolean, sesiones_cli?: boolean, roots?: unknown[], cli_sessions?: unknown,
  *   claude_home?: string, data_dir?: string, mes?: string, total_usd?: number, llamadas?: number,
- *   sessions?: { session_id: string, motor?: string | null, cache?: { ctx: number } | null }[], turns?: unknown[], note?: string, available?: boolean, all?: boolean,
+ *   sessions?: { session_id: string, motor?: string | null, cache?: { ctx: number } | null }[], turns?: unknown[], note?: string, available?: boolean, keyboard?: boolean, all?: boolean,
  *   ok?: boolean, reason?: string, choques?: unknown[], otras?: unknown[] }} ResponseJson
  * @typedef {{ status: number, ms: number, headers?: import("node:http").IncomingHttpHeaders, type?: string, text?: string,
  *   json?: ResponseJson | null, error?: string }} Res
@@ -395,9 +395,9 @@ async function probe(port) {
   // VS Code automation and auto-accept with the keyboard off: switches answer, nothing reaches the UI worker.
   const aa = await request(port, { url: "/api/autoaccept" });
   record(
-    "GET /api/autoaccept reports it unavailable with the keyboard off",
+    "GET /api/autoaccept: keyboard off (VS Code tabs not covered), the switch still acts on panel sessions",
     aa,
-    isJson(aa) && aa.json.available === false && aa.json.all === false,
+    isJson(aa) && aa.json.keyboard === false && aa.json.available === true && aa.json.all === false,
   );
   const aaSet = await request(port, {
     method: "POST",

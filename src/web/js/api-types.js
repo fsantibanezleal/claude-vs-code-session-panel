@@ -254,7 +254,8 @@
 /**
  * GET and POST /api/autoaccept (src/automation/auto-accept.mjs autoAcceptStatus).
  * @typedef {object} AutoAcceptStatus
- * @property {boolean} available
+ * @property {boolean} available the global switch acts on something (VS Code tabs or the panel's own sessions)
+ * @property {boolean} keyboard VS Code tabs are covered (Windows and keyboard on)
  * @property {boolean} running
  * @property {boolean} all
  * @property {string[]} sessions

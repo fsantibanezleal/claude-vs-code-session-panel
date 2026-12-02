@@ -13,7 +13,7 @@
  * createAutoAccepter(deps) holds the logic with injected I/O (unit tested); startAutoAccept() wires the real
  * registry, database flags and UI worker.
  */
-import { KEYBOARD_ON, VSCODE } from "../config.mjs";
+import { CLI_SESSIONS, KEYBOARD_ON, VSCODE } from "../config.mjs";
 import { errorMessage } from "../errors.mjs";
 import { openSessionsDb, pendingRequest, readLiveRegistry, sessionRow } from "../sessions/index.mjs";
 import { log, request } from "./ui-worker.mjs";
@@ -358,7 +358,10 @@ export function autoAcceptStatus({ limit = 50 } = {}) {
     .sort((x, y) => y.at.localeCompare(x.at))
     .slice(0, limit);
   return {
-    available: KEYBOARD_ON,
+    // The global switch acts on VS Code tabs (UI automation: Windows and the keyboard on) and on the panel's own
+    // sessions (no UI needed): it is usable when either is; `keyboard` says whether VS Code tabs are covered.
+    available: KEYBOARD_ON || CLI_SESSIONS.on,
+    keyboard: KEYBOARD_ON,
     running: !!timer,
     all: flags.all,
     sessions: [...flags.sessions],
