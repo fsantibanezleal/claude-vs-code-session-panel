@@ -185,6 +185,11 @@ message --> POST /api/jefe --> router.mjs: catalog of projects + hints + one que
 - **Never auto-accepted**: `automation/auto-accept.mjs` `isAutoAccepted` and the manager's `accepts` return false for the Jarvis
   session whatever the flag or the global switch say; the status never lists it; `POST /api/sesiones/<id>/meta` refuses
   `auto_accept`, `/permiso` refuses "do not ask again" and `/motor` refuses `acceptEdits` and `bypassPermissions` for it.
+  "Conversación nueva" (`resetJarvis`) first writes the old id into `anteriores` of `jarvis.json` (at most 20) and then ends the
+  old process (`sleep` with `force`), so a process that still carries Jarvis's instructions is never seen as an ordinary
+  session; `isJarvisSession` also answers true for those ids. While `jarvis.json` exists but cannot be read, the state is
+  unknown, and a session whose first prompt is the Jarvis prompt is treated as Jarvis (never auto-accepted); a missing
+  file is a known state (no Jarvis yet).
 - **Voice** (`web/js/voice.js` pure, `voice-pc.js` the microphone and the speakers): the browser's own dictation and voice, so
   the audio goes to Google (Chrome) or Microsoft (Edge). It needs a secure context, which the phone page never has, and the phone
   page does not import it. Hands-free is a second switch with a visible bubble. Answering by voice sends `por_voz: true` and the
