@@ -30,6 +30,14 @@ Then open the panel from the "Claude Session Panel" shortcut (Desktop or Start m
 session does not stop it. `ClaudeSessionPanel.cmd stop` stops it; `scripts\panel.ps1 -Action Install` also starts it at
 every logon.
 
+Start the panel from a normal console. From an elevated (administrator) console, `scripts\panel.ps1 -Action
+Start|Restart` starts it through the scheduled task instead (the task runs with `RunLevel Limited`, without elevation),
+because a panel started elevated opens VS Code, the panel's own `claude` sessions and their terminals elevated too. With
+no task installed, or with `-Port` or `-Config` (the task cannot carry them), it warns in red and starts the panel
+anyway. The panel also warns at startup and `/api/diagnostico` reports `"elevated": true`. The VS Code restart
+(`vscode-rescue.ps1 -Action Restart`) opens VS Code through `explorer.exe` when its own process is elevated, so VS Code
+comes back without elevation; its output says so (`elevado`, `abierto_sin_elevar`). See `known-issues.md`.
+
 `bootstrap.ps1` reports each check as OK, WARN (works, with a limitation), MISS (blocks) or INFO (optional integration
 absent), and exits 1 when a required tool is missing or a validation step fails. `npm test` takes a few minutes
 because the projects-history tests run git for every write; `-SkipTests` skips the validation.

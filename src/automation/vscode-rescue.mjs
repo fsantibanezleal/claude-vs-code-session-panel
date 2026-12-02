@@ -32,8 +32,11 @@ export const VSCODE_ON = process.platform === "win32";
  */
 /**
  * What the script prints: the state, plus the fields of each action (hechos, cerrados, quedan, abierto, reason...).
+ * A restart also says whether the script ran elevated (`elevado`) and whether it opened VS Code through explorer.exe
+ * to leave it without elevation (`abierto_sin_elevar`; upstream 302baab).
  * @typedef {{ ok?: boolean, reason?: string, detail?: string, procesos?: number, ventanas?: RawWindow | RawWindow[] | null,
- *   hechos?: string[], cerrados?: number, quedan?: number, abierto?: boolean }} RawState
+ *   hechos?: string[], cerrados?: number, quedan?: number, abierto?: boolean, elevado?: boolean,
+ *   abierto_sin_elevar?: boolean }} RawState
  */
 /** @typedef {"sin_vscode" | "ok" | "minimizada" | "oculta" | "otro_escritorio" | "fantasma"} Diagnosis */
 /** @typedef {{ titulo: string, pid: number, visible: boolean, minimizada: boolean, fuera_pantalla: boolean, cloaked: boolean, sana: boolean }} VsWindow One window with its verdict (`sana` = visible, on screen, not minimized). */

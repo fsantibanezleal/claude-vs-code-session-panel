@@ -74,6 +74,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   confirmation.
 - A panel approval is bound to the request you reviewed (`expect`): refused when the session moved on to another prompt.
 - Clicks land on target on scaled displays (the automation is DPI aware).
+- VS Code was reopened as "[Administrator]" after "Reiniciar VS Code" when the panel ran elevated (started from an
+  administrator console, for example a terminal of an elevated VS Code): `Start-Process` inherited the elevation and the
+  cycle repeated. `vscode-rescue.ps1` now opens VS Code through `explorer.exe` (the normal token of the session) when
+  it is elevated, `panel.ps1 Start/Restart` from an elevated console starts the panel through the scheduled task
+  (RunLevel Limited), and the panel warns at startup and in `/api/diagnostico` (`elevated`). One case stays open: with
+  the panel elevated and VS Code closed, opening a chat from the panel can still start VS Code elevated (known issues)
+  (upstream 302baab, 5bc38ec).
 
 ### Changed
 

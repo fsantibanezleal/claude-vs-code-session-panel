@@ -89,12 +89,44 @@ function Invoke-LogRotation([string]$file) {
     }
 }
 
+function Test-Elevated {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    return ([Security.Principal.WindowsPrincipal]::new($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# How an elevated console starts the panel: "task" through the scheduled task (RunLevel Limited, so it runs without
+# elevation), "warn" directly with a red warning (no task, or a port or config was given that the task cannot carry).
+# A console that is not elevated always starts it directly.
+function Get-StartPlan([bool]$Elevated, [bool]$TaskInstalled, [bool]$HasOverrides) {
+    if (-not $Elevated) { return "direct" }
+    if ($TaskInstalled -and -not $HasOverrides) { return "task" }
+    return "warn"
+}
+
 function Start-Panel {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'Internal helper of a command-line script: the -Action argument is the explicit request.')]
     param()
     $existing = Get-ListenerPid
     if ($existing) { Write-Host ("  el panel ya estaba arriba en {0} (PID {1})" -f $url, $existing) -ForegroundColor Yellow; return }
     if (-not (Test-Path -LiteralPath $server)) { throw "Falta $server." }
+    # Desde una consola de administrador, el panel heredaria la elevacion y con el todo lo que abre: VS Code
+    # ("Reiniciar"), las sesiones claude del panel y sus terminales. Se arranca con la tarea programada (RunLevel
+    # Limited), que corre sin elevar.
+    $elevated = Test-Elevated
+    $taskInstalled = $elevated -and [bool](Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)
+    $plan = Get-StartPlan $elevated $taskInstalled ([bool]($passPort -or $Config))
+    if ($plan -eq "task") {
+        Write-Host "  consola de administrador: arranco el panel con la tarea programada, sin elevar" -ForegroundColor Yellow
+        Start-ScheduledTask -TaskName $taskName
+        $found = $null
+        for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Milliseconds 250; $found = Get-ListenerPid; if ($found) { break } }
+        if ($found) { Write-Host ("  panel arriba en {0} (PID {1})" -f $url, $found) -ForegroundColor Green }
+        else { Write-Host ("  la tarea no levanto el panel. Revisa {0}" -f $logDir) -ForegroundColor Red }
+        return
+    }
+    if ($plan -eq "warn") {
+        Write-Host "  ATENCION: esta consola es de administrador y el panel arrancara elevado (VS Code y claude abiertos desde el tambien). Instala la tarea (-Action Install) o usa una consola normal." -ForegroundColor Red
+    }
     $nodePath = Resolve-NodePath
     $stdout = Join-Path $logDir ("panel-{0}.out.log" -f $Port)
     $stderr = Join-Path $logDir ("panel-{0}.err.log" -f $Port)
