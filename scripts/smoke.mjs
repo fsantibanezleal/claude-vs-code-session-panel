@@ -138,7 +138,9 @@ const freePort = () =>
  * @typedef {{ escriba?: boolean, teclado?: boolean, sesiones_cli?: boolean, roots?: unknown[], cli_sessions?: unknown,
  *   claude_home?: string, data_dir?: string, mes?: string, total_usd?: number, llamadas?: number,
  *   sessions?: { session_id: string, motor?: string | null, cache?: { ctx: number } | null }[], turns?: unknown[], note?: string, available?: boolean, keyboard?: boolean, all?: boolean,
- *   ok?: boolean, reason?: string, choques?: unknown[], otras?: unknown[] }} ResponseJson
+ *   ok?: boolean, reason?: string, choques?: unknown[], otras?: unknown[], text?: string, marca?: string,
+ *   proyectos?: Record<string, unknown>, projects?: { slug: string, avisos?: string, perfil?: string | null,
+ *   hilos?: { overview?: { estado?: string } }[], instrucciones?: Record<string, unknown> }[] }} ResponseJson
  * @typedef {{ status: number, ms: number, headers?: import("node:http").IncomingHttpHeaders, type?: string, text?: string,
  *   json?: ResponseJson | null, error?: string }} Res
  * @param {number} port @param {Req} [opts] @returns {Promise<Res>}
@@ -486,6 +488,89 @@ async function probe(port) {
     );
   }
 
+  // Projects v2 (upstream 03d684c, 302baab): a project with a thread, its instructions, settings, thread state, costs,
+  // alerts and the inheritance registration, over the real routes (the project history is off in this run).
+  /**
+   * @param {string} url
+   * @param {unknown} body
+   */
+  const postJson = (url, body) => request(port, { method: "POST", url, headers: auth, body: JSON.stringify(body) });
+  const mkProject = await postJson("/api/flujos/proyecto", { slug: "smoke_v2", title: "Smoke v2", objetivo: "probar" });
+  const mkThread = await postJson("/api/flujos/hilo", { project: "smoke_v2", name: "uno", objetivo: "x" });
+  record(
+    "Projects v2: a project and a thread are created for the probes",
+    mkThread,
+    (isJson(mkProject) && mkProject.json.ok === true && isJson(mkThread) && mkThread.json.ok === true) ||
+      `${mkProject.text?.slice(0, 80)} ${mkThread.text?.slice(0, 80)}`,
+  );
+  const saveIns = await postJson("/api/flujos/instrucciones", {
+    project: "smoke_v2",
+    markdown: "- regla\n",
+    mtime: null,
+  });
+  const readIns = await request(port, { url: "/api/flujos/texto?project=smoke_v2&file=%40instrucciones" });
+  record(
+    "POST /api/flujos/instrucciones saves instrucciones.md and GET /api/flujos/texto reads it (@instrucciones)",
+    readIns,
+    (isJson(saveIns) && saveIns.json.ok === true && isJson(readIns) && readIns.json.text === "- regla\n") ||
+      `${saveIns.text?.slice(0, 80)} ${readIns.text?.slice(0, 80)}`,
+  );
+  const settings = await postJson("/api/flujos/ajustes", {
+    project: "smoke_v2",
+    avisos: "solo_input",
+    perfil: "mecanica",
+  });
+  const resolved = await postJson("/api/flujos/hilo/estado", { project: "smoke_v2", hilo: "uno", resuelto: true });
+  const listing = await request(port, { url: "/api/flujos" });
+  const v2 = listing.json?.projects?.find((/** @type {{ slug: string }} */ x) => x.slug === "smoke_v2");
+  record(
+    "GET /api/flujos adds thread states, settings and instructions (without their text); a resolved thread shows as such",
+    listing,
+    (isJson(settings) &&
+      settings.json.ok === true &&
+      isJson(resolved) &&
+      resolved.json.ok === true &&
+      v2?.hilos?.[0]?.overview?.estado === "resuelto" &&
+      v2?.avisos === "solo_input" &&
+      v2?.perfil === "mecanica" &&
+      v2?.instrucciones?.exists === true &&
+      !("markdown" in v2.instrucciones)) ||
+      JSON.stringify(v2)?.slice(0, 200),
+  );
+  await postJson("/api/flujos/hilo/estado", { project: "smoke_v2", hilo: "uno", resuelto: false });
+  const monthNow = new Date().toISOString().slice(0, 7);
+  const projectCosts = await request(port, { url: `/api/flujos/costos?mes=${monthNow}` });
+  record(
+    "GET /api/flujos/costos answers the month per project",
+    projectCosts,
+    (isJson(projectCosts) && projectCosts.json.ok === true && typeof projectCosts.json.proyectos === "object") ||
+      projectCosts.text?.slice(0, 120),
+  );
+  const badProjectMonth = await request(port, { url: "/api/flujos/costos?mes=junio" });
+  record(
+    "GET /api/flujos/costos with a bad month is a 400 with a fixed reason",
+    badProjectMonth,
+    (badProjectMonth.status === 400 && badProjectMonth.json?.reason === "mes inválido") ||
+      badProjectMonth.text?.slice(0, 120),
+  );
+  const alerts = await request(port, { url: "/api/flujos/avisos" });
+  record(
+    "GET /api/flujos/avisos lists the sessions of projects with their own alerts",
+    alerts,
+    isJson(alerts) && !Array.isArray(alerts.json),
+  );
+  const inherit = await postJson("/api/herencia", { parent: sid, project: "smoke_v2", hilo: "uno" });
+  const inherited = await request(port, { url: "/api/herencia" });
+  record(
+    "POST /api/herencia registers a continued session and GET /api/herencia answers",
+    inherited,
+    (isJson(inherit) &&
+      inherit.json.ok === true &&
+      inherit.json.marca === `Continúa la sesión ${sid.slice(0, 8)}` &&
+      isJson(inherited)) ||
+      inherit.text?.slice(0, 120),
+  );
+
   // Adversarial input: always a 4xx (or a refusal), never a 500 or a hang.
   const metaUrl = `/api/sesiones/${sid}/meta`;
   /** @type {Array<[string, Req, (r: Res) => boolean]>} */
@@ -549,6 +634,51 @@ async function probe(port) {
         url: "/api/revelar",
         headers: auth,
         body: JSON.stringify({ path: path.join(tmp, "missing.txt") }),
+      },
+      (r) => isJson(r) && r.json.ok === false,
+    ],
+    [
+      "instructions refuse a traversal project",
+      {
+        method: "POST",
+        url: "/api/flujos/instrucciones",
+        headers: auth,
+        body: JSON.stringify({ project: "../escape", markdown: "x", mtime: null }),
+      },
+      (r) => isJson(r) && r.json.ok === false && !fs.existsSync(path.join(dataDir, "instrucciones.md")),
+    ],
+    [
+      "thread state refuses a traversal thread",
+      {
+        method: "POST",
+        url: "/api/flujos/hilo/estado",
+        headers: auth,
+        body: JSON.stringify({ project: "smoke_v2", hilo: "../escape", resuelto: true }),
+      },
+      (r) => isJson(r) && r.json.ok === false,
+    ],
+    [
+      "settings refuse a dot-only project",
+      {
+        method: "POST",
+        url: "/api/flujos/ajustes",
+        headers: auth,
+        body: JSON.stringify({ project: "..", avisos: "turnos" }),
+      },
+      (r) => isJson(r) && r.json.ok === false && !fs.existsSync(path.join(dataDir, "proyecto.json")),
+    ],
+    [
+      "project text refuses an unknown special file",
+      { url: "/api/flujos/texto?project=smoke_v2&file=%40otra" },
+      (r) => r.status === 400,
+    ],
+    [
+      "inheritance refuses a traversal project",
+      {
+        method: "POST",
+        url: "/api/herencia",
+        headers: auth,
+        body: JSON.stringify({ parent: sid, project: "../escape" }),
       },
       (r) => isJson(r) && r.json.ok === false,
     ],
@@ -671,6 +801,32 @@ const FACTS = `(async () => {
   for (let i = 0; i < 40 && !document.querySelector("#dlg-dia .costwrap.mes, #dlg-dia .dbody .empty"); i++) await wait(250);
   out.monthTab = document.querySelector("#dlg-dia .costwrap.mes .mkpis") ? "costs" : document.querySelector("#dlg-dia .dbody .empty") ? "empty" : "none";
   document.querySelector("#dlg-dia")?.close();
+  // Projects v2 under the page's CSP (scripts only from the panel, no inline script): the project of the API probes shows
+  // its thread states, settings and instructions; the play button of a next step prefills "Nuevo hilo"; the editor of
+  // the instructions opens with the saved text; changing the alerts select writes proyecto.json.
+  document.querySelector('[data-layout="proyectos"]')?.click();
+  for (let i = 0; i < 40 && !document.querySelector('.pj-item[data-pj="smoke_v2"]'); i++) await wait(250);
+  document.querySelector('.pj-item[data-pj="smoke_v2"]')?.click();
+  await wait(600);
+  out.projectStates = !!document.querySelector(".pj-hiloscard .pj-ov") && /hilos por estado/i.test(document.body.innerText);
+  out.projectSettings = !!document.querySelector('.pj-ajustes select[data-ajuste="avisos"]') && !!document.querySelector('.pj-ajustes select[data-ajuste="perfil"]');
+  out.projectInstructionsCard = !!document.querySelector("[data-insedit]");
+  document.querySelector(".pj-play")?.click();
+  await wait(400);
+  out.playPrefill = document.querySelector("#pjhilo [data-n]")?.value ?? null;
+  document.querySelector("#pjhilo")?.close();
+  document.querySelector("[data-insedit]")?.click();
+  for (let i = 0; i < 20 && !document.querySelector("#pjins [data-ta]"); i++) await wait(150);
+  out.instructionsText = document.querySelector("#pjins [data-ta]")?.value ?? null;
+  document.querySelector("#pjins")?.close();
+  const alertsSel = document.querySelector('.pj-ajustes select[data-ajuste="avisos"]');
+  if (alertsSel) {
+    alertsSel.value = "turnos";
+    alertsSel.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(1200);
+    const listing = await fetch("/api/flujos", { cache: "no-store" }).then((x) => x.json());
+    out.alertsSaved = listing.projects.find((p) => p.slug === "smoke_v2")?.avisos ?? null;
+  }
   return out;
 })()`;
 
@@ -735,7 +891,7 @@ async function frontEndProbe(port) {
   if (!page) return;
   const { at, problems: p } = page;
   const f =
-    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string } | null} */ (
+    /** @type {{ session?: boolean, topbar?: boolean, vscodeButton?: boolean, nuevaVisible?: boolean, nuevaDialog?: boolean, profile?: string, incognitoButton?: boolean, incognitoDialog?: boolean, incognitoMark?: boolean, toPanelButton?: boolean, vscodeOpen?: boolean, monthTab?: string, projectStates?: boolean, projectSettings?: boolean, projectInstructionsCard?: boolean, playPrefill?: string | null, instructionsText?: string | null, alertsSaved?: string | null } | null} */ (
       page.facts
     );
   const list = (/** @type {string[]} */ xs) => xs.slice(0, 4).join(" | ");
@@ -771,6 +927,21 @@ async function frontEndProbe(port) {
     "front end: the Costos del mes tab of the Day dialog answers with the month or its empty message",
     at,
     f?.monthTab === "costs" || f?.monthTab === "empty" || JSON.stringify(f),
+  );
+  record(
+    "front end: Projects shows the thread states, the alerts and profile selects and the instructions card",
+    at,
+    (!!f?.projectStates && !!f?.projectSettings && !!f?.projectInstructionsCard) || JSON.stringify(f),
+  );
+  record(
+    "front end: the play button of a next step prefills Nuevo hilo and the instructions editor opens with the saved text",
+    at,
+    (f?.playPrefill === "definir-primer-hilo-trabajo" && f?.instructionsText === "- regla\n") || JSON.stringify(f),
+  );
+  record(
+    "front end: changing the alerts select of a project writes proyecto.json",
+    at,
+    f?.alertsSaved === "turnos" || JSON.stringify(f),
   );
 }
 
