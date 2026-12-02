@@ -22,6 +22,7 @@ import { learnFromCwd, rootOf, shortPath } from "./workspace.mjs";
  * @property {string} title the person's title, else the transcript's, else the first prompt
  * @property {string | null} auto_title
  * @property {boolean} pinned
+ * @property {string | null} custom_title the title the person set in the panel (what a continued session inherits)
  * @property {boolean} archived
  * @property {boolean} unseen
  * @property {string | null} finished_at ISO time of the last reply
@@ -162,6 +163,7 @@ export function collectSessions({
       title: m?.custom_title ?? tr?.title ?? clip(tr?.first_prompt ?? h?.first_prompt, 70) ?? "(sin título)",
       auto_title: tr?.title ?? null,
       pinned: !!m?.pinned,
+      custom_title: m?.custom_title ?? null,
       archived,
       // Terminó y no la viste: marca de la extension, salvo que la marcaras vista en el panel
       // despues de su ultima respuesta (el panel no puede borrar la marca de VS Code).
