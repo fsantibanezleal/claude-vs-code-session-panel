@@ -18,6 +18,12 @@
  *   - the session must be marked incognito, closed and not panel-owned, checked again at the moment of deleting;
  *   - the id must be a UUID, and every path is a direct child, named by that id, of one of the folders above;
  *   - a link (symlink or junction) is removed as a link and never followed;
+ *   - the fixed folders themselves (debug, file-history, session-env, todos, the attachments folder and projects) are
+ *     resolved with realpath: a folder that is itself a junction or symlink IS followed, and only the entries named by
+ *     the session's UUID inside it are reached (nothing else there is listed for removal, and links inside those
+ *     entries are never followed);
+ *   - a transcript and its folder go only from a projects folder whose own transcript carries the mark in its first
+ *     prompt: another copy of the same id elsewhere stays, and the result lists it (`kept`);
  *   - history.jsonl is rewritten through a temporary file in its own folder and renamed over it;
  *   - the transcript, which is what lets a later sweep find the session again, goes last, and only when everything
  *     else could be removed, so a failure is retried by the next sweep.

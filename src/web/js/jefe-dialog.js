@@ -113,7 +113,7 @@ function dialog() {
         <div class="jarvis-voice" id="jarvis-voice" hidden>
           <button class="btn" type="button" data-hablar title="Alt+J, desde cualquier parte del panel">${icon("mic")}Hablarle</button>
           <label><input type="checkbox" name="leer"> Leer sus respuestas en voz alta</label>
-          <label title="Es un segundo interruptor: deja el micrófono abierto y atiende lo que empieza con «Jarvis…»"><input type="checkbox" name="manos"> Manos libres («Jarvis, …»)</label>
+          <label title="Escucha siempre y atiende lo que empieza con «Jarvis…»"><input type="checkbox" name="manos"> Manos libres («Jarvis, …»)</label>
           <label title="Qué tan rápido habla Jarvis">Velocidad <input type="range" name="vel" min="0.8" max="2" step="0.1"> <output name="velv"></output></label>
           <p class="muted small voice-privacy">${esc(VOICE_PRIVACY)}</p>
         </div>
