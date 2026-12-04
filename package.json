@@ -27,13 +27,13 @@
   "scripts": {
     "start": "node src/server/main.mjs",
     "sessions": "node src/cli/sessions.mjs",
-    "test": "node --test \"test/**/*.test.mjs\"",
+    "test": "node --test \"test/**/*.test.mjs\" \"packages/*/test/*.test.ts\"",
     "check": "node scripts/check.mjs",
     "check:supply": "node scripts/check-supply-chain.mjs --check all --local",
     "smoke": "node scripts/smoke.mjs",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json && tsc -p packages/contracts/tsconfig.json",
     "lint:ps": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/lint-ps.ps1",
     "verify": "npm run lint && npm run typecheck && npm run lint:ps && npm test && npm run check && npm run check:supply && npm run smoke"
   },
