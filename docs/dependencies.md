@@ -1,7 +1,8 @@
 # Dependencies and supply-chain policy
 
-The panel has **no runtime dependencies**: the server, the CLI and the scripts use Node built-ins only (`node:sqlite`,
-`node:http`, `node:child_process`...). The development tools below are installed from `package-lock.json` only. Sixteen
+The panel server, the CLI and the scripts have **no runtime dependencies**: they use Node built-ins only
+(`node:sqlite`, `node:http`, `node:child_process`...). The one runtime dependency of the suite is `zod`, used only by
+`packages/contracts` (the schemas of the API). The development tools below are installed from `package-lock.json` only. Sixteen
 rules (R1 to R16) keep it that way; `scripts/check-supply-chain.mjs` enforces every one that can run locally or in CI
 (`npm run check:supply` offline, `node scripts/check-supply-chain.mjs --check all` in CI), and the CI workflow
 (`.github/workflows/ci.yml`, `osv.yml`) runs the rest. Rules in the table are the policy; the script and its tests
@@ -10,12 +11,17 @@ rules (R1 to R16) keep it that way; `scripts/check-supply-chain.mjs` enforces ev
 ## Inventory (rule R1)
 
 A runtime dependency needs an entry here before it is merged: what it replaces, size, maintainers, licence, install
-scripts, provenance, advisory history. Today there is none. Every package in `dependencies` must appear below in
+scripts, provenance, advisory history. Today there is one (`zod`, in `packages/contracts`). Every package in `dependencies` must appear below in
 backticks or `scripts/check-supply-chain.mjs` fails (R1).
 
-### Runtime dependencies
+### Runtime dependencies (exact versions, `dependencies` of a workspace package)
 
-None.
+| Package | Version | Where | What it replaces | Unpacked size | Maintainers | Licence | Install scripts | Provenance (checked 2026-12-03) | Advisories |
+| ------- | ------- | ----- | ---------------- | ------------- | ----------- | ------- | --------------- | ------------------------------- | ---------- |
+| `zod`   | 4.6.7   | `packages/contracts` | A hand-rolled validator and the JSDoc typedefs duplicated between server and front end: one schema gives the runtime check, the inferred TypeScript type and the JSON Schema export (`z.toJSONSchema`) | 6.1 MB on disk (the published package ships CJS, ESM and type files; the contracts load a small part), no dependencies of its own | 1 (colinhacks) | MIT | none (`npm view` lists only `test`, `build`, `clean`, `postbuild`, `prepublishOnly`; no `preinstall`, `install` or `postinstall`) | npm provenance attestation present; `npm audit signatures` verified the registry signature and the attestation | none (`npm audit` reports 0 vulnerabilities, 2026-12-03) |
+
+Zod 4.6.7 was published 2026-10-12, 52 days before it was added, well past the 7 day cooldown (R6). It adds one lockfile
+entry (`node_modules/zod`) and no transitive package.
 
 ### Development dependencies (exact versions, `devDependencies`)
 

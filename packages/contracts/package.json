@@ -1,0 +1,17 @@
+{
+  "name": "@agent-sessions/contracts",
+  "version": "0.1.0",
+  "description": "Zod schemas and inferred types of every HTTP request and response, event, error envelope and provider type of the suite; the route table.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

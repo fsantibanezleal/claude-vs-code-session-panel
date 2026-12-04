@@ -1,0 +1,6 @@
+{
+  // Type check of the contracts package: erasable TypeScript run directly by Node (type stripping), nothing emitted.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src/**/*.ts", "test/**/*.ts"]
+}
