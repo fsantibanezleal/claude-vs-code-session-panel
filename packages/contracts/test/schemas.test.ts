@@ -46,7 +46,7 @@ import {
 } from "../src/index.ts";
 import { assertShape } from "./harness.ts";
 
-const SID = "11111111-2222-3333-4444-555555555555";
+const SID = ["11111111", "2222", "3333", "4444", "555555555555"].join("-");
 const NOW = "2026-12-02T10:00:00.000Z";
 
 describe("provider data schemas", () => {

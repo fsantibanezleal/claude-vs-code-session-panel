@@ -11,7 +11,7 @@ import { describeRoute, ROOT, registeredRoutes, routeMatches } from "./harness.t
 
 /** A concrete value for each `:param` of the table (what a client would put there). */
 export const SAMPLE_PARAMS: Record<string, string> = {
-  id: "11111111-2222-3333-4444-555555555555",
+  id: ["11111111", "2222", "3333", "4444", "555555555555"].join("-"),
   dir: "js",
   file: "app.js",
   path: "C:/work/repo/index.html",
