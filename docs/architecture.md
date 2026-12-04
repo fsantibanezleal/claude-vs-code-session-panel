@@ -95,6 +95,8 @@ test/                         per area: sessions/, projects/, automation/, activ
 ClaudeSessionPanel.cmd        double-click launcher
 ```
 
+`packages/contracts/` (outside `src/`) holds the schemas of the API, see [Contracts](#contracts-packagescontracts).
+
 Dependencies point one way: `server` uses every area; `automation`, `activity`, `panel-cli` and `projects` use `sessions`
 (`panel-cli` also reads the auto-accept switches from `automation`, and `projects` releases a panel session through
 `panel-cli`); `sessions` uses only `config`. The front end talks to the server over HTTP only.
@@ -102,6 +104,44 @@ Dependencies point one way: `server` uses every area; `automation`, `activity`, 
 Dates and numbers: everything the panel writes or shows uses the machine's local time zone (cards, threads, the daily
 summary, the scribe's stamps, the page), and numbers and dates are formatted with the `locale` setting (`config.json` or
 `PANEL_LOCALE`, default `es-CL`, validated at start and passed to the page in its embedded config).
+
+## Contracts (`packages/contracts`)
+
+`@agent-sessions/contracts` is the one place that defines a payload shape of the suite: Zod 4 schemas with their inferred
+TypeScript types, written in erasable TypeScript that Node runs directly (native type stripping, no build step). Its one
+runtime dependency is `zod` (exact pin, [dependencies.md](dependencies.md)). Nothing in `src/` imports it yet: this step
+describes the API as the server serves it today, and later units make the servers validate requests and (in tests and
+development) responses against it and the clients parse with the same schemas.
+
+| Module | Holds |
+| --- | --- |
+| `common.ts` | ids and time strings, the `Failure` envelope `{ ok: false, reason, error? }`, the router's 403 and 400 answers, the session state |
+| `config.ts` | the public config (`/api/config`) and the diagnostics (`/api/diagnostico`) |
+| `sessions.ts`, `pending.ts`, `costs.ts`, `activity.ts`, `search.ts`, `git.ts` | the session row and detail, what a session waits for, the month analysis and cache state, the day activity, search, git and PR state |
+| `automation.ts`, `permissions.ts`, `panel.ts` | auto-accept, the VS Code rescue and the worker replies; remote approval; panel-owned sessions, their tasks and replies |
+| `projects.ts` | projects, threads, the scribe, history, finish jobs, inheritance, learnings, the unassigned chats, every write body and reply |
+| `lan.ts`, `jefe.ts` | the phone access; the Jefe and Jarvis |
+| `events.ts` | the event stream (`GET /api/sesiones/<id>/vivo`, one SSE message per process event) |
+| `provider.ts` | provider data schemas (`ProviderId`, `Capability`, `SessionSummary`, `SessionEvent`, `Usage`, `Decision`...) and the adapter interface types (`ProviderAdapter`, `OwnedSession`, types only), plus the table that maps the neutral state to the Spanish row state |
+| `routes.ts` | the route table: 87 entries (method, path, query, body, response with its documented failure union, the non-200 answers, auth, feature switch, body limit, response kind) |
+| `json-schema.ts` | `toJsonSchema(id)`: the JSON Schema of a route's response, body or query, for docs and MCP |
+
+Wire compatibility comes first: names, Spanish values, optionality and nullability are exactly what the server sends
+today, and the multi-provider fields (`provider`, `capabilities`, `providers`) are additive and optional. Where the
+front-end typedefs (`src/web/js/api-types.js`, `project-types.js`) and the server disagree the schema follows the server;
+the disagreements are findings, listed in the report of the contracts unit.
+
+Two tests keep the table honest (`npm test` runs them; they are in `packages/contracts/test/`):
+
+- `routes.table.test.ts` builds the router of `src/server/http.mjs` with every module of `src/server/routes/` (the same
+  `register` calls `main.mjs` makes, which the test also checks), and fails when a registered route is missing from the
+  table or a table route is not served by one, or when the table disagrees with the router on auth or body limit.
+- `routes.live.test.ts` starts the real server twice on the isolated fixture (the smoke gate's isolation; the second one
+  with the Jefe, Jarvis and voice on), calls every route of the table and validates each answer with the schema of its
+  entry: the schema must parse the answer and declare every field in it (parsing drops nothing), and a status other than
+  200 must be documented in the entry. Routes that need a live VS Code, a real `claude` process or a model are called on
+  their refusal path; their success shapes are checked from recorded samples in `schemas.test.ts` (the output of the real
+  server function where one can be called, else an object copied from the code that builds it, each marked).
 
 ## Quality gates
 

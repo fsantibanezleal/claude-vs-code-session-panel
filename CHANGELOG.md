@@ -15,6 +15,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
   is refused, before the session is created, with a reason that names the new setting `escalation.shellCommands`
   (default `false`), which turns the system shell back on.
 
+### Added (contracts)
+
+- `packages/contracts` (`@agent-sessions/contracts`): every request and response of the current HTTP API, the public
+  config, the event stream, the error envelope and the provider data and interface types as Zod 4 schemas with inferred
+  types, an 87-entry route table (method, path, query, body, response with its failure union, auth, feature switch, body
+  limit) and `toJsonSchema(id)`. Wire compatible with the current server (names, Spanish values, optionality); the
+  multi-provider fields are additive and optional. Its one runtime dependency, `zod` 4.6.7, passed the dependency gate
+  (inventory entry in `docs/dependencies.md`). Nothing in `src/` imports it yet and no server or front-end behavior changed.
+- Contract tests in `npm test`: the route table against the router (a route missing from the table, or listed and not
+  served, fails) and against the real server on the isolated fixture (every route called, every answer validated, every
+  served field declared), plus the provider schemas with valid and invalid samples and the JSON Schema export.
+
 ### Added (supply chain)
 
 - `scripts/check-supply-chain.mjs` (`npm run check:supply`, part of `npm run verify`): the 16 rules of the dependency
