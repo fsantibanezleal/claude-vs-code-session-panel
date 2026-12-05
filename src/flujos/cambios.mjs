@@ -328,7 +328,7 @@ export function asignarSesion(project, sessionId, hilo = null, { actor = "panel"
   if (!SLUG.test(String(project ?? "")) || !SID.test(sid)) return { ok: false, reason: "parametros" };
   if (!fs.existsSync(fichaPath(project))) return { ok: false, reason: "no_existe" };
   const h = hilo ? String(hilo).trim() : null;
-  if (h && (!HNAME.test(h) && !/^[\w.-]+$/.test(h)
+  if (h && (!HNAME.test(h) && !SLUG.test(h)
     || (!fs.existsSync(path.join(FLUJOS_DIR, project, "hilos", `${h}.md`)) && findHiloRow(read(fichaPath(project)).split("\n"), `${h}.md`) < 0)))
     return { ok: false, reason: "hilo_no_existe" };
   const rutas = [];

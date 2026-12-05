@@ -9,7 +9,8 @@ import { CLAUDE_HOME, FLUJOS_DIR, LIMITS, RESERVA_VENCE_H as STALE_H } from "../
 import { esIncognito, openUrl, summarizeTranscript } from "../core.mjs";
 
 export { FLUJOS_DIR, LIMITS };
-export const SLUG = /^[\w.-]+$/;
+/** Nombre simple de proyecto o hilo: sin carpeta y sin punto inicial (ni "..", ni "."), para que nunca arme una ruta fuera. */
+export const SLUG = /^[\w-][\w.-]*$/;
 
 export const read = (p) => { try { return fs.readFileSync(p, "utf8").replace(/\r/g, ""); } catch { return null; } };
 

@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Nombres con punto inicial ya no arman rutas**: un proyecto o hilo llamado `..`, `.` o `.git` pasaba la comprobación
+  de nombre (`SLUG`) y las funciones que escriben (`createHilo`, `setEtiquetas`, `setHiloResuelto`, ...) y el registro de
+  herencia armaban una ruta fuera de la carpeta de proyectos (por ejemplo `hilos/<hilo>.md` en la carpeta superior). Ahora
+  el nombre no puede empezar con punto y esas llamadas responden `parametros`.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,
