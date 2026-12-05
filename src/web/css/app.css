@@ -2616,7 +2616,7 @@ dialog.viewer:not([open]) {
 }
 .d-body {
   flex: 1;
-  min-height: 0;
+  min-height: min(160px, 30%);
   overflow: auto;
   padding: 18px 24px;
   scroll-behavior: auto;
@@ -2750,8 +2750,13 @@ body.reading .composer .replyform textarea {
   }
 }
 
+/* With zoom or a short window, the pending question and the reply box never cover the conversation: at most half the
+   detail, with their own scroll. */
 .composer {
   flex-shrink: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-top: 1px solid var(--line);
   background: var(--surface);
   padding: 10px 24px 12px;
