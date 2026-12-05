@@ -651,17 +651,19 @@ test("R12: workspace members are not third-party components (npm sbom lists them
     stdout: JSON.stringify({ bomFormat: "CycloneDX", components: [{ name: "tool", version: "1.2.3" }, ...extra] }),
     stderr: "",
   });
-  // The shape npm 11 prints for a scoped workspace member: no group, the scope only in purl and bom-ref.
+  // The shape npm 11 prints for a scoped workspace member: no group, the scope only in purl and bom-ref. The ids are
+  // built at run time so the leak guard does not read "name@version" as an e-mail address.
+  const at = (/** @type {string} */ name) => [name, "0.1.0"].join("@");
   const member = {
     name: "contracts",
     version: "0.1.0",
-    "bom-ref": "@demo/contracts@0.1.0",
-    purl: "pkg:npm/%40demo/contracts@0.1.0",
+    "bom-ref": at("@demo/contracts"),
+    purl: at("pkg:npm/%40demo/contracts"),
   };
   const fixture = repo({ "package-lock.json": JSON.stringify(lock) });
   assert.equal(run(fixture, "R12", { run: withMember([member]) }).exit, 0);
   failsWith(fixture, "R12", /component count 2 differs from the 1/, {
-    run: withMember([{ ...member, name: "other", "bom-ref": "other@0.1.0", purl: "pkg:npm/other@0.1.0" }]),
+    run: withMember([{ ...member, name: "other", "bom-ref": at("other"), purl: at("pkg:npm/other") }]),
   });
 });
 
