@@ -1,6 +1,6 @@
 // Sesiones del panel (src/agente.mjs y src/motor.mjs) contra un CLI falso (fixtures/claude-falso.mjs).
 // Nunca lanza el CLI real ni lee la configuración, las sesiones o los proyectos reales.
-import { test } from "node:test";
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -15,11 +15,15 @@ const { crearGestor, crearRegistro, argumentosCli, respuestasPregunta, normaliza
 const { marcarMotor, pendientePanel, aliasModelo } = await import("../src/motor.mjs");
 
 const FALSO = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "claude-falso.mjs");
+const gestores = [];
+// Un test que falla a mitad no debe dejar procesos del CLI falso vivos: el corredor no termina mientras haya uno.
+afterEach(() => { for (const g of gestores.splice(0)) g.cerrarTodo(); });
 const nuevo = (opts = {}) => {
   const auto = new Set();
   const g = crearGestor({ exe: process.execPath, prefijo: [FALSO], env: { ...process.env }, registro: crearRegistro({ memoria: true }),
     autoAceptar: (sid) => auto.has(sid), idleMs: 0, ...opts });
   g.auto = auto;
+  gestores.push(g);
   return g;
 };
 
@@ -33,6 +37,8 @@ function esperar(g, sid, pred, desde = 0, ms = 5000) {
   });
 }
 const textos = (g, sid) => g.eventos(sid).filter((e) => e.tipo === "texto").map((e) => e.texto);
+/** Espera a que el CLI falso esté dentro de un turno LARGO: una interrupción anterior se perdería (arrancar el proceso tarda más que cualquier pausa fija). */
+const enLargo = (g, sid, desde = 0) => esperar(g, sid, (e) => e.tipo === "texto" && e.texto === "largo", desde);
 const dormir = async (g, sid) => { g.dormir(sid); await esperar(g, sid, (e) => e.tipo === "cerrada"); };
 
 test("argumentosCli: nueva fija el id, si no retoma; modelo y modo", () => {
@@ -178,8 +184,7 @@ test("modelo y modo a mitad de sesión: al instante si vive, desde el registro s
 test("interrumpir corta el turno; la sesión sigue viva", async () => {
   const g = nuevo();
   const { session_id: sid } = g.crear({ cwd: TMP, prompt: "LARGO" });
-  await esperar(g, sid, (e) => e.tipo === "usuario");
-  await new Promise((r) => setTimeout(r, 150));
+  await enLargo(g, sid);
   assert.deepEqual(g.interrumpir(sid), { ok: true });
   const f = await esperar(g, sid, (e) => e.tipo === "fin_turno");
   assert.equal(f.ok, false);
@@ -269,8 +274,9 @@ test("esfuerzo: --effort al lanzar; cambiarlo relanza el proceso (cola de mensaj
   await esperar(g, sid, (e) => e.tipo === "texto" && e.texto.startsWith("eco:dos"), f1.seq);
   assert.equal(textos(g, sid).at(-1), "eco:dos|sonnet|default|resume|e=high");
   // Trabajando: se aplica al terminar el turno en curso.
+  const antes = g.eventos(sid).at(-1).seq;
   g.mensaje(sid, "LARGO");
-  await new Promise((r) => setTimeout(r, 150));
+  await enLargo(g, sid, antes);
   g.configurar(sid, { effort: "medium" });
   g.interrumpir(sid);
   await esperar(g, sid, (e) => e.tipo === "cerrada" && e.seq > 0, 0, 5000);

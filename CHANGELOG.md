@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **`npm test` ya no se cuelga si falla el test de interrumpir** (`test/agente.test.mjs`): el test enviaba la
+  interrupción tras una pausa fija de 150 ms, menos de lo que tarda en arrancar el CLI falso en un equipo lento (unos
+  700 ms medidos); la interrupción llegaba antes de que empezara el turno y se perdía. Ahora espera a que el CLI falso
+  diga que está dentro del turno largo, y cada test cierra los procesos que lanzó aunque falle, para que el corredor
+  siempre termine.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

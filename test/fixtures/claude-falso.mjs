@@ -1,6 +1,7 @@
 // CLI falso para test/agente.test.mjs: imita el protocolo stream-json de `claude -p` sin red ni modelo.
-// Según el texto del mensaje: PERMISO pide permiso de Bash, PREGUNTA usa AskUserQuestion, LARGO espera una
-// interrupción y CONTROL manda un pedido de control no soportado. Cualquier otro texto se devuelve como eco.
+// Según el texto del mensaje: PERMISO pide permiso de Bash, PREGUNTA usa AskUserQuestion, LARGO dice «largo» y espera
+// una interrupción (esa respuesta avisa que ya está esperando) y CONTROL manda un pedido de control no soportado.
+// Cualquier otro texto se devuelve como eco.
 // Acepta --session-id / --resume / --model / --permission-mode y los control_request set_model y set_permission_mode.
 import readline from "node:readline";
 
@@ -40,6 +41,7 @@ async function turno(msg) {
     return fin();
   }
   if (msg.includes("LARGO")) {
+    texto("largo");
     await new Promise((resolve) => { enLargo = resolve; });
     return fin(false, "error_during_execution");
   }
