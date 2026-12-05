@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Las imágenes remotas del chat ya no se descargan al mostrar el mensaje**: `![](https://…)` en un mensaje (o en un
+  `.md` del visor) se dibujaba como `<img>`, así que la página pedía esa URL sola y cualquier texto de una transcripción
+  (contenido web incluido) podía enviar datos a un servidor ajeno en la dirección. Ahora `markdown.js` las muestra como
+  enlace (con el texto alternativo o la URL); las imágenes locales siguen dibujándose en línea.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

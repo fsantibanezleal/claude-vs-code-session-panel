@@ -7,6 +7,8 @@
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ABSOLUTE = /^(https?:|vscode:|mailto:|#)/i;
+// Remota: http(s) o dos barras al inicio, en cualquier mezcla de / y \ (el navegador lee "/\host" y "\\host" como "//host").
+const REMOTA = /^(https?:|[\\/]{2})/i;
 // Enlace a una conversación del panel (los deja Jarvis): misma pestaña; el panel lo intercepta y la abre.
 const CHAT_LINK = /^\/\?chat=[0-9a-f-]{36}$/i;
 const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -31,6 +33,9 @@ function inline(text, opts, links = true) {
   });
   if (links) {
     t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, u) => {
+      // Una imagen remota (http, https, //host, /\host o \\host) seria descargada por la pagina apenas se muestre el mensaje: sirve
+      // para enviar datos a cualquier servidor. Se muestra como enlace; solo las locales se dibujan en linea.
+      if (REMOTA.test(u)) return keep(`<a href="${esc(u)}" target="_blank" rel="noopener" title="${esc(u)}">${esc(alt || u)}</a>`);
       const href = ABSOLUTE.test(u) ? u : opts.resolve?.(u);
       return keep(href ? `<img alt="${esc(alt)}" src="${esc(href)}">` : `<span class="ref" title="${esc(u)}">${esc(alt || u)}</span>`);
     });
