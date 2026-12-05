@@ -1,6 +1,6 @@
 // Sesiones del panel (claude -p sin VS Code): acciones, permisos, modelo/modo, «Nueva» y aviso en vivo.
 // El servidor decide el motor de cada sesión (motor.mjs); aquí solo se llama a sus rutas.
-import { $, esc, toast, CLI_ON, esPanel } from "./ui.js";
+import { $, esc, toast, CLI_ON, esPanel, forgetPending } from "./ui.js";
 import { icon } from "./icons.js";
 import { TOKEN } from "./perms.js";
 import { openVs } from "./abrir.js";
@@ -14,7 +14,7 @@ const post = async (url, body = {}) => {
   } catch { return { ok: false, reason: "red" }; }
 };
 const RAZON = {
-  no_text: "escribe algo", cwd: "la carpeta no existe", prompt: "falta el primer mensaje", no_pendiente: "ese permiso ya se resolvió",
+  changed: "el pedido cambió: revísalo antes de responder", no_text: "escribe algo", cwd: "la carpeta no existe", prompt: "falta el primer mensaje", no_pendiente: "ese permiso ya se resolvió",
   respuestas: "responde todas las preguntas", dormida: "el proceso está dormido", sigue_abierta: "sigue abierta en otro proceso (¿una terminal?)",
   "cerrar_pestana:title_mismatch": "VS Code mostró otra pestaña al cerrarla", "cerrar_pestana:not_open": "la pestaña ya no estaba abierta",
   no_es_del_panel: "esa sesión no corre con el CLI", cli_desactivado: "las sesiones con CLI están desactivadas",
@@ -34,7 +34,8 @@ export async function enviarPanel(r, text) {
 /** Botones de siempre (Aprobar/Rechazar/elegir opción) sobre una sesión del panel. */
 export async function responderPanel(r, body) {
   const res = await post(`/api/sesiones/${r.session_id}/responder`, body);
-  toast(res.ok ? "Respondido" : `No se pudo: ${razon(res)}`, res.ok ? "check" : "alert");
+  toast(res.ok ? "Respondido" : `No se pudo: ${razon(res)}${res.now ? ` (ahora pide «${res.now}»)` : ""}`, res.ok ? "check" : "alert");
+  if (res.reason === "changed") forgetPending(r.session_id);
   setTimeout(deps.load, 500);
 }
 

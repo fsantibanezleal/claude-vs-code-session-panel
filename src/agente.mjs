@@ -29,6 +29,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { CLI_SESIONES, DB_PATH, ESCRIBA } from "./config.mjs";
+import { clasificarPedido } from "./core.mjs";
 
 const MAX_EVENTOS = 500;
 const clip = (s, n) => { const t = String(s ?? ""); return t.length > n ? `${t.slice(0, n)}…` : t; };
@@ -361,12 +362,16 @@ export function crearGestor({ exe = ESCRIBA.claude, prefijo = [], env, registro 
 
   /**
    * Adaptador para los botones de siempre (POST /responder): keys ["1"] aprueba, ["2"]/["esc"] rechaza;
-   * options [etiqueta] responde una pregunta de una sola opción.
+   * options [etiqueta] responde una pregunta de una sola opción. Con expect (el id del pedido que la persona vio),
+   * si el pedido en turno es otro no responde nada: { reason: "changed" }.
    */
-  function responderComoTeclas(sid, { keys, options } = {}) {
+  function responderComoTeclas(sid, { keys, options, expect } = {}) {
     const v = vivo(sid);
     const p = v && [...v.pendientes.values()][0];
     if (!p) return { ok: false, reason: "no_dialog" };
+    if (expect && p.request_id !== expect) {
+      return { ok: false, reason: "changed", now: clasificarPedido({ id: p.request_id, name: p.herramienta, input: p.input }, p.at).summary ?? null };
+    }
     try {
       if (Array.isArray(options) && options.length) {
         if (p.herramienta !== "AskUserQuestion") return { ok: false, reason: "no_dialog" };

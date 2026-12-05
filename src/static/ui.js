@@ -247,7 +247,7 @@ export function renderPending(p, el, r) {
     const auto = (p.questions ?? []).length === 1 && q && !q.multiSelect && (q.options ?? []).length;
     if (auto) {
       // Una sola pregunta de selección única: cada opción se elige y se envía por UIA (aprobar.ps1).
-      actions = q.options.map((o) => `<button class="btn choose" data-choose="${esc(o.label)}" title="${esc(o.description ?? o.label)}">${esc(o.label)}</button>`).join("")
+      actions = q.options.map((o) => `<button class="btn choose" data-choose="${esc(o.label)}" data-expect="${esc(p.id ?? "")}" title="${esc(o.description ?? o.label)}">${esc(o.label)}</button>`).join("")
         + `<a class="btn ghost" href="${esc(r.open_url)}" data-act="open">${icon("external")}Abrir</a>`
         + `<span class="pr-tip">Se elige la opción y se envía en VS Code por ti.</span>`;
     } else {
@@ -255,7 +255,8 @@ export function renderPending(p, el, r) {
         + `<span class="pr-tip">${q?.multiSelect ? "Selección múltiple" : "Varias preguntas"}: respóndela en VS Code.</span>`;
     }
   } else {
-    actions = `${btnKeys(["1"], `${icon("check")}Aprobar`, "primary")}${btnKeys(["2"], `${icon("x")}Rechazar`, "danger")}
+    const exp = `data-expect="${esc(p.id ?? "")}"`;   // el pedido que se ve: el servidor no responde otro
+    actions = `${btnKeys(["1"], `${icon("check")}Aprobar`, "primary", exp)}${btnKeys(["2"], `${icon("x")}Rechazar`, "danger", exp)}
       <a class="btn ghost" href="${esc(r.open_url)}" data-act="open">${icon("external")}Abrir</a>
       <span class="pr-tip">Se pulsa el botón del diálogo en VS Code por ti.</span>`;
   }
@@ -514,6 +515,8 @@ function renderDetailInner(r, host, { prevTl, scroll }) {
 }
 
 const pendingCache = new Map();
+/** Olvida el pedido leido de una sesion (el servidor dijo «changed»: el que se veia ya no es el vigente). */
+export function forgetPending(sid) { for (const k of [...pendingCache.keys()]) if (k.startsWith(`${sid}:`)) pendingCache.delete(k); }
 async function loadPending(r, el) {
   if (!el) return;
   // Cache corta por última actividad: el pedido no cambia hasta que la sesión avanza.

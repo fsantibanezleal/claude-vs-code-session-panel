@@ -72,8 +72,8 @@ function item(r) {
   const actions = r.manual
     ? (panel ? `<a class="btn" href="#" data-goto="${esc(r.session_id)}">${icon("terminal")}Responder aquí</a>`
       : `<a class="btn" href="${esc(r.open_url)}" data-perm-open>${icon("external")}Elegir en VS Code</a>`)
-    : `<button class="btn" data-perm-one="deny" data-sid="${esc(r.session_id)}">${icon("x")}Rechazar</button>
-       <button class="btn primary" data-perm-one="allow" data-sid="${esc(r.session_id)}">${icon("check")}Aprobar</button>`;
+    : `<button class="btn" data-perm-one="deny" data-sid="${esc(r.session_id)}" data-expect="${esc(r.id ?? "")}">${icon("x")}Rechazar</button>
+       <button class="btn primary" data-perm-one="allow" data-sid="${esc(r.session_id)}" data-expect="${esc(r.id ?? "")}">${icon("check")}Aprobar</button>`;
   return `<li class="preq ${r.risky ? "risky" : ""}" data-pid="${esc(r.session_id)}">
     <div class="pmain">
       <span class="ptool">${icon(r.tool === "Bash" || r.tool === "PowerShell" ? "terminal" : r.kind === "edit" ? "pencil" : "sparkles", { size: 14 })}${esc(KIND[r.kind] ?? r.tool ?? "Permiso")}</span>
@@ -92,14 +92,16 @@ function item(r) {
 }
 
 // Aprobar/Rechazar una sesión: activa su pestaña (para que aprobar.ps1 la identifique por título) y pulsa Yes/No.
-async function decideOne(sid, decision) {
+// `expect` es el id del pedido que se ve en la barra: el servidor no responde si la sesion ya esta en otro.
+async function decideOne(sid, decision, expect) {
   const r = pend.find((x) => x.session_id === sid);
   if (!r) return;
   if (r.risky && decision === "allow" && !confirm(`Pedido riesgoso (${r.risk_reason}):\n\n${r.summary}\n\n¿Aprobarlo igual?`)) return;
   if (r.motor === "otro") { toast("Esa sesión la maneja otro proceso (terminal u otra instancia del panel): respóndela ahí", "alert"); return; }
   if (r.motor !== "panel") openVs(r.open_url);   // trae al frente su pestaña en VS Code (las del panel no tienen)
   toast(`${decision === "allow" ? "Aprobando" : "Rechazando"}: ${r.title}…`, "external");
-  const res = await post(`/api/sesiones/${sid}/responder`, { keys: decision === "allow" ? ["1"] : ["2"] });
+  const res = await post(`/api/sesiones/${sid}/responder`, { keys: decision === "allow" ? ["1"] : ["2"], expect: expect || undefined });
+  if (res.reason === "changed") { toast(`El pedido de ${r.title} cambió${res.now ? `: ahora pide «${res.now}»` : ""}. Revísalo antes de responder.`, "alert"); loadPerms(); return; }
   toast(res.ok ? `${decision === "allow" ? "Aprobado" : "Rechazado"}: ${r.title}` : `No se pudo (${res.reason}) en ${r.title}: resuélvelo en VS Code`, res.ok ? (decision === "allow" ? "check" : "x") : "alert");
   setTimeout(() => loadPerms(), 1200);
 }
@@ -116,8 +118,9 @@ async function decideBulk(decision) {
       openVs(r.open_url);                     // activar su pestaña
       await sleep(1400);                              // dar tiempo a que VS Code la muestre
     }
-    const res = await post(`/api/sesiones/${r.session_id}/responder`, { keys: decision === "allow" ? ["1"] : ["2"] });
-    if (res.ok) { ok++; toast(`${decision === "allow" ? "Aprobado" : "Rechazado"}: ${r.title}`, decision === "allow" ? "check" : "x"); }
+    const res = await post(`/api/sesiones/${r.session_id}/responder`, { keys: decision === "allow" ? ["1"] : ["2"], expect: r.id || undefined });
+    if (res.reason === "changed") toast(`El pedido de ${r.title} cambió${res.now ? `: ahora pide «${res.now}»` : ""}; no se respondió`, "alert");
+    else if (res.ok) { ok++; toast(`${decision === "allow" ? "Aprobado" : "Rechazado"}: ${r.title}`, decision === "allow" ? "check" : "x"); }
     else toast(`Falló ${r.title} (${res.reason})`, "alert");
     await sleep(400);
   }
@@ -138,7 +141,7 @@ export function initPerms() {
       }
       // Los enlaces data-perm-open abren/activan la pestaña con su href normal: no hay que hacer nada más.
       const one = e.target.closest("[data-perm-one]");
-      if (one) { await decideOne(one.dataset.sid, one.dataset.permOne); return; }
+      if (one) { await decideOne(one.dataset.sid, one.dataset.permOne, one.dataset.expect); return; }
       const bulk = e.target.closest("[data-perm-bulk]");
       if (bulk) { await decideBulk(bulk.dataset.permBulk); return; }
     } catch (err) {

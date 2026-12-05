@@ -18,7 +18,7 @@ import { initIncognito } from "./incognito.js";
 import { initPanelCli, accionPanel, enviarPanel, responderPanel, seguirEnVivo } from "./panel-cli.js";
 import { initJefe } from "./jefe-dialogo.js";
 import { initVoz } from "./voz-pc.js";
-import { esPanel, esOtro, AVISO_OTRO } from "./ui.js";
+import { esPanel, esOtro, AVISO_OTRO, forgetPending } from "./ui.js";
 
 const state = {
   data: null,
@@ -263,9 +263,9 @@ document.addEventListener("click", (e) => {
   const qr = e.target.closest("[data-reply]");
   if (qr) { const r = current(); if (r) sendReply(r, (settings.quickReplies ?? [])[Number(qr.dataset.reply)] ?? ""); return; }
   const rp = e.target.closest("[data-respond]");
-  if (rp) { const r = current(); if (r) { try { respond(r, JSON.parse(rp.dataset.respond)); } catch {} } return; }
+  if (rp) { const r = current(); if (r) { try { respond(r, JSON.parse(rp.dataset.respond), rp.dataset.expect); } catch {} } return; }
   const ch = e.target.closest("[data-choose]");
-  if (ch) { const r = current(); if (r) chooseOption(r, ch.dataset.choose); return; }
+  if (ch) { const r = current(); if (r) chooseOption(r, ch.dataset.choose, ch.dataset.expect); return; }
   const dc = e.target.closest("[data-dbgcombo]");
   if (dc) { const r = current(); if (r) respond(r, dc.dataset.dbgcombo.split(",").map((x) => x.trim()).filter(Boolean)); return; }
   const ds = e.target.closest("[data-dbgsend]");
@@ -346,18 +346,19 @@ async function copyText(t) {
 
 // Responder al diálogo de permiso/pregunta: enfoca la pestaña y pulsa las teclas (como lo harías tú).
 // Elegir una opción de un AskUserQuestion: activa la pestaña y aprobar.ps1 pulsa la opción + "Submit answers".
-async function chooseOption(r, label) {
-  if (esPanel(r)) { await responderPanel(r, { options: [label] }); return; }
+async function chooseOption(r, label, expect) {
+  if (esPanel(r)) { await responderPanel(r, { options: [label], expect }); return; }
   if (esOtro(r)) { toast(AVISO_OTRO, "alert"); return; }
   const live = !!r.pid && r.entrypoint === "claude-vscode";
   if (!live) { openVs(r.open_url); toast("Abre la sesión y elige en VS Code", "external"); return; }
   const sent = fetch(`/api/sesiones/${r.session_id}/responder`, {
-    method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ options: [label] }),
+    method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ options: [label], expect }),
   }).then((x) => x.json()).catch(() => ({ ok: false, reason: "red" }));
   openVs(r.open_url);
   toast(`Eligiendo «${label}»…`, "external");
   const res = await sent;
   if (res.ok) { toast(`Elegido: ${label}`, "check"); setTimeout(load, 1500); }
+  else if (res.reason === "changed") pedidoCambio(r, res);
   else {
     const why = { no_dialog: "no vi el diálogo de preferencias", title_mismatch: "VS Code mostró otra pestaña", no_button: "no encontré esa opción",
       not_applied: "hice clic pero la pregunta sigue abierta" }[res.reason] ?? `no se pudo (${res.reason})`;
@@ -365,15 +366,22 @@ async function chooseOption(r, label) {
   }
 }
 
-async function respond(r, keys) {
+/** El servidor no respondio: la sesion ya esta en otro pedido. Avisa cual es y vuelve a leerlo para mostrarlo. */
+function pedidoCambio(r, res) {
+  forgetPending(r.session_id);
+  toast(`El pedido cambió${res.now ? `: ahora pide «${res.now}»` : ""}. Revísalo antes de responder.`, "alert");
+  load();
+}
+
+async function respond(r, keys, expect) {
   if (!Array.isArray(keys) || !keys.length) return;
-  if (esPanel(r)) { await responderPanel(r, { keys }); return; }
+  if (esPanel(r)) { await responderPanel(r, { keys, expect }); return; }
   if (esOtro(r)) { toast(AVISO_OTRO, "alert"); return; }
   const live = !!r.pid && r.entrypoint === "claude-vscode";
   if (!live) { openVs(r.open_url); toast("Abre la sesión y responde en VS Code", "external"); return; }
   const label = keys.includes("2") || keys.includes("esc") ? "Rechazando…" : keys.includes("1") ? "Aprobando…" : "Enviando…";
   const sent = fetch(`/api/sesiones/${r.session_id}/responder`, {
-    method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ keys }),
+    method: "POST", headers: { "content-type": "application/json", "x-monitor-token": TOKEN }, body: JSON.stringify({ keys, expect }),
   }).then((x) => x.json()).catch(() => ({ ok: false, reason: "red" }));
   openVs(r.open_url);
   toast(label, "external");
@@ -384,6 +392,7 @@ async function respond(r, keys) {
     not_open: "la sesión ya no está abierta",
   }[res.reason] ?? `no se pudo responder (${res.reason})`;
   if (res.ok) { toast("Enviado a la sesión", "check"); setTimeout(load, 1200); }
+  else if (res.reason === "changed") pedidoCambio(r, res);
   else toast(`${why}: respóndelo en VS Code`, "alert");
 }
 

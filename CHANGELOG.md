@@ -5,6 +5,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Aprobar desde el panel respondía lo que hubiera en turno, no lo que viste**: si la sesión pasaba a otro pedido entre
+  que lo leías y tu clic (o entre el aviso y el «Aprobar todos»), el clic aprobaba el nuevo sin que lo hubieras visto. Ahora
+  los botones de la página (barra de permisos, Aprobar/Rechazar y elegir opción del chat) mandan el id del pedido que se ve
+  como `expect` a `POST /api/sesiones/<id>/responder` (`/api/pendientes` ahora trae ese `id`), y el servidor, en pestañas
+  de VS Code y en sesiones del panel, contesta `changed` (con `now`, el pedido vigente) sin pulsar nada; la página lo
+  avisa y vuelve a leer el pedido. Sin `expect` todo sigue igual.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

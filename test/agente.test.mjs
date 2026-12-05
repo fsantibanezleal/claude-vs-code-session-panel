@@ -139,6 +139,21 @@ test("adaptador de teclas: los botones de siempre (1 / 2 / opción) sobre una se
   await dormir(g, sid);
 });
 
+test("adaptador de teclas con expect: solo responde el pedido que la persona vio; otro da «changed»", async () => {
+  const g = nuevo();
+  try {
+    const { session_id: sid } = g.crear({ cwd: TMP, prompt: "PERMISO" });
+    const p = await esperar(g, sid, (e) => e.tipo === "permiso");
+    assert.equal(pendientePanel(sid, g).id, p.request_id, "precondición: ese es el pedido vigente");
+    const stale = g.responderComoTeclas(sid, { keys: ["1"], expect: "req_otro" });
+    assert.deepEqual([stale.ok, stale.reason, stale.now], [false, "changed", "Ejecutar un comando"]);
+    assert.equal(g.estado(sid).estado, "permiso", "no se respondió nada");
+    assert.deepEqual(g.responderComoTeclas(sid, { keys: ["1"], expect: p.request_id }), { ok: true });
+    await esperar(g, sid, (e) => e.tipo === "texto" && e.texto.startsWith("permitido"));
+    await dormir(g, sid);
+  } finally { g.cerrarTodo(); }
+});
+
 test("auto-aceptar (interruptor del panel) aprueba herramientas pero nunca preguntas", async () => {
   const g = nuevo();
   const { session_id: sid } = g.crear({ cwd: TMP, prompt: "hola" });

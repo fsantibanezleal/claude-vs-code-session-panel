@@ -14,7 +14,7 @@
  *   POST /api/sesiones/<id>/adjunto?name=  (cuerpo binario, 25 MB) → { path } en ADJUNTOS.dir (adjuntos.mjs)
  *   POST /api/sesiones/<id>/cerrar     (teclado.mjs: enfoca su pestaña, verifica el titulo y pulsa Ctrl+F4)
  *   GET  /api/choques?ruta=&horas=&excluir=  choques + otras sesiones abiertas que ya editaron esa ruta o repo (choques.mjs)
- *   POST /api/sesiones/<id>/responder { keys | options } (teclado.mjs; desactivado si config.keyboard = false)
+ *   POST /api/sesiones/<id>/responder { keys | options, expect? } (expect = id del pedido visto; teclado.mjs; desactivado si config.keyboard = false)
  *   GET  /api/permisos                 modo de aprobacion remota + pedidos
  * Sesiones del panel (motor.mjs + agente.mjs; desactivadas con config.cliSessions.enabled = false):
  *   enviar / responder / cerrar / pendiente derivan al gestor si la sesion es del panel (sin UI Automation).
@@ -105,7 +105,7 @@ export function register(router) {
       const risk = p.kind === "command" ? assessRisk(p.tool, { command: p.detail?.command }) : null;
       out.push({
         session_id: s.session_id, title: s.title, open_url: s.open_url, workspace: s.workspace,
-        kind: p.kind, manual: !!p.manual, tool: p.tool, summary: p.summary,
+        id: p.id, kind: p.kind, manual: !!p.manual, tool: p.tool, summary: p.summary,
         detail: p.detail ?? null, questions: p.questions ?? null, risky: !!risk, risk_reason: risk, motor: s.motor ?? null,
       });
     }
@@ -139,9 +139,11 @@ export function register(router) {
   });
   router.post("/api/revelar", (c) => c.json(200, revelar(c.body.path)));
   router.post(sid("cerrar"), async (c) => c.json(200, delPanel(c.params[0]) ? gestor.dormir(c.params[0]) : await closeSession(c.params[0])));
-  router.post(sid("responder"), async (c) => c.json(200, delPanel(c.params[0])
-    ? gestor.responderComoTeclas(c.params[0], { keys: c.body.keys, options: c.body.options })
-    : await pressKeys(c.params[0], { keys: c.body.keys, options: c.body.options })));
+  router.post(sid("responder"), async (c) => {
+    // expect = id del pedido que la persona vio: si la sesion ya esta en otro, no se responde ({ reason: "changed" }).
+    const resp = { keys: c.body.keys, options: c.body.options, expect: typeof c.body.expect === "string" ? c.body.expect : null };
+    c.json(200, delPanel(c.params[0]) ? gestor.responderComoTeclas(c.params[0], resp) : await pressKeys(c.params[0], resp));
+  });
 
   // ---------- sesiones del panel ----------
   router.post("/api/sesiones/nueva", (c) => conGestor(c, () => {

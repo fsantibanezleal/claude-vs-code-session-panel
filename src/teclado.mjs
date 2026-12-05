@@ -77,8 +77,11 @@ export function closeSession(id) {
 }
 
 const VALID_KEY = /^([1-9]|esc|enter|tab|down|up|space|[a-z])$/;
-/** Responde el dialogo de permiso/pregunta: enfoca la pestana, verifica el titulo y pulsa (no salta politicas). */
-export function pressKeys(id, { keys, options } = {}) {
+/**
+ * Responde el dialogo de permiso/pregunta: enfoca la pestana, verifica el titulo y pulsa (no salta politicas).
+ * Con `expect` (el id del pedido que la persona vio) no pulsa nada si la sesion ya esta en otro pedido: { reason: "changed" }.
+ */
+export function pressKeys(id, { keys, options, expect } = {}) {
   return serial(async () => {
     if (!TECLADO_ON) return { ok: false, reason: "keyboard_disabled" };
     const opts = Array.isArray(options) ? options.map((o) => String(o)).filter((o) => o.trim()).slice(0, 8) : [];
@@ -86,6 +89,11 @@ export function pressKeys(id, { keys, options } = {}) {
     if (!ks.length && !opts.length) return { ok: false, reason: "no_keys" };
     const { s, error } = liveVsSession(id);
     if (error) return { ok: false, reason: error };
+    if (expect) {
+      let p = null;
+      try { p = pendingRequest(id); } catch {}
+      if (p?.id && p.id !== expect) return { ok: false, reason: "changed", now: p.summary ?? null };
+    }
     const payload = { titles: [s.title, s.auto_title].filter(Boolean), session: id, no_open: true };
     if (opts.length) payload.options = opts; else payload.keys = ks;
     const out = await runPs("aprobar.ps1", payload);
