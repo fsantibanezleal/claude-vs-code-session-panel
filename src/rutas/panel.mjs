@@ -87,17 +87,26 @@ export function register(router, { token }) {
 
   // /ver/C:/ruta/al/archivo.html. Las rutas relativas de un HTML (css, imagenes) caen en la misma ruta.
   router.get(/^\/ver\/(.+)$/, (c) => {
+    const noDisponible = () => c.send(404, "text/plain; charset=utf-8", "No disponible: el archivo no fue generado por una sesión, no existe o no se permite.");
     const requested = decodeURIComponent(c.url.pathname.slice(5));
     const real = resolveServable(requested, collectSessions({ hours: 168, includeArchived: true }).sessions);
-    if (!real) { c.send(404, "text/plain; charset=utf-8", "No disponible: el archivo no fue generado por una sesión, no existe o no se permite."); return; }
+    if (!real) { noDisponible(); return; }
     const ext = path.extname(real).slice(1).toLowerCase();
-    c.res.writeHead(200, {
-      "content-type": VIEW_MIME[ext] ?? "text/plain; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      // El contenido corre en un origen opaco: no puede llamar a la API del panel.
-      "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals",
+    // A folder (or anything that is not a regular file) opens fine on Windows and only fails on the first read.
+    try { if (!fs.statSync(real).isFile()) { noDisponible(); return; } } catch { noDisponible(); return; }
+    // The file can vanish or be locked between the check and the read: an unhandled stream error would crash the
+    // whole server. The headers go out only once the file is open.
+    const stream = fs.createReadStream(real);
+    stream.on("error", () => { if (!c.res.headersSent) noDisponible(); else c.res.destroy(); });
+    stream.on("open", () => {
+      c.res.writeHead(200, {
+        "content-type": VIEW_MIME[ext] ?? "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        // El contenido corre en un origen opaco: no puede llamar a la API del panel.
+        "content-security-policy": "sandbox allow-scripts allow-popups allow-forms allow-modals",
+      });
+      stream.pipe(c.res);
     });
-    fs.createReadStream(real).pipe(c.res);
   });
 }

@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **`/ver` ya no tumba el panel por un error de lectura**: el archivo se transmitía sin manejador de error, así que uno
+  que desaparecía o no se podía leer (carpeta con nombre de página, bloqueo de un antivirus) entre la comprobación y
+  la lectura lanzaba una excepción sin capturar y cerraba todo el servidor. Ahora responde «No disponible» (404) y los
+  encabezados salen solo cuando el archivo ya está abierto.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,
