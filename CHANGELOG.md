@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **`responder` de la CLI (la que usa Jarvis) aprobaba lo que hubiera en turno, no lo que había leído con `pendientes`**:
+  si la sesión pasaba a otro pedido entre la lectura y la orden, se aprobaba el nuevo. Ahora `responder` toma
+  `--expect <id del pedido>`, `pendientes` imprime el id de cada pedido («pedido <id>»; `/api/pendientes` lo trae),
+  aprobar o elegir una opción sin `--expect` se rechaza (`falta_expect`, código 2) y el panel contesta `changed` si el
+  pedido ya es otro. Rechazar no lo exige. La skill y las instrucciones de Jarvis lo piden.
 - **Aprobar desde el panel respondía lo que hubiera en turno, no lo que viste**: si la sesión pasaba a otro pedido entre
   que lo leías y tu clic (o entre el aviso y el «Aprobar todos»), el clic aprobaba el nuevo sin que lo hubieras visto. Ahora
   los botones de la página (barra de permisos, Aprobar/Rechazar y elegir opción del chat) mandan el id del pedido que se ve

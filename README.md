@@ -81,7 +81,7 @@ node src/cli.mjs vscode estado                    # mostrar | reiniciar --si [--
 node src/cli.mjs terminar <id>                    # «Terminar» del panel (necesita el panel corriendo)
 # Acciones sobre el panel en marcha (las usa Jarvis; cualquier chat también):
 node src/cli.mjs pendientes                        # permisos y preguntas que esperan decisión
-node src/cli.mjs responder <id> --aprobar          # --rechazar | --opcion "<etiqueta>"
+node src/cli.mjs responder <id> --aprobar --expect <pedido>   # --rechazar | --opcion "<etiqueta>"; el id sale de `pendientes`
 node src/cli.mjs enviar <id> "texto"               # escribe en un chat abierto (panel o VS Code)
 node src/cli.mjs archivar <id>                     # --no para desarchivar
 node src/cli.mjs hilo <proyecto> <hilo> --resuelto # o --reabrir

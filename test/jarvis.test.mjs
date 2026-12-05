@@ -43,6 +43,12 @@ test("hablar: la primera vez crea la sesión con instrucciones y reglas; despué
   assert.equal(J.hablar(g, " ").ok, false);
 });
 
+test("instrucciones: aprobar y elegir llevan --expect con el id que imprime pendientes", () => {
+  const t = J.instrucciones();
+  assert.match(t, /responder <id> --aprobar\|--rechazar\|--opcion "<etiqueta>" --expect <id del pedido>/);
+  assert.match(t, /el id de ese pedido con `--expect`/, "la regla 2 lo exige antes de aprobar");
+});
+
 test("reiniciar: olvida la sesión; el próximo mensaje crea otra", () => {
   const g = gestorFalso();
   const a = J.hablar(g, "hola");

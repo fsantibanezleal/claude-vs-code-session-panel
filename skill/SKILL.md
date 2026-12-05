@@ -29,8 +29,8 @@ Con `npm link` en el repo del panel queda también como `claude-sessions`.
 | `vscode mostrar` | Hace visibles, restaura y trae al frente las ventanas de VS Code (no corta nada) | 0 · 1 |
 | `vscode reiniciar --si` | Cierra todos los `Code.exe` y abre VS Code de nuevo | 0 · 1 |
 | `terminar <id>` | Lo mismo que el botón «Terminar» del panel (guardar hilo, consolidar ficha, cerrar pestaña) | 0 · 1 |
-| `pendientes` | Permisos y preguntas que esperan decisión (id, sesión, qué piden) | 0 · 1 |
-| `responder <id> --aprobar \| --rechazar \| --opcion "<etiqueta>"` | Responde ese permiso o esa pregunta | 0 · 1 |
+| `pendientes` | Permisos y preguntas que esperan decisión (sesión, qué piden y el id del pedido: «pedido <id>») | 0 · 1 |
+| `responder <id> --aprobar \| --rechazar \| --opcion "<etiqueta>" --expect <id del pedido>` | Responde ese permiso o esa pregunta; aprobar y elegir exigen `--expect` | 0 · 1 · 2 |
 | `enviar <id> <texto…>` | Escribe en un chat abierto (sesión del panel o pestaña de VS Code) | 0 · 1 |
 | `archivar <id> [--no]` | Archiva o desarchiva un chat en el panel | 0 · 1 |
 | `hilo <proyecto> <hilo> --resuelto \| --reabrir` | Marca un hilo como resuelto o lo reabre | 0 · 1 |
@@ -52,7 +52,9 @@ Códigos comunes: `1` error, `2` uso incorrecto.
 4. `terminar <id>` cierra la pestaña de esa sesión. No la uses sobre otra sesión sin que la persona lo pida.
 5. Lee la salida `--json` en vez de interpretar el texto: los campos son estables.
 6. `responder`, `enviar`, `archivar`, `hilo`, `nueva` y `derivar --lanzar` **actúan**: úsalas solo cuando la persona lo
-   pidió o lo confirmó. Aprobar un permiso ejecuta lo que esa otra sesión pedía: léelo antes con `pendientes`.
+   pidió o lo confirmó. Aprobar un permiso ejecuta lo que esa otra sesión pedía: léelo antes con `pendientes` y pasa el
+   id de ese pedido con `--expect`; si la sesión ya pasó a otro pedido, el panel responde `changed` y no aprueba nada
+   (vuelve a leer `pendientes`).
 
 ## Ejemplos
 

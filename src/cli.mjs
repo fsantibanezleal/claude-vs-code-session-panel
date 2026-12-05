@@ -37,7 +37,7 @@ const val = (f) => {
   return v && !v.startsWith("--") ? v : undefined;
 };
 // Posicionales: lo que no es una opcion ni el valor de una opcion con valor.
-const CON_VALOR = new Set(["--hours", "--horas", "--excluir", "--opcion", "--cwd", "--model", "--effort", "--modo"]);
+const CON_VALOR = new Set(["--hours", "--horas", "--excluir", "--opcion", "--expect", "--cwd", "--model", "--effort", "--modo"]);
 const pos = args.filter((a, i) => !a.startsWith("--") && !CON_VALOR.has(args[i - 1]));
 const JSON_OUT = flag("--json");
 const yoId = val("--excluir") ?? process.env.CLAUDE_CODE_SESSION_ID ?? process.env.CLAUDE_SESSION_ID ?? null;
@@ -70,7 +70,7 @@ function ayuda() {
 
 Acciones sobre el panel en marcha:
   pendientes                                                        permisos y preguntas que esperan decisión
-  responder <id> --aprobar | --rechazar | --opcion "<etiqueta>"     responde un permiso o una pregunta
+  responder <id> --aprobar | --rechazar | --opcion "<etiqueta>" --expect <pedido>   responde un permiso o una pregunta
   enviar <id> <texto…>                                              escribe en un chat abierto (panel o VS Code)
   archivar <id> [--no]                                              archiva o desarchiva un chat
   hilo <proyecto> <hilo> --resuelto | --reabrir                     marca un hilo

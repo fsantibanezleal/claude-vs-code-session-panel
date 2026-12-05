@@ -3,12 +3,15 @@
  * (una sesión del panel que maneja el panel, flujos/jarvis.mjs) y cualquier chat de Claude.
  *
  *   pendientes                               permisos y preguntas que esperan tu decisión
- *   responder <id> --aprobar | --rechazar | --opcion "<etiqueta>"
+ *   responder <id> --aprobar | --rechazar | --opcion "<etiqueta>" --expect <id del pedido>
  *   enviar <id> <texto…>                     escribe en un chat abierto (panel o VS Code)
  *   archivar <id> [--no]                     archiva (o desarchiva) un chat
  *   hilo <proyecto> <hilo> --resuelto | --reabrir
  *   nueva <texto…> [--cwd <dir>] [--model m] [--effort e] [--modo m]   sesión del panel (CLI)
  *   derivar <texto…> [--lanzar [--opcion N | --todas]]   el «Jefe»: a qué proyecto/hilo/chat va; con --lanzar, lo lanza
+ *
+ * Aprobar (--aprobar, --opcion) exige --expect <id del pedido>: el id que imprime `pendientes` para lo que se leyó. Viaja
+ * como `expect` y, si la sesión ya pasó a otro pedido, el panel contesta «changed» y no aprueba nada.
  */
 import { collectSessions, clip } from "./core.mjs";
 import { describir, lanzarOpcion, lanzarTareas } from "./static/jefe.js";
@@ -60,15 +63,22 @@ export async function accion(sub, { pos, flag, val, out, fail }) {
       case "pendientes": {
         const xs = await api("/api/pendientes");
         const lista = Array.isArray(xs) ? xs : xs.pendientes ?? xs.items ?? [];
-        out({ ok: true, pendientes: lista }, lista.length ? lista.map((p) => `- ${String(p.session_id).slice(0, 8)} · ${clip(p.title ?? "", 50)} · ${p.kind ?? ""}: ${clip(p.summary ?? "", 160)}`).join("\n")
+        out({ ok: true, pendientes: lista }, lista.length ? lista.map((p) => `- ${String(p.session_id).slice(0, 8)} · ${clip(p.title ?? "", 50)} · ${p.kind ?? ""}: ${clip(p.summary ?? "", 160)}${p.id ? ` · pedido ${p.id}` : ""}`).join("\n")
           : "nada espera tu decisión");
         return;
       }
       case "responder": {
         const s = sesion(pos[0], fail);
         const body = flag("--aprobar") ? { keys: ["1"] } : flag("--rechazar") ? { keys: ["2"] } : val("--opcion") ? { options: [val("--opcion")] } : null;
-        if (!body) fail(2, "uso", "uso: responder <id> --aprobar | --rechazar | --opcion \"<etiqueta>\"");
-        resultado(await post(`/api/sesiones/${s.session_id}/responder`, body), `«${s.title}»: respondido`, out);
+        if (!body) fail(2, "uso", "uso: responder <id> --aprobar | --rechazar | --opcion \"<etiqueta>\" --expect <id del pedido>");
+        // Aprobar queda ligado al pedido que se leyó: sin su id el panel respondería el que esté en turno al llegar.
+        const expect = val("--expect");
+        if (!expect && !flag("--rechazar")) {
+          const ayuda = "falta --expect <id del pedido>: léelo con `pendientes` (el id va al final de la línea, «pedido <id>») y pásalo, así solo se aprueba lo que leíste";
+          out({ ok: false, reason: "falta_expect", ayuda }, `no se pudo: ${ayuda}`, 2);
+          return;
+        }
+        resultado(await post(`/api/sesiones/${s.session_id}/responder`, expect ? { ...body, expect } : body), `«${s.title}»: respondido`, out);
         return;
       }
       case "enviar": {
