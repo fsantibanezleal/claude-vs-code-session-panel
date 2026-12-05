@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **El escribano ya no puede escribir fuera de `hilos/`**: una fila de la tabla «Hilos» de la ficha con `../` en el nombre
+  (la ficha la puede editar un chat) se convertía en el archivo `../x.md` y el escribano escribía su resumen allí. Ahora
+  esas filas se omiten de la lista y `writeHiloEscriba` rechaza cualquier proyecto o archivo cuya ruta resuelta caiga
+  fuera de la carpeta de hilos del proyecto.
 - **Nombres con punto inicial ya no arman rutas**: un proyecto o hilo llamado `..`, `.` o `.git` pasaba la comprobación
   de nombre (`SLUG`) y las funciones que escriben (`createHilo`, `setEtiquetas`, `setHiloResuelto`, ...) y el registro de
   herencia armaban una ruta fuera de la carpeta de proyectos (por ejemplo `hilos/<hilo>.md` en la carpeta superior). Ahora

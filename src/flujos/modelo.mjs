@@ -11,6 +11,8 @@ import { esIncognito, openUrl, summarizeTranscript } from "../core.mjs";
 export { FLUJOS_DIR, LIMITS };
 /** Nombre simple de proyecto o hilo: sin carpeta y sin punto inicial (ni "..", ni "."), para que nunca arme una ruta fuera. */
 export const SLUG = /^[\w-][\w.-]*$/;
+/** Archivo de hilo: un nombre simple dentro de hilos/ (sin carpeta, sin punto inicial: nunca "..") que termina en .md. */
+export const HILO_FILE = /^(?!\.)[^\\/:\0]+\.md$/;
 
 export const read = (p) => { try { return fs.readFileSync(p, "utf8").replace(/\r/g, ""); } catch { return null; } };
 
@@ -150,7 +152,8 @@ export function listFlujos(sessions = []) {
     let files = [];
     try { files = fs.readdirSync(path.join(base, "hilos")).filter((f) => f.endsWith(".md")); } catch {}
     const byFile = new Map(files.map((f) => [f, true]));
-    const hilos = table.map((h) => ({ ...h, file: h.file ? path.basename(h.file) : `${h.name}.md` }));
+    // Una fila cuyo nombre no puede ser un archivo simple (p. ej. "../x") se omite: nunca habria un hilo que la respalde.
+    const hilos = table.map((h) => ({ ...h, file: h.file ? path.basename(h.file) : `${h.name}.md` })).filter((h) => HILO_FILE.test(h.file));
     for (const f of files) if (!hilos.some((h) => h.file === f)) hilos.push({ name: f.replace(/\.md$/, ""), session: "", estado: "(fuera de la tabla)", file: f });
     for (const h of hilos) {
       const p = path.join(base, "hilos", h.file);

@@ -21,7 +21,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { AVISOS, FLUJOS_DIR, INSTRUCCIONES_FILE, LIMITS, META_FILE, SLUG, cells, mapaAsignadas, norm, read, readMeta } from "./modelo.mjs";
+import { AVISOS, FLUJOS_DIR, HILO_FILE, INSTRUCCIONES_FILE, LIMITS, META_FILE, SLUG, cells, mapaAsignadas, norm, read, readMeta } from "./modelo.mjs";
 import { contenidoEn, registrar } from "./historial.mjs";
 
 const HFILE = /^[\w.-]+\.md$/;
@@ -361,7 +361,12 @@ export function desasignarSesion(sessionId, { actor = "panel" } = {}) {
 
 /** Escritura del escribano (ya valido el texto y que nadie lo cambio mientras resumia). */
 export function writeHiloEscriba(project, file, markdown, detalle = "") {
-  const p = path.join(FLUJOS_DIR, project, "hilos", file);
+  // Nunca fuera de <flujos>/<proyecto>/hilos/: el proyecto y el archivo salen de ficha.md, que un chat puede editar.
+  const invalida = () => new Error(`ruta de hilo no válida: ${project}/hilos/${file}`);
+  if (!SLUG.test(String(project)) || String(project).startsWith(".") || !HILO_FILE.test(String(file))) throw invalida();
+  const hilosDir = path.resolve(FLUJOS_DIR, project, "hilos");
+  const p = path.resolve(hilosDir, file);
+  if (path.dirname(p) !== hilosDir) throw invalida();
   fs.mkdirSync(path.dirname(p), { recursive: true });
   fs.writeFileSync(p, markdown, "utf8");
   registrar({ accion: "resumen_escriba", actor: "escriba", proyecto: project, hilo: file.replace(/\.md$/, ""), detalle, rutas: [p] });
