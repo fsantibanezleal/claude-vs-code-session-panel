@@ -87,6 +87,7 @@ import {
   sessionRow,
   setSessionMeta,
 } from "../../sessions/index.mjs";
+import { localMonth } from "../../sessions/text.mjs";
 import { num } from "../http.mjs";
 import { isNetworkRequest } from "../lan.mjs";
 
@@ -192,7 +193,7 @@ export function register(router, { manager = realManager, escalation = realEscal
   });
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
   router.get("/api/costos", (c) => {
-    const mes = c.query.get("mes") ?? new Date().toISOString().slice(0, 7);
+    const mes = c.query.get("mes") ?? localMonth();
     try {
       c.json(200, analyzeMonth(mes, { force: c.query.get("forzar") === "1" }));
     } catch (e) {

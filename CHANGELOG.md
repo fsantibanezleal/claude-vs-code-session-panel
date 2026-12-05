@@ -42,7 +42,40 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 
 - Supply chain R12: the SBOM component count leaves out the workspace members (`npm sbom` lists them, the registry
   entries of the lockfile do not), so the first package under `packages/` no longer fails the online check.
-
+- Detail view: with zoom or a short window, the pending question and the reply box take at most half of the detail and
+  scroll on their own, and the conversation keeps at least `min(160px, 30%)` (upstream 839c96c).
+- The elevation probe started `net` by bare name, so a `net.exe` earlier on PATH or in the working folder would run at
+  every panel start; it now runs `%SystemRoot%\System32\net.exe` (supply-chain rule R15, 2026-12-02). The agent skill's
+  `responder` row and rule 6 name `--expect` and the `changed` answer (port review F9 follow-up).
+- The projects history journal (`.historial/AAAA-MM.jsonl`) was named by the UTC month, the last UTC slice left after
+  port review F5: it now uses the local month (test/projects/history-journal-local.test.mjs).
+- The hands-free tooltip of the Jefe dialog is upstream's again («Escucha siempre y atiende lo que empieza con
+  «Jarvis…»); the incognito module's doc says that the fixed Claude folders are resolved with realpath (a junctioned folder
+  is followed, only entries named by the session's UUID are reached) (port review F11 and F6, 2026-12-02).
+- "Terminar" took the incognito path (neither saved nor archived, and the deletion then refused) for a chat that only had
+  the mark in its last prompt: finish now uses the same `incognito` field of the row that the deletion checks (port review
+  F8, 2026-12-02).
+- Deleting an incognito chat rewrote `history.jsonl` without noticing that Claude Code may have appended a line since it
+  was read, and dropped that line. The rewrite checks size and time just before the rename and starts again on the new
+  content (five tries, then the file is left as it is and the sweep retries) (port review F4, 2026-12-02).
+- `responder` of the CLI (the one Jarvis uses) approved whatever prompt was in line, not the one it had read with
+  `pendientes`. It takes `--expect <request id>`, `pendientes` prints each request id, an approval or a choice without
+  `--expect` is refused (`falta_expect`), and Jarvis's rules require it; the CLI also refuses a former Jarvis session as it
+  does the current one (port review F9, 2026-12-02).
+- Cost months and days (the month analysis, `/api/costos`, `/api/flujos/costos`, the Day view's month tab) and the dates of
+  the sueltos index were UTC ISO slices: in UTC-3 the last three hours of a month counted in the next one. They use the
+  machine's local month and day (port review F5, 2026-12-02).
+- The phone page approved, rejected and chose without the id of the request on screen, so a tap after the session moved on
+  answered a prompt nobody had seen. Every control now carries the request id and sends it as `expect`, as the desktop page
+  does; a stale tap answers "changed" and the page shows the new prompt (port review F1, 2026-12-02).
+- "Conversación nueva" in Jarvis forgot the old session but left its process running, and the old id was no longer
+  seen as Jarvis, so the global auto-accept approved its next tool calls. The reset now ends the old process first, keeps
+  the former ids (at most 20, in `jarvis.json` as `anteriores`) among those never auto-accepted, and an unreadable
+  `jarvis.json` counts every session that began with the Jarvis prompt as Jarvis (port review F2, 2026-12-02).
+- Incognito deletion removed the transcript and subagents folder of every projects folder that held the session's id after
+  checking the mark of one copy only: a copy without the mark in another folder was deleted too. Each copy now goes only
+  when its own first prompt carries the mark (an unreadable head keeps it), and the result lists the copies it kept
+  (port review F3, 2026-12-02).
 - Panel-owned sessions: a message sent while a turn was ending (the CLI queues it and runs it next) left the session
   marked as waiting during that next turn, so an effort change restarted the process mid-turn and the restart never
   finished. The panel counts the queued messages, and a message the CLI folds into the running turn settles as waiting

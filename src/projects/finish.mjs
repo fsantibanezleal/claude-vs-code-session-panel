@@ -24,7 +24,7 @@ import { errorMessage } from "../errors.mjs";
 import { isPanelSession } from "../panel-cli/engine.mjs";
 import { manager } from "../panel-cli/manager.mjs";
 import { deleteTrace } from "../sessions/incognito.mjs";
-import { collectSessions, isIncognito, setSessionMeta } from "../sessions/index.mjs";
+import { collectSessions, setSessionMeta } from "../sessions/index.mjs";
 import { listProjects } from "./model.mjs";
 import { consolidateCard, forceSession, learnSession, refresh, sessionScribeStatus } from "./scribe.mjs";
 import { suggestAssignments } from "./suggest.mjs";
@@ -61,8 +61,9 @@ function resolver(sid) {
     panel: isPanelSession(sid),
     transcript: s.transcript_path ?? null,
   };
-  // An incognito chat never reaches a project: it is closed and its trace deleted.
-  if (isIncognito(s)) return { ...base, modo: "incognito", project: null, hilo: null, hiloFile: null };
+  // An incognito chat never reaches a project: it is closed and its trace deleted. The mark is the row's own
+  // `incognito` (the first prompt), the same field deleteTrace checks, so finish and deletion always agree.
+  if (s.incognito) return { ...base, modo: "incognito", project: null, hilo: null, hiloFile: null };
   const flujos = listProjects(sessions);
   const a = suggestAssignments(sessions, flujos)[sid];
   if (!a?.project) return { ...base, modo: "cerrar", project: null, hilo: null, hiloFile: null };

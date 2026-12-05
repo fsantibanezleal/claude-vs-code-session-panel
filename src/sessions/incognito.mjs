@@ -18,6 +18,12 @@
  *   - the session must be marked incognito, closed and not panel-owned, checked again at the moment of deleting;
  *   - the id must be a UUID, and every path is a direct child, named by that id, of one of the folders above;
  *   - a link (symlink or junction) is removed as a link and never followed;
+ *   - the fixed folders themselves (debug, file-history, session-env, todos, the attachments folder and projects) are
+ *     resolved with realpath: a folder that is itself a junction or symlink IS followed, and only the entries named by
+ *     the session's UUID inside it are reached (nothing else there is listed for removal, and links inside those
+ *     entries are never followed);
+ *   - a transcript and its folder go only from a projects folder whose own transcript carries the mark in its first
+ *     prompt: another copy of the same id elsewhere stays, and the result lists it (`kept`);
  *   - history.jsonl is rewritten through a temporary file in its own folder and renamed over it;
  *   - the transcript, which is what lets a later sweep find the session again, goes last, and only when everything
  *     else could be removed, so a failure is retried by the next sweep.
@@ -26,18 +32,20 @@ import fs from "node:fs";
 import path from "node:path";
 import { ATTACHMENTS, CLAUDE_HOME, DB_PATH } from "../config.mjs";
 import { errorField, errorMessage } from "../errors.mjs";
-import { collectSessions } from "./collect.mjs";
+import { collectSessions, INCOGNITO_RE } from "./collect.mjs";
 import { openSessionsDb } from "./db.mjs";
 import { processesOfSession } from "./registry.mjs";
 import { ms, UUID_RE } from "./text.mjs";
+import { summarizeTranscript } from "./transcript.mjs";
 
 /** @typedef {import("./collect.mjs").SessionRow} SessionRow */
 /**
  * What deleteTrace did. `borrados` lists what it removed (the key is part of the finish job the page reads);
  * `failed` what it could not. reason: session_invalida (not a UUID), no_incognito, sesion_viva, del_panel (a panel
  * process owns it), rastro_en_uso (something else of the trace is in use; the transcript was kept) or
- * transcripcion_en_uso (the transcript itself is in use).
- * @typedef {{ ok: boolean, sid: string, borrados: string[], failed: string[], reason?: string }} TraceResult
+ * transcripcion_en_uso (the transcript itself is in use). `kept` lists the copies of the same id in other projects
+ * folders that were left alone because their own transcript does not carry the mark.
+ * @typedef {{ ok: boolean, sid: string, borrados: string[], failed: string[], reason?: string, kept?: string[] }} TraceResult
  */
 /**
  * What the sweep did last (GET diagnostics may show it).
@@ -47,6 +55,8 @@ import { ms, UUID_RE } from "./text.mjs";
 const GRACE_S = 120;
 const TICK_MS = 60_000;
 const TRIES = 3;
+/** How many times the history.jsonl rewrite starts again when the file grew meanwhile. */
+const HISTORY_TRIES = 5;
 /** Tables of panel.db that hold rows of a session (their names are part of the database). */
 const PANEL_TABLES = ["agent_sessions", "agent_session_meta", "panel_cli_sesiones", "permission_requests"];
 
@@ -154,44 +164,78 @@ function projectFolders(hint) {
 }
 
 /**
+ * Whether the transcript in `folder` proves the session was incognito: its own first human prompt (read from the head
+ * of that file) carries the mark. A transcript that cannot be read, or has no prompt, proves nothing.
+ * @param {string} folder a real path (projectFolders)
+ * @param {string} sid
+ */
+function transcriptIsMarked(folder, sid) {
+  try {
+    const info = summarizeTranscript(path.join(folder, `${sid}.jsonl`));
+    return INCOGNITO_RE.test(String(info?.first_prompt ?? ""));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Removes the lines of a session from history.jsonl. The file is only rewritten when it holds a line of the session,
  * through a temporary file in the same folder that is then renamed over it, so a crash or a failure never leaves it
- * truncated.
+ * truncated. Claude Code appends to this file while it runs, so the rewrite is optimistic: size and mtime are read
+ * before the read and checked again just before the rename, and when the file changed meanwhile the attempt is
+ * dropped and repeated on the new content (HISTORY_TRIES times at most; then the file is left as it is and reported
+ * as failed, and the next sweep tries again). A line appended in the last instant between that check and the rename
+ * is the one window left, as with any rename-over without a lock.
  * @param {string} sid
  * @param {string[]} deleted
  * @param {string[]} failed
+ * @param {{ beforeRename?: () => void }} [hooks] test seam: runs after the temporary file is written
  */
-function cleanHistory(sid, deleted, failed) {
+export function cleanHistory(sid, deleted, failed, { beforeRename } = {}) {
   const file = path.join(CLAUDE_HOME, "history.jsonl");
-  /** @type {string} */
-  let text;
-  try {
-    text = fs.readFileSync(file, "utf8");
-  } catch (e) {
-    if (errorField(e, "code") !== "ENOENT") failed.push(file);
-    return;
-  }
-  if (!text.toLowerCase().includes(sid)) return;
-  const lines = text.split("\n");
-  const keep = lines.filter((l) => {
-    try {
-      return String(JSON.parse(l)?.sessionId ?? "").toLowerCase() !== sid;
-    } catch {
-      return true; // not JSON: not ours to judge, kept as it is
-    }
-  });
-  if (keep.length === lines.length) return;
   const tmp = `${file}.tmp-incognito`;
-  let written = false;
-  try {
-    fs.writeFileSync(tmp, keep.join("\n"), "utf8");
-    written = true;
-    fs.renameSync(tmp, file);
-    deleted.push(`${file} (lineas de ${sid.slice(0, 8)})`);
-  } catch {
-    if (written) fs.rmSync(tmp, { force: true });
-    failed.push(file);
+  for (let attempt = 0; attempt < HISTORY_TRIES; attempt++) {
+    /** @type {string} */
+    let text;
+    /** @type {fs.Stats} */
+    let seen;
+    try {
+      seen = fs.statSync(file);
+      text = fs.readFileSync(file, "utf8");
+    } catch (e) {
+      if (errorField(e, "code") !== "ENOENT") failed.push(file);
+      return;
+    }
+    if (!text.toLowerCase().includes(sid)) return;
+    const lines = text.split("\n");
+    const keep = lines.filter((l) => {
+      try {
+        return String(JSON.parse(l)?.sessionId ?? "").toLowerCase() !== sid;
+      } catch {
+        return true; // not JSON: not ours to judge, kept as it is
+      }
+    });
+    if (keep.length === lines.length) return;
+    let written = false;
+    try {
+      fs.writeFileSync(tmp, keep.join("\n"), "utf8");
+      written = true;
+      beforeRename?.();
+      const now = fs.statSync(file);
+      if (now.size !== seen.size || now.mtimeMs !== seen.mtimeMs || Buffer.byteLength(text) !== seen.size) {
+        fs.rmSync(tmp, { force: true }); // it grew while we worked: start again from the new content
+        continue;
+      }
+      fs.renameSync(tmp, file);
+      deleted.push(`${file} (lineas de ${sid.slice(0, 8)})`);
+      return;
+    } catch {
+      if (written) fs.rmSync(tmp, { force: true });
+      failed.push(file);
+      return;
+    }
   }
+  failed.push(file); // it kept changing: left as it is
 }
 
 /**
@@ -288,13 +332,26 @@ export function deleteTrace(sessionId, { transcript = null, isPanelOwned }) {
   cleanDb(sid, deleted, failed);
   // The transcript is the anchor a later sweep finds the session by: it stays while anything else is left.
   if (failed.length) return result(false, sid, deleted, failed, "rastro_en_uso");
+  // The fence is per copy: a transcript and its folder go only from a projects folder whose own transcript carries
+  // the mark, never on the strength of another copy's row. An unmarked or unreadable copy stays.
+  /** @type {string[]} */
+  const kept = [];
+  /** @type {string[]} */
+  const mine = [];
   for (const folder of folders) {
+    if (!present(path.join(folder, `${sid}.jsonl`))) continue;
+    if (transcriptIsMarked(folder, sid)) mine.push(folder);
+    else kept.push(path.join(folder, `${sid}.jsonl`));
+  }
+  for (const folder of mine) {
     const before = failed.length;
     removeNamed(folder, sid, deleted, failed); // the subagents folder
     if (failed.length === before) removeNamed(folder, `${sid}.jsonl`, deleted, failed);
   }
-  const pending = folders.some((f) => present(path.join(f, `${sid}.jsonl`)));
-  return result(!pending && !failed.length, sid, deleted, failed, pending ? "transcripcion_en_uso" : undefined);
+  const pending = mine.some((f) => present(path.join(f, `${sid}.jsonl`)));
+  const res = result(!pending && !failed.length, sid, deleted, failed, pending ? "transcripcion_en_uso" : undefined);
+  if (kept.length) res.kept = kept;
+  return res;
 }
 
 /**

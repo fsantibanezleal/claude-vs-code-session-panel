@@ -18,7 +18,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CACHE_TTL_MIN, CLAUDE_HOME } from "../config.mjs";
 import { summarizeTranscript } from "../sessions/index.mjs";
-import { setCapped } from "../sessions/text.mjs";
+import { localDayOf, localMonthOf, setCapped } from "../sessions/text.mjs";
 import { costOf, priceOf, scanEvents } from "./activity.mjs";
 
 export const CALLS_PER_MESSAGE = 10;
@@ -210,7 +210,7 @@ function* transcripts(dir, since) {
 const monthCache = new Map(); // month -> { at, data }
 
 /**
- * Analysis of the month `month` (YYYY-MM, UTC time of the transcripts). Recomputed at most every 2 minutes (the
+ * Analysis of the month `month` (YYYY-MM, local time of the machine). Recomputed at most every 2 minutes (the
  * transcripts are read incrementally: only what is new).
  * @param {string} month
  * @param {{ root?: string, ttlMin?: number, force?: boolean }} [opts]
@@ -223,7 +223,7 @@ export function analyzeMonth(
   if (!/^\d{4}-\d{2}$/.test(month ?? "")) throw new Error("mes inválido");
   const prev = monthCache.get(month);
   if (!force && prev && Date.now() - prev.at < MONTH_TTL_MS) return prev.data;
-  const since = Date.parse(`${month}-01T00:00:00Z`);
+  const since = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1).getTime(); // local start of the month
 
   /** @type {Map<string, MonthCall>} */
   const calls = new Map(); // message id -> call (deduplicated across files)
@@ -244,7 +244,7 @@ export function analyzeMonth(
       corrections.set(sid, [...(corrections.get(sid) ?? []), ...st.correcciones]);
     }
     for (const [id, m] of st.msgs) {
-      if (!m.t?.startsWith(month) || calls.has(id)) continue;
+      if (localMonthOf(m.t) !== month || calls.has(id)) continue;
       const side = sub || m.side;
       calls.set(id, {
         ...m,
@@ -282,7 +282,7 @@ export function analyzeMonth(
     c.parts = parts;
     c.ctx = c.u.in + c.u.cr + c.u.cw5 + c.u.cw1;
     for (const k of /** @type {(keyof CostParts)[]} */ (Object.keys(cats))) cats[k] += parts[k];
-    const d = c.t.slice(0, 10);
+    const d = localDayOf(c.t);
     perDay[d] = (perDay[d] ?? 0) + c.cost;
     const mo = (c.model ?? "desconocido").replace(/^claude-/, "");
     perModel[mo] = (perModel[mo] ?? 0) + c.cost;
@@ -368,8 +368,8 @@ export function analyzeMonth(
   }
   const total = Object.values(cats).reduce((a, b) => a + b, 0);
   /** Your prompts (or corrections) of a session that fall in the month. @param {Map<string, string[]>} map @param {string} sid */
-  const inMonth = (map, sid) => (map.get(sid) ?? []).filter((t) => t.startsWith(month)).length;
-  const messages = [...prompts.values()].flat().filter((t) => t.startsWith(month)).length;
+  const inMonth = (map, sid) => (map.get(sid) ?? []).filter((t) => localMonthOf(t) === month).length;
+  const messages = [...prompts.values()].flat().filter((t) => localMonthOf(t) === month).length;
   const sessions = [...perSession.values()].sort((a, b) => b.usd - a.usd);
   const top = sessions.slice(0, 12).map((s) => {
     const f = files.get(s.session_id);

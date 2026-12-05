@@ -243,7 +243,9 @@ message --> POST /api/jefe --> router.mjs: catalog of projects + hints + one que
   a shared package (plan v2).
 - **CLI actions** (`cli/actions.mjs`): `pendientes`, `responder`, `enviar`, `archivar`, `hilo`, `nueva`, `derivar`. They talk
   to `http://127.0.0.1:<port>` only and read the write token from the panel's own page. `responder` refuses the permission of the
-  calling session and every permission of Jarvis (`self_approval`).
+  calling session and every permission of Jarvis, current or former (`self_approval`), and takes `--expect <request id>`
+  (printed by `pendientes`; an approval or a choice without it is refused with `falta_expect`), sent as `expect` so a
+  prompt that moved on answers `changed`.
 - **Jarvis** (`projects/jarvis.mjs`): a panel session (Sonnet, medium) created with `reglas`, the `--allowedTools` of the
   read commands of our CLI (`node <repo>/src/cli/sessions.mjs sesiones|pendientes|proyectos|ficha|choques|vscode estado|ayuda`),
   at the root of the repository; its id lives in `<data>/jarvis.json` (`projects/jarvis-state.mjs`, a leaf module). Whatever
@@ -251,6 +253,11 @@ message --> POST /api/jefe --> router.mjs: catalog of projects + hints + one que
 - **Never auto-accepted**: `automation/auto-accept.mjs` `isAutoAccepted` and the manager's `accepts` return false for the Jarvis
   session whatever the flag or the global switch say; the status never lists it; `POST /api/sesiones/<id>/meta` refuses
   `auto_accept`, `/permiso` refuses "do not ask again" and `/motor` refuses `acceptEdits` and `bypassPermissions` for it.
+  "Conversación nueva" (`resetJarvis`) first writes the old id into `anteriores` of `jarvis.json` (at most 20) and then ends the
+  old process (`sleep` with `force`), so a process that still carries Jarvis's instructions is never seen as an ordinary
+  session; `isJarvisSession` also answers true for those ids. While `jarvis.json` exists but cannot be read, the state is
+  unknown, and a session whose first prompt is the Jarvis prompt is treated as Jarvis (never auto-accepted); a missing
+  file is a known state (no Jarvis yet).
 - **Voice** (`web/js/voice.js` pure, `voice-pc.js` the microphone and the speakers): the browser's own dictation and voice, so
   the audio goes to Google (Chrome) or Microsoft (Edge). It needs a secure context, which the phone page never has, and the phone
   page does not import it. Hands-free is a second switch with a visible bubble. Answering by voice sends `por_voz: true` and the

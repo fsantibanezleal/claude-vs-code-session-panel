@@ -16,12 +16,14 @@ let day = null; // YYYY-MM-DD; null = hoy
 let data = null;
 let mdText = "";
 /** @type {string | null} */
-let month = null; // YYYY-MM of the tab "Costos del mes"; null = the current month (UTC, as the transcripts are read)
+let month = null; // YYYY-MM of the tab "Costos del mes"; null = the current month (the machine's local calendar, as the server reads it)
 /** @type {MonthAnalysis | null} */
 let costs = null;
 let costsLoading = false;
-/** The current month as YYYY-MM (UTC). */
-const thisMonth = () => new Date().toISOString().slice(0, 7);
+/** A date's local month as YYYY-MM (never the UTC month of toISOString). @param {Date} d */
+const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+/** The current month as YYYY-MM, local. */
+const thisMonth = () => monthKey(new Date());
 
 /** @param {number} msv */
 const hm = (msv) => {
@@ -98,7 +100,7 @@ async function onClick(e) {
   const mn = target.closest("[data-mnav]");
   if (mn) {
     const [y = 0, m = 1] = (month ?? thisMonth()).split("-").map(Number);
-    const target = new Date(Date.UTC(y, m - 1 + Number(mn.dataset.mnav), 1)).toISOString().slice(0, 7);
+    const target = monthKey(new Date(y, m - 1 + Number(mn.dataset.mnav), 1));
     month = target >= thisMonth() ? null : target;
     costs = null;
     paint(false);

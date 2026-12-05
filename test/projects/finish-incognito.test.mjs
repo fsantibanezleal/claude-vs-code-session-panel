@@ -159,3 +159,16 @@ test("finishSession refuses a save-only request on an incognito chat and never s
   assert.deepEqual(finishSession(SID, { cerrar: false }), { ok: false, reason: "incognito" });
   assert.ok(fs.existsSync(file), "the transcript is still there");
 });
+
+// F8 of the port review: finish and deletion must agree on what incognito is. A chat whose only trace of a prompt is a
+// last-prompt event starting with the mark has a first_prompt (the fallback) but not the mark on its FIRST prompt, so
+// deleteTrace refuses it (row.incognito); finish must not take the incognito path for it either.
+test("finish uses the same mark as the deletion: a last-prompt event with the mark does not make the chat incognito", () => {
+  const sid = `${"3".repeat(8)}-0000-4000-8000-000000000000`;
+  const dir = path.join(HOME, "projects", "c--work-repo");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${sid}.jsonl`);
+  fs.writeFileSync(file, `${JSON.stringify({ type: "last-prompt", lastPrompt: "[incognito] solo el ultimo" })}\n`);
+  assert.deepEqual(finishSession(sid, { cerrar: false }), { ok: false, reason: "sin_proyecto" });
+  assert.ok(fs.existsSync(file));
+});

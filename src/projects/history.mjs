@@ -20,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { HISTORY_ON, PROJECTS_DIR } from "../config.mjs";
 import { errorField, errorMessage } from "../errors.mjs";
+import { localMonth } from "../sessions/text.mjs";
 
 const ACTORES = new Set(["panel", "escriba", "chat", "sistema"]);
 const IGNORE = [
@@ -106,7 +107,7 @@ function journal(entry) {
     const dir = path.join(PROJECTS_DIR, ".historial");
     fs.mkdirSync(dir, { recursive: true });
     fs.appendFileSync(
-      path.join(dir, `${new Date().toISOString().slice(0, 7)}.jsonl`),
+      path.join(dir, `${localMonth()}.jsonl`), // the local month, like every date of the panel (never a UTC slice)
       `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`,
     );
   } catch {}

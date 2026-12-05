@@ -3,7 +3,7 @@
  * Jarvis (a panel session that runs the panel, projects/jarvis.mjs) uses them, and so can any Claude chat.
  *
  *   pendientes                               permissions and questions that wait for your decision
- *   responder <id> --aprobar | --rechazar | --opcion "<etiqueta>"
+ *   responder <id> --aprobar | --rechazar | --opcion "<etiqueta>" --expect <id del pedido>
  *   enviar <id> <texto...>                   writes to an open chat (panel or VS Code)
  *   archivar <id> [--no]                     archives (or unarchives) a chat
  *   hilo <proyecto> <hilo> --resuelto | --reabrir
@@ -12,12 +12,15 @@
  *
  * `responder` refuses to answer a permission of the session that asks (its own id, by CLAUDE_CODE_SESSION_ID or
  * --excluir) and any permission of the Jarvis session: those are answered by the person, never by the CLI.
+ * An approval (`--aprobar`, `--opcion`) needs `--expect <request id>`, the id `pendientes` prints for the prompt that was
+ * read: it travels as `expect`, and when the session has moved on to another prompt the panel answers "changed" and
+ * nothing is approved (the same binding the page and the voice use).
  * The write token is read from the panel's own page; the panel is only ever reached on 127.0.0.1.
  */
 import http from "node:http";
 import { PORT } from "../config.mjs";
 import { errorField, errorMessage } from "../errors.mjs";
-import { jarvisSessionId } from "../projects/jarvis-state.mjs";
+import { formerIds, jarvisSessionId, readJarvisFile } from "../projects/jarvis-state.mjs";
 import { collectSessions } from "../sessions/index.mjs";
 import { clip } from "../sessions/text.mjs";
 import { describe, launchOption, launchTasks } from "../web/js/jefe.js";
@@ -25,7 +28,7 @@ import { ACTION_COMMANDS, fail, flag, me, out, pos, val } from "./args.mjs";
 
 /** @typedef {import("../web/js/jefe.js").JefeOption} JefeOption */
 /** @typedef {import("../web/js/jefe.js").JefeTask} JefeTask */
-/** @typedef {{ session_id?: string, title?: string, kind?: string, summary?: string }} PendingItem */
+/** @typedef {{ id?: string | null, session_id?: string, title?: string, kind?: string, summary?: string }} PendingItem */
 /** What the routes answer, as far as the CLI reads it. @typedef {{ ok?: boolean, reason?: string, error?: string, session_id?: string, enviado?: boolean, opcion?: JefeOption, decision?: JefeOption, alternativas?: JefeOption[], tareas?: JefeTask[], auto?: boolean, pendientes?: PendingItem[] }} Reply */
 
 // Native http without keep-alive (agent: false): with fetch, process.exit with open sockets breaks Node on Windows.
@@ -127,7 +130,7 @@ export async function action(sub) {
             ? list
                 .map(
                   (p) =>
-                    `- ${String(p.session_id).slice(0, 8)} · ${clip(p.title ?? "", 50)} · ${p.kind ?? ""}: ${clip(p.summary ?? "", 160)}`,
+                    `- ${String(p.session_id).slice(0, 8)} · ${clip(p.title ?? "", 50)} · ${p.kind ?? ""}: ${clip(p.summary ?? "", 160)}${p.id ? ` · pedido ${p.id}` : ""}`,
                 )
                 .join("\n")
             : "nada espera tu decisión",
@@ -138,7 +141,9 @@ export async function action(sub) {
         // Nobody answers the permission of the session that asks, and the Jarvis ones are the person's (checked on the
         // id as given, before any lookup, so a short id cannot slip by).
         const wanted = String(pos[0] ?? "").toLowerCase();
-        const protectedIds = [me, jarvisSessionId()].filter((x) => !!x).map((x) => String(x).toLowerCase());
+        const protectedIds = [me, jarvisSessionId(), ...formerIds(readJarvisFile())]
+          .filter((x) => !!x)
+          .map((x) => String(x).toLowerCase());
         if (wanted.length >= 6 && protectedIds.some((x) => x.startsWith(wanted)))
           fail(1, "self_approval", "no: ese permiso lo responde la persona, no la CLI (ni la sesión que lo pide)");
         const s = session(pos[0]);
@@ -151,8 +156,21 @@ export async function action(sub) {
             : val("--opcion")
               ? { options: [val("--opcion")] }
               : null;
-        if (!body) fail(2, "uso", 'uso: responder <id> --aprobar | --rechazar | --opcion "<etiqueta>"');
-        result(await post(`/api/sesiones/${s.session_id}/responder`, body), `«${s.title}»: respondido`);
+        if (!body)
+          fail(2, "uso", 'uso: responder <id> --aprobar | --rechazar | --opcion "<etiqueta>" --expect <id del pedido>');
+        // An approval is bound to the request that was read: without its id the panel would answer whatever prompt is
+        // in line when this arrives.
+        const expect = val("--expect");
+        if (!expect && !flag("--rechazar")) {
+          const ayuda =
+            "falta --expect <id del pedido>: léelo con `pendientes` (el id va al final de la línea, «pedido <id>») y pásalo, así solo se aprueba lo que leíste";
+          out({ ok: false, reason: "falta_expect", ayuda }, `no se pudo: ${ayuda}`, 2);
+          return;
+        }
+        result(
+          await post(`/api/sesiones/${s.session_id}/responder`, expect ? { ...body, expect } : body),
+          `«${s.title}»: respondido`,
+        );
         return;
       }
       case "enviar": {

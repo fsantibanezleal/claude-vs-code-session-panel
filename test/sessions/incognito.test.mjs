@@ -387,3 +387,103 @@ test("when the Claude folders do not exist yet the sweep and deleteTrace do noth
   assert.equal(r.ok, true, "a session with no files and no row has nothing left to delete");
   assert.deepEqual(r.borrados, []);
 });
+
+// F3 of the port review: the same UUID in two projects folders, only one copy carrying the mark. The fence is the
+// mark of the transcript that is removed, never the mark of another copy's row.
+for (const [markedIn, plainIn] of [
+  ["c--aaa-repo", "c--zzz-repo"],
+  ["c--zzz-repo", "c--aaa-repo"],
+]) {
+  test(`deleteTrace keeps the unmarked copy of the same UUID (marked in ${markedIn}, plain in ${plainIn})`, () => {
+    const sid = id(f3Counter++);
+    const line = (/** @type {string} */ text) => `${JSON.stringify({ type: "user", message: { content: text } })}\n`;
+    const old = new Date(Date.now() - 3600e3);
+    const marked = put(path.join(HOME, "projects", markedIn, `${sid}.jsonl`), line("[incognito] privado"));
+    const markedDir = put(path.join(HOME, "projects", markedIn, sid, "subagents", "a.jsonl"), "{}\n");
+    const plain = put(path.join(HOME, "projects", plainIn, `${sid}.jsonl`), line("una pregunta normal"));
+    const plainDir = put(path.join(HOME, "projects", plainIn, sid, "subagents", "a.jsonl"), "{}\n");
+    for (const f of [marked, plain]) fs.utimesSync(f, old, old);
+    const r = I.deleteTrace(sid, { isPanelOwned: notOwned });
+    // Whichever copy the row came from, the plain one is never removed.
+    assert.ok(fs.existsSync(plain), "the unmarked transcript is kept");
+    assert.ok(fs.existsSync(plainDir), "the unmarked copy's folder is kept");
+    if (r.reason === "no_incognito") {
+      // The row came from the plain copy: the whole deletion is refused, the marked copy stays too.
+      assert.ok(fs.existsSync(marked), "refused: nothing was deleted");
+      return;
+    }
+    assert.equal(r.ok, true, "the incognito copy is gone, so the session is done");
+    assert.ok(
+      r.kept?.some((f) => f.includes(plainIn)),
+      "the result names the kept copy",
+    );
+    assert.ok(!fs.existsSync(marked) && !fs.existsSync(markedDir), "the marked copy is gone");
+  });
+}
+let f3Counter = 7;
+
+test("deleteTrace keeps a copy whose transcript head cannot be read as incognito (not proven, so kept)", () => {
+  const sid = id("d");
+  const old = new Date(Date.now() - 3600e3);
+  const marked = put(
+    path.join(HOME, "projects", "c--aaa-repo", `${sid}.jsonl`),
+    `${JSON.stringify({ type: "user", message: { content: "[incognito] x" } })}\n`,
+  );
+  const garbage = put(path.join(HOME, "projects", "c--zzz-repo", `${sid}.jsonl`), "not json at all\n");
+  for (const f of [marked, garbage]) fs.utimesSync(f, old, old);
+  const r = I.deleteTrace(sid, { isPanelOwned: notOwned });
+  assert.ok(fs.existsSync(garbage), "an unreadable head is not proof: kept");
+  assert.ok(r.kept?.some((f) => f.includes("c--zzz-repo")));
+  assert.ok(!fs.existsSync(marked));
+});
+
+// F4 of the port review: Claude Code appends to history.jsonl while it runs. A line added between the read and the
+// rename must survive: the rewrite checks the file did not change and retries.
+test("cleanHistory: a line appended between the read and the rename is never dropped (retried)", () => {
+  const sid = id("f");
+  writeHistory(sid);
+  /** @type {string[]} */
+  const deleted = [];
+  /** @type {string[]} */
+  const failed = [];
+  let appended = 0;
+  I.cleanHistory(sid, deleted, failed, {
+    beforeRename: () => {
+      if (appended++ === 0)
+        fs.appendFileSync(
+          HISTORY,
+          `${JSON.stringify({ display: "nuevo de Claude Code", sessionId: id("e") })}
+`,
+        );
+    },
+  });
+  assert.deepEqual(failed, []);
+  assert.equal(deleted.length, 1);
+  const hist = fs.readFileSync(HISTORY, "utf8");
+  assert.match(hist, /nuevo de Claude Code/, "the appended line survived");
+  assert.match(hist, /otro/);
+  assert.doesNotMatch(hist, /secreto/, "the session's own lines are gone");
+  assert.ok(appended >= 2, "the first attempt was abandoned and tried again");
+  assert.ok(!fs.existsSync(`${HISTORY}.tmp-incognito`), "no temporary file is left");
+});
+
+test("cleanHistory: a file that keeps growing is reported as failed and left exactly as it is", () => {
+  const sid = id("f");
+  writeHistory(sid);
+  /** @type {string[]} */
+  const deleted = [];
+  /** @type {string[]} */
+  const failed = [];
+  I.cleanHistory(sid, deleted, failed, {
+    beforeRename: () =>
+      fs.appendFileSync(
+        HISTORY,
+        `${JSON.stringify({ display: "mas", sessionId: id("e") })}
+`,
+      ),
+  });
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(failed, [HISTORY]);
+  assert.match(fs.readFileSync(HISTORY, "utf8"), /secreto/, "nothing was rewritten");
+  assert.ok(!fs.existsSync(`${HISTORY}.tmp-incognito`));
+});

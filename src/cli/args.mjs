@@ -41,7 +41,17 @@ export const val = (f) => {
 };
 
 // Positionals: what is neither an option nor the value of an option that takes one.
-const WITH_VALUE = new Set(["--hours", "--horas", "--excluir", "--opcion", "--cwd", "--model", "--effort", "--modo"]);
+const WITH_VALUE = new Set([
+  "--hours",
+  "--horas",
+  "--excluir",
+  "--opcion",
+  "--expect",
+  "--cwd",
+  "--model",
+  "--effort",
+  "--modo",
+]);
 export const pos = args.filter((a, i) => !a.startsWith("--") && !WITH_VALUE.has(args[i - 1]));
 export const JSON_OUT = flag("--json");
 /** The session that asks (marked "(esta sesión)" and excluded from clashes): --excluir, or the caller's own id. */

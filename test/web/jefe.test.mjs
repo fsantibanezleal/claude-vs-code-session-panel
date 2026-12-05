@@ -120,3 +120,10 @@ test("the phone page carries no voice: no microphone, no speech, no voice module
     );
   }
 });
+
+test("the hands-free tooltip keeps upstream's wording (feat/jefe 61ce1ed): interface text stays as it was written", () => {
+  assert.match(
+    read("js/jefe-dialog.js"),
+    /<label title="Escucha siempre y atiende lo que empieza con «Jarvis…»"><input type="checkbox" name="manos">/,
+  );
+});

@@ -19,7 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOME, PROJECTS_DIR } from "../config.mjs";
 import { collectSessions, openUrl } from "../sessions/index.mjs";
-import { localMinute } from "../sessions/text.mjs";
+import { localDayOf, localMinute } from "../sessions/text.mjs";
 import { writeFilesByScribe } from "./changes.mjs";
 import { assignmentMap, listProjects, UNASSIGNED } from "./model.mjs";
 
@@ -110,7 +110,7 @@ const clip = (s, n) => {
 /** @param {unknown} s */
 const cell = (s) => clip(s, 400).replace(/\|/g, "/");
 /** @param {unknown} iso */
-const day = (iso) => String(iso ?? "").slice(0, 10) || "—";
+const day = (iso) => localDayOf(iso) || "—";
 /** @param {string} s */
 const signature = (s) => {
   let h = 0;

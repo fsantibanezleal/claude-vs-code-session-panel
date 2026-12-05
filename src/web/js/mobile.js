@@ -12,6 +12,7 @@
 import { CFG } from "./config.js";
 import { describe, engineFor, jefeReason, launchOption, launchTasks } from "./jefe.js";
 import { renderMarkdown } from "./markdown.js";
+import { answerBody, approveButtons, optionButtons } from "./mobile-answer.js";
 import { PROFILES, profile, suggestProfile } from "./profiles.js";
 import { prompts } from "./prompts.js";
 import { threadName } from "./thread-name.js";
@@ -176,6 +177,7 @@ const REASONS = {
   red: "sin conexión con el PC",
   keyboard_off: "el envío por teclado está apagado",
   cli_desactivado: "las sesiones con CLI están desactivadas en el PC",
+  changed: "la sesión ya pasó a otro pedido: revísalo de nuevo",
 };
 /** @param {PostReply} r */
 const reasonText = (r) => REASONS[r?.reason ?? ""] ?? r?.error ?? r?.reason ?? "error";
@@ -362,18 +364,8 @@ function badge() {
 /** The body a permission shows: the command, the plan, the file or the input. @param {PendingDetail | null | undefined} d @param {string} kind */
 const detailBody = (d, kind) => d?.command ?? d?.plan ?? (kind === "edit" ? d?.file_path : d?.input) ?? "";
 
-/** The approve and reject buttons of a session. @param {string} sid */
-const approveButtons = (sid) =>
-  `<div class="acts"><button class="btn ok grow" data-keys="1" data-sid="${esc(sid)}">${ICONS.check}Aprobar</button>
-    <button class="btn no grow" data-keys="2" data-sid="${esc(sid)}">${ICONS.x}Rechazar</button></div>`;
-/** One button per option of a question. @param {PendingQuestion | undefined} q @param {string} sid */
-const optionButtons = (q, sid) =>
-  (q?.options ?? [])
-    .map(
-      (o) =>
-        `<button class="btn opt" data-opt="${esc(o.label)}" data-sid="${esc(sid)}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`,
-    )
-    .join("");
+/** The icons of the approve and reject buttons. */
+const ANSWER_ICONS = { check: ICONS.check ?? "", x: ICONS.x ?? "" };
 
 /** @param {Need} x */
 function needCard(x) {
@@ -388,7 +380,7 @@ function needCard(x) {
     if (p.kind === "choice") {
       const q = (p.questions ?? [])[0];
       return `<div class="card urge">${head}<div class="what">${esc(q?.question ?? p.summary)}</div>
-        <div class="acts">${optionButtons(q, id)}</div>
+        <div class="acts">${optionButtons(q, id, p.id)}</div>
         ${(p.questions ?? []).length > 1 ? `<div class="why">Tiene ${(p.questions ?? []).length} preguntas: la primera aquí, el resto en el PC.</div>` : ""}
         <div class="acts">${open}</div></div>`;
     }
@@ -396,12 +388,12 @@ function needCard(x) {
     return `<div class="card urge">${head}<div class="what">${esc(p.summary ?? "Pide permiso")}</div>
       ${body ? `<pre data-expand>${esc(body)}</pre>` : ""}
       ${p.risky ? `<div class="why">⚠ Revísalo: ${esc(p.risk_reason ?? "comando con riesgo")}</div>` : ""}
-      ${approveButtons(id)}
+      ${approveButtons(id, p.id, ANSWER_ICONS)}
       <div class="acts">${open}</div></div>`;
   }
   if (x.type === "input") {
     return `<div class="card urge">${head}<div class="what">${esc(x.s.needs_input_detail ?? "Espera tu respuesta en VS Code")}</div>
-      ${approveButtons(id)}
+      ${approveButtons(id, null, ANSWER_ICONS)}
       <div class="acts">${open}</div></div>`;
   }
   // It ended with a question: what it said last + quick replies.
@@ -786,15 +778,15 @@ function paintDock(s, pend) {
     if (pend.kind === "choice") {
       const q = (pend.questions ?? [])[0];
       html = `<div class="t"><i class="dot necesita_input"></i>${esc(q?.question ?? pend.summary)}</div>
-        <div class="acts">${optionButtons(q, sid)}</div>`;
+        <div class="acts">${optionButtons(q, sid, pend.id)}</div>`;
     } else {
       const body = detailBody(pend.detail, pend.kind);
       html = `<div class="t"><i class="dot necesita_input"></i>${esc(pend.summary ?? "Pide permiso")}</div>${body ? `<pre>${esc(body)}</pre>` : ""}
-        ${approveButtons(sid)}`;
+        ${approveButtons(sid, pend.id, ANSWER_ICONS)}`;
     }
   } else if (s?.state === "necesita_input") {
     html = `<div class="t"><i class="dot necesita_input"></i>${esc(s.needs_input_detail ?? "Espera tu respuesta")}</div>
-      ${approveButtons(sid)}`;
+      ${approveButtons(sid, null, ANSWER_ICONS)}`;
   }
   if (ask.dataset.html !== html) {
     ask.innerHTML = html;
@@ -831,13 +823,20 @@ function paintDock(s, pend) {
   } else nope?.remove();
 }
 
-/** Answers what a session waits for: approve or reject (`keys`) or choose an option (`options`). @param {string} sid @param {{ keys?: string[], options?: string[] }} body */
+/** Answers what a session waits for: approve or reject (`keys`) or choose an option (`options`), bound to the request the person reviewed (`expect`). @param {string} sid @param {{ keys?: string[], options?: string[], expect?: string }} body */
 async function answerPending(sid, body) {
   const btns = document.querySelectorAll(`[data-sid="${CSS.escape(sid)}"]`);
   for (const b of btns) if (b instanceof HTMLButtonElement) b.disabled = true;
   toast(body.keys?.[0] === "2" ? "Rechazando…" : body.options ? "Eligiendo…" : "Aprobando…", 15000);
   const r = await post(`/api/sesiones/${encodeURIComponent(sid)}/responder`, body);
-  toast(r.ok ? "Listo" : `No se pudo: ${reasonText(r)}. Hazlo en el PC.`, r.ok ? 1800 : 6000);
+  toast(
+    r.ok
+      ? "Listo"
+      : r.reason === "changed"
+        ? "La sesión pasó a otro pedido: revísalo y decide de nuevo."
+        : `No se pudo: ${reasonText(r)}. Hazlo en el PC.`,
+    r.ok ? 1800 : 6000,
+  );
   if (!r.ok) for (const b of btns) if (b instanceof HTMLButtonElement) b.disabled = false;
   S.sig = "";
   await refresh(true);
@@ -1353,12 +1352,12 @@ document.addEventListener("click", (e) => {
   }
   x = t("[data-keys]");
   if (x) {
-    answerPending(x.dataset.sid ?? "", { keys: [x.dataset.keys ?? ""] });
+    answerPending(x.dataset.sid ?? "", answerBody({ keys: x.dataset.keys, expect: x.dataset.expect }));
     return;
   }
   x = t("[data-opt]");
   if (x) {
-    answerPending(x.dataset.sid ?? "", { options: [x.dataset.opt ?? ""] });
+    answerPending(x.dataset.sid ?? "", answerBody({ opt: x.dataset.opt, expect: x.dataset.expect }));
     return;
   }
   x = t("[data-quick]");
