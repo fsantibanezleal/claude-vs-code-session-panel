@@ -6,7 +6,7 @@
   "license": "MIT",
   "author": "Joseph Flores",
   "repository": { "type": "git", "url": "https://github.com/JosephFloresA/claude-vs-code-session-panel.git" },
-  "engines": { "node": ">=22.5.0" },
+  "engines": { "node": ">=22.13.0" },
   "os": ["win32"],
   "bin": { "claude-session-panel": "src/dashboard.mjs", "claude-sessions": "src/cli.mjs" },
   "scripts": {

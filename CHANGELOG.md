@@ -5,6 +5,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **El mínimo de Node es 22.13, no 22.5**: `node:sqlite` solo se puede usar sin la bandera `--experimental-sqlite`
+  desde Node 22.13 (en 22.5 a 22.12 el panel falla al abrir la base porque nunca pasa esa bandera). `engines.node`,
+  la comprobación de `scripts/panel.ps1` y la documentación ahora piden 22.13 o superior.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

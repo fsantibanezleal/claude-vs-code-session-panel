@@ -17,7 +17,7 @@ nuevo sin reabrir conversaciones gigantes.
 > in VS Code at once: an inbox of sessions that need you, clash detection when two sessions edit the same
 > repo, git/PR status, full-text search across transcripts, previews of generated files, and per-project
 > memory (a short "project card" plus thread logs kept up to date by a cheap model). Windows + VS Code.
-> UI in Spanish. Zero npm dependencies; Node ≥ 22.5.
+> UI in Spanish. Zero npm dependencies; Node ≥ 22.13.
 
 ## Qué resuelve
 
@@ -38,7 +38,7 @@ equipo (`~/.claude`) y te lo muestra en un solo lugar:
 
 - **Windows 10/11** (aprobar, enviar y cerrar pestañas usa UI Automation de Windows).
 - **VS Code** con la extensión oficial de **Claude Code**.
-- **Node.js 22.5 o superior** (usa `node:sqlite`; no hay dependencias npm).
+- **Node.js 22.13 o superior** (usa `node:sqlite`; no hay dependencias npm).
 - **git** (historial de los proyectos).
 - Opcional: **Azure CLI** con la extensión `azure-devops` (estado de PR y work items de Azure DevOps) y/o
   **GitHub CLI** `gh` (estado de PR de GitHub).

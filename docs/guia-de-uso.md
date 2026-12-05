@@ -27,7 +27,7 @@ Si usas uno o dos chats a la vez, probablemente no lo necesitas.
 
 ## Instalación (5 minutos)
 
-**Necesitas:** Windows 10 u 11, VS Code con la extensión **Claude Code**, [Node.js](https://nodejs.org) 22.5 o superior
+**Necesitas:** Windows 10 u 11, VS Code con la extensión **Claude Code**, [Node.js](https://nodejs.org) 22.13 o superior
 y [git](https://git-scm.com). Si te falta algo:
 
 ```powershell
