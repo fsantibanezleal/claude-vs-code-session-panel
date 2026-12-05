@@ -543,9 +543,11 @@ function marcar(t, q) {
 function vistaBuscar() {
   marco({ t: "Buscar", sub: "En todas las conversaciones", atras: true, buscar: false });
   const b = S.busq;
+  // La búsqueda se corta por tiempo en el servidor: se avisa cuántas conversaciones alcanzó a revisar.
+  const aviso = b.cortada ? `<div class="why">Búsqueda cortada a tiempo: revisó ${b.leidas ?? "?"} de ${b.revisables ?? "?"} conversaciones. Afina las palabras o reduce los días.</div>` : "";
   const res = b.cargando ? `<div class="skel"></div><div class="skel"></div>` : !b.res ? `<div class="empty">Escribe al menos dos letras.</div>`
-    : !b.res.length ? `<div class="empty">Sin resultados en ${b.dias} día${b.dias === "1" ? "" : "s"}.</div>`
-      : `<div class="list" style="margin-top:12px">${b.res.map((r) => `<button class="row" data-ir="s=${esc(r.session_id)}"><span class="main">
+    : !b.res.length ? `<div class="empty">Sin resultados en ${b.dias} día${b.dias === "1" ? "" : "s"}.</div>${aviso}`
+      : `${aviso}<div class="list" style="margin-top:12px">${b.res.map((r) => `<button class="row" data-ir="s=${esc(r.session_id)}"><span class="main">
         <b><span>${esc(r.title ?? r.session_id.slice(0, 8))}</span><time>${esc(ago(r.last_activity))}</time></b>
         <span class="sub">${esc((r.repos ?? [])[0] ?? "")}${(r.repos ?? []).length ? " · " : ""}${r.total} coincidencia${r.total === 1 ? "" : "s"}</span>
         ${(r.hits ?? []).slice(0, 2).map((h) => `<div class="hit">${h.role === "user" ? "<b>Tú:</b> " : ""}${marcar(h.snippet, b.q)}</div>`).join("")}</span></button>`).join("")}</div>`;
@@ -559,7 +561,7 @@ function vistaBuscar() {
   for (const x of document.querySelectorAll("[data-dias]")) x.classList.toggle("on", x.dataset.dias === b.dias);
   const inp = $("#f-buscar input");
   if (inp && document.activeElement !== inp && inp.value !== b.q) inp.value = b.q;
-  const firma = JSON.stringify(["B", b.q, b.dias, b.cargando, (b.res ?? []).map((r) => r.session_id)]);
+  const firma = JSON.stringify(["B", b.q, b.dias, b.cargando, b.cortada, (b.res ?? []).map((r) => r.session_id)]);
   if (firma === S.firma) return;
   S.firma = firma; $("#b-res").innerHTML = res;
 }
@@ -569,7 +571,8 @@ async function buscar(q, dias = S.busq.dias) {
   S.busq = { q, dias, res: null, cargando: true }; vistaBuscar();
   const r = await getJ(`/api/buscar?q=${encodeURIComponent(q)}&dias=${dias}`).catch(() => ({ results: [] }));
   const ocultas = new Set(S.todas.filter((s) => s.incognito).map((s) => s.session_id));
-  S.busq = { q, dias, res: (r.results ?? []).filter((x) => !ocultas.has(x.session_id) && !/^\[inc[oó]gnito\]/i.test(String(x.title ?? ""))), cargando: false };
+  S.busq = { q, dias, res: (r.results ?? []).filter((x) => !ocultas.has(x.session_id) && !/^\[inc[oó]gnito\]/i.test(String(x.title ?? ""))), cargando: false,
+    cortada: !!r.truncated, leidas: r.read, revisables: r.scanned };
   if (ruta.v === "buscar") vistaBuscar();
 }
 

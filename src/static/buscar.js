@@ -47,8 +47,8 @@ async function run(q, days) {
   let r;
   try { r = await (await fetch(`/api/buscar?q=${encodeURIComponent(q)}&dias=${days}`, { cache: "no-store" })).json(); }
   catch { box.innerHTML = `<div class="empty">No se pudo buscar.</div>`; return; }
-  if (!r.results.length) { box.innerHTML = `<div class="empty">${icon("search", { size: 30 })}Nada con «${esc(q)}» en ${r.scanned} conversaciones de los últimos ${days} días.</div>`; return; }
-  box.innerHTML = `<div class="smeta muted">${r.results.length} conversaciones · ${r.scanned} revisadas en ${(r.ms / 1000).toFixed(1)} s · todas las palabras en el mismo mensaje, sin importar tildes</div>` +
+  if (!r.results.length) { box.innerHTML = `<div class="empty">${icon("search", { size: 30 })}Nada con «${esc(q)}» en ${r.truncated ? `${r.read} de ` : ""}${r.scanned} conversaciones de los últimos ${days} días${r.truncated ? " (búsqueda cortada a tiempo: reduce los días para revisar todo)" : ""}.</div>`; return; }
+  box.innerHTML = `<div class="smeta muted">${r.results.length} conversaciones · ${r.read ?? r.scanned} de ${r.scanned} revisadas en ${(r.ms / 1000).toFixed(1)} s${r.truncated ? " (búsqueda cortada: afina las palabras o reduce los días para ver todo)" : ""} · todas las palabras en el mismo mensaje, sin importar tildes</div>` +
     r.results.map((s) => `<div class="sgroup">
       <div class="shead"><span class="proj" style="--c:${projectColor(s.repos?.[0])}"><i></i></span><b>${esc(s.title)}</b>
         <span class="muted">${s.total} coincidencia${s.total === 1 ? "" : "s"} · ${fmtTime(s.last_activity)}</span><span class="spacer"></span>

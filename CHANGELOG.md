@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **La búsqueda en las conversaciones ya no congela el servidor**: leía todas las transcripciones de forma síncrona y su
+  límite de 8 s solo se miraba después de un archivo con coincidencias, así que una palabra rara sobre muchas
+  transcripciones bloqueaba todo el panel (y el auto-aceptar). Ahora lee de forma asíncrona, revisa el plazo antes de
+  cada archivo y responde cuántos leyó (`read`) y si se cortó (`truncated`); la búsqueda del escritorio y la del
+  teléfono lo avisan. Sin carpeta de transcripciones ya no falla.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,
