@@ -5,6 +5,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **La página del panel tiene una política de seguridad de contenido real y no se puede enmarcar**: antes no
+  tenía ninguna. Ahora `/` y `/m` responden con `Content-Security-Policy` (scripts solo del propio panel y el
+  script en línea de la página por su hash, imágenes `self`/`data:`/`blob:`, conexiones solo al panel,
+  `frame-ancestors 'none'`) y `X-Frame-Options: DENY`. Los estilos siguen permitiendo `unsafe-inline` porque el front
+  pone atributos `style`. Además, un error interno ya no manda su texto (que puede traer rutas) al cliente: va al log
+  y el cliente recibe «error interno del panel».
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

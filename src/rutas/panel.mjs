@@ -11,6 +11,7 @@
  *   POST /api/vscode/mostrar    hace visibles, restaura y trae al frente sus ventanas (vscode.mjs)
  *   POST /api/vscode/reiniciar  { confirmar: true, force? }  cierra todos los Code.exe y lo abre de nuevo
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +37,35 @@ const VIEW_MIME = {
 };
 const attr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
+/**
+ * Content security policy of the panel pages. Scripts only from the panel itself plus the inline scripts of the page,
+ * allowed by their hash (computed from the page as served, so editing the page keeps it valid): an HTML injection
+ * through transcript text cannot run script that reads the write token. Images only from the panel (no remote image can
+ * carry data out), connections only to the panel, frames only of /ver (sandboxed previews) and the page itself cannot
+ * be framed by another site. Styles stay inline-capable: the front sets style attributes (colors, sizes) that a hash
+ * cannot cover.
+ */
+function pageCsp(html) {
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map((m) => `'sha256-${crypto.createHash("sha256").update(m[1]).digest("base64")}'`);
+  return [
+    "default-src 'self'",
+    `script-src 'self' ${hashes.join(" ")}`.trim(),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+/** Headers every panel page carries besides its CSP. */
+const PAGE_HEADERS = { "x-frame-options": "DENY", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
+const htmlPage = (c, html) => c.send(200, "text/html; charset=utf-8", html, { "content-security-policy": pageCsp(html), ...PAGE_HEADERS });
+
 export function register(router, { token }) {
   const page = (c) => {
     // Celular por el Wi-Fi (lan.mjs marca req.panelLan): va a la version para el celular, salvo que pida la completa
@@ -55,10 +85,10 @@ export function register(router, { token }) {
     let html = fs.readFileSync(HTML, "utf8").replace("{{MONITOR_TOKEN}}", token.value).replace("{{PANEL_CONFIG}}", attr(JSON.stringify(cfg)));
     // Un perfil distinto del normal (p. ej. un sandbox) se marca en el titulo para no confundirlo.
     if (cfg.perfil !== "default") html = html.replace("<title>Sesiones de Claude</title>", `<title>${attr(cfg.perfil.toUpperCase())} · Sesiones de Claude</title>`);
-    c.send(200, "text/html; charset=utf-8", html);
+    htmlPage(c, html);
   };
   router.get("/", page);
-  router.get("/m", (c) => c.send(200, "text/html; charset=utf-8", fs.readFileSync(HTML_MOVIL, "utf8").replace("{{MONITOR_TOKEN}}", token.value).replace("{{PANEL_CONFIG}}", attr(JSON.stringify(publicConfig())))));
+  router.get("/m", (c) => htmlPage(c, fs.readFileSync(HTML_MOVIL, "utf8").replace("{{MONITOR_TOKEN}}", token.value).replace("{{PANEL_CONFIG}}", attr(JSON.stringify(publicConfig())))));
   router.get("/index.html", page);
   router.get("/health", (c) => c.send(200, "text/plain", "ok"));
   router.get("/api/config", (c) => c.json(200, publicConfig()));

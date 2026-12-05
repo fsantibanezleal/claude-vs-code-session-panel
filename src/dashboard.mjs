@@ -64,7 +64,9 @@ async function atender(req, res, url) {
   try {
     if (!(await router.handle(req, res, url))) send(res, 404, "text/plain", "no encontrado");
   } catch (e) {
-    if (!res.headersSent) send(res, 500, "text/plain; charset=utf-8", `error: ${e?.message ?? e}`);
+    // The detail goes to the log, not to the client: error text can carry internal paths.
+    console.error(`[${new Date().toISOString()}] ${req.method} ${url.pathname}: ${e?.message ?? e}`);
+    if (!res.headersSent) send(res, 500, "text/plain; charset=utf-8", "error interno del panel");
   }
 }
 
