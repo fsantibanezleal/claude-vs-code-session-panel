@@ -40,6 +40,7 @@ import { archiveHilo, asignarSesion, createHilo, createProyecto, desasignarSesio
 import { anotarEstados, prsCitados } from "../flujos/estados.mjs";
 import { prInfo } from "../git.mjs";
 import { analizarMes } from "../costos.mjs";
+import { mesLocal } from "../static/fechas.js";
 import { herencias, registrarHerencia } from "../herencia.mjs";
 import { consultar, infoDe } from "../flujos/ado.mjs";
 import { annotate, estadoSesion, forceHilo, forceSesion, proponerInstrucciones, sembrar } from "../flujos/escriba.mjs";
@@ -174,7 +175,7 @@ export function register(router) {
     c.json(200, await proponerInstrucciones(project));
   });
   router.get("/api/flujos/costos", (c) => {
-    const mes = c.query.get("mes") || new Date().toISOString().slice(0, 7);
+    const mes = c.query.get("mes") || mesLocal();
     try { c.json(200, costosPorProyecto(mes)); }
     catch (e) { c.json(400, { ok: false, reason: String(e.message ?? e) }); }
   });
@@ -207,7 +208,7 @@ function costosPorProyecto(mes) {
   const prev = cacheCostos.get(mes);
   if (prev && Date.now() - prev.at < 120_000) return prev.data;
   const m = analizarMes(mes);
-  const desde = Date.parse(`${mes}-01T00:00:00Z`);
+  const desde = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1, 1).getTime();   // inicio del mes, hora local
   const horas = Math.max(24, Math.ceil((Date.now() - desde) / 36e5) + 24);
   const { map } = mapaSesiones(horas);
   const proyectos = {};

@@ -2,6 +2,7 @@
 import { esc, toast } from "./ui.js";
 import { icon } from "./icons.js";
 import { projectColor } from "./store.js";
+import { mesLocal, mesVecino } from "./fechas.js";
 
 let tab = "linea";
 let day = null;        // YYYY-MM-DD; null = hoy
@@ -48,7 +49,7 @@ async function load() {
 }
 
 async function cargarCostos() {
-  const m = mes ?? new Date().toISOString().slice(0, 7);
+  const m = mes ?? mesLocal();
   if (costos?.mes === m || costosCargando) return;
   costosCargando = true;
   try { costos = await (await fetch(`/api/costos?mes=${m}`, { cache: "no-store" })).json(); } catch { costos = null; }
@@ -61,10 +62,8 @@ async function onClick(e) {
   if (t) { tab = t.dataset.dtab; paint(false); if (tab === "mes") cargarCostos(); return; }
   const mn = e.target.closest("[data-mnav]");
   if (mn) {
-    const [y, m] = (mes ?? new Date().toISOString().slice(0, 7)).split("-").map(Number);
-    const d = new Date(Date.UTC(y, m - 1 + Number(mn.dataset.mnav), 1));
-    const nuevo = d.toISOString().slice(0, 7);
-    mes = nuevo >= new Date().toISOString().slice(0, 7) ? null : nuevo;
+    const nuevo = mesVecino(mes ?? mesLocal(), Number(mn.dataset.mnav));
+    mes = nuevo >= mesLocal() ? null : nuevo;
     costos = null; paint(false); cargarCostos(); return;
   }
   const ch = e.target.closest("[data-mchat]");
@@ -144,7 +143,7 @@ const barras = (items, total) => {
   return items.map(([k, v, nota]) => `<div class="mbar"><span class="mk">${esc(k)}</span><div class="costbar"><i style="width:${(v / max) * 100}%"></i><span class="mono">${usd(v)} · ${pct(v, total)}%</span></div>${nota ? `<span class="muted mn">${nota}</span>` : ""}</div>`).join("");
 };
 function costosMes() {
-  const m = mes ?? new Date().toISOString().slice(0, 7);
+  const m = mes ?? mesLocal();
   const t0 = new Date(`${m}-15T12:00:00Z`).toLocaleDateString("es-CL", { month: "long", year: "numeric" });
   const titulo = t0.charAt(0).toUpperCase() + t0.slice(1);
   const nav = `<div class="mhead"><button class="btn ghost icon" data-mnav="-1" title="Mes anterior">${icon("chevron", { cls: "rot90" })}</button>

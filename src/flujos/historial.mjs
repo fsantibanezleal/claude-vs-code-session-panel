@@ -19,6 +19,7 @@ import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { FLUJOS_DIR, HISTORIAL_ON } from "../config.mjs";
+import { mesLocal } from "../static/fechas.js";
 
 const ACTORES = new Set(["panel", "escriba", "chat", "sistema"]);
 const IGNORE = [
@@ -52,7 +53,7 @@ function journal(entry) {
   try {
     const dir = path.join(FLUJOS_DIR, ".historial");
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, `${new Date().toISOString().slice(0, 7)}.jsonl`), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
+    fs.appendFileSync(path.join(dir, `${mesLocal()}.jsonl`), JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n");
   } catch {}
 }
 

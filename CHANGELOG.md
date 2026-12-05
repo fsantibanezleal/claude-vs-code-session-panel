@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Meses y días de costos en hora local**: los costos del mes, el costo por día, la pestaña «Costos del mes» del Día,
+  las fechas del índice de «sueltos» y el journal del historial de proyectos cortaban el ISO en UTC (`toISOString()`),
+  así que con la zona de la máquina atrasada respecto de UTC (p. ej. UTC-3) las últimas horas de un mes contaban en el
+  mes siguiente. Ahora usan el mes y el día del calendario local (`src/static/fechas.js`, compartido por el servidor y
+  el front).
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

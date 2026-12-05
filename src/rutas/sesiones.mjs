@@ -45,6 +45,7 @@ import { gestor } from "../agente.mjs";
 import { aliasModelo, escalamiento, marcarMotor, pendientePanel } from "../motor.mjs";
 import { procesosDeSesion } from "../core.mjs";
 import { analizarMes, marcarCache } from "../costos.mjs";
+import { mesLocal } from "../static/fechas.js";
 
 const SID = "([0-9a-f-]{36})";
 const sid = (suffix) => new RegExp(`^\\/api\\/sesiones\\/${SID}\\/${suffix}$`, "i");
@@ -80,7 +81,7 @@ export function register(router) {
   });
   router.get("/api/hoy", (c) => c.send(200, "text/markdown; charset=utf-8", dailyMarkdown()));
   router.get("/api/costos", (c) => {
-    const mes = c.query.get("mes") ?? new Date().toISOString().slice(0, 7);
+    const mes = c.query.get("mes") ?? mesLocal();
     try { c.json(200, analizarMes(mes, { forzar: c.query.get("forzar") === "1" })); }
     catch (e) { c.json(400, { ok: false, reason: e.message }); }
   });

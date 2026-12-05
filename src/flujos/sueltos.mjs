@@ -20,6 +20,7 @@ import { CLAUDE_HOME } from "../config.mjs";
 import { collectSessions, openUrl } from "../core.mjs";
 import { FLUJOS_DIR, SUELTOS, listFlujos, mapaAsignadas } from "./modelo.mjs";
 import { writeArchivosEscriba } from "./cambios.mjs";
+import { diaDe } from "../static/fechas.js";
 
 const STATE_FILE = path.join(FLUJOS_DIR, ".sueltos.json");
 const IDLE_S = 300, MIN_BYTES = 400, BACKOFF_MS = 10 * 60_000, MAX_CONV = 30_000, FICHA_CADA_MS = 10 * 60_000, MAPA_MAX = 3200;
@@ -39,7 +40,7 @@ function guardar() {
 
 const clip = (s, n) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n)}…` : s; };
 const celda = (s) => clip(s, 400).replace(/\|/g, "/");
-const dia = (iso) => String(iso ?? "").slice(0, 10) || "—";
+const dia = (iso) => diaDe(iso) || "—";
 const hoy = () => new Date().toLocaleString("sv-SE", { timeZone: "America/Santiago" }).slice(0, 16);
 const firma = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
 

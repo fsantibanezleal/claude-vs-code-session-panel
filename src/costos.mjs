@@ -18,6 +18,7 @@ import path from "node:path";
 import { CACHE_TTL_MIN, CLAUDE_HOME } from "./config.mjs";
 import { priceOf, costOf, scanEvents } from "./actividad.mjs";
 import { summarizeTranscript } from "./core.mjs";
+import { diaDe, mesDe } from "./static/fechas.js";
 
 export const LLAMADAS_POR_MENSAJE = 10;
 export const FACTOR_LLAMADA = 2;
@@ -83,7 +84,7 @@ export function analizarMes(mes, { raiz = path.join(CLAUDE_HOME, "projects"), tt
   if (!/^\d{4}-\d{2}$/.test(mes ?? "")) throw new Error("mes inválido");
   const prev = cacheMes.get(mes);
   if (!forzar && prev && Date.now() - prev.at < 120_000) return prev.data;
-  const desde = Date.parse(`${mes}-01T00:00:00Z`);
+  const desde = new Date(Number(mes.slice(0, 4)), Number(mes.slice(5, 7)) - 1, 1).getTime();   // inicio del mes, hora local
 
   const llamadas = new Map();                 // id de mensaje -> llamada (deduplicadas entre archivos)
   const prompts = new Map();                  // sesión -> [iso]
@@ -96,7 +97,7 @@ export function analizarMes(mes, { raiz = path.join(CLAUDE_HOME, "projects"), tt
     const sid = sub ? path.basename(path.dirname(path.dirname(file))) : path.basename(file, ".jsonl");
     if (!sub) { archivos.set(sid, file); prompts.set(sid, [...(prompts.get(sid) ?? []), ...st.prompts]); correcciones.set(sid, [...(correcciones.get(sid) ?? []), ...(st.correcciones ?? [])]); }
     for (const [id, m] of st.msgs) {
-      if (!m.t?.startsWith(mes) || llamadas.has(id)) continue;
+      if (mesDe(m.t) !== mes || llamadas.has(id)) continue;
       const side = sub || m.side;
       llamadas.set(id, { ...m, sid, side, cadena: sub ? file : `${sid}:${side ? "side" : "main"}` });
     }
@@ -110,7 +111,7 @@ export function analizarMes(mes, { raiz = path.join(CLAUDE_HOME, "projects"), tt
       cw5: f * c.u.cw5 * p.in * 1.25 / 1e6, cw1: f * c.u.cw1 * p.in * 2 / 1e6 };
     c.costo = costOf(c.model, c.u, c.speed); c.partes = partes; c.ctx = c.u.in + c.u.cr + c.u.cw5 + c.u.cw1;
     for (const k in cats) cats[k] += partes[k];
-    const d = c.t.slice(0, 10); porDia[d] = (porDia[d] ?? 0) + c.costo;
+    const d = diaDe(c.t); porDia[d] = (porDia[d] ?? 0) + c.costo;
     const mo = (c.model ?? "desconocido").replace(/^claude-/, ""); porModelo[mo] = (porModelo[mo] ?? 0) + c.costo;
     if (!cadenas.has(c.cadena)) cadenas.set(c.cadena, []);
     cadenas.get(c.cadena).push(c);
@@ -153,13 +154,13 @@ export function analizarMes(mes, { raiz = path.join(CLAUDE_HOME, "projects"), tt
     if (c.t > s.hasta) s.hasta = c.t;
   }
   const total = Object.values(cats).reduce((a, b) => a + b, 0);
-  const mensajes = [...prompts.values()].flat().filter((t) => t.startsWith(mes)).length;
+  const mensajes = [...prompts.values()].flat().filter((t) => mesDe(t) === mes).length;
   const sesiones = [...porSesion.values()].sort((a, b) => b.usd - a.usd);
   const top = sesiones.slice(0, 12).map((s) => {
     const f = archivos.get(s.session_id);
     let titulo = null;
     try { titulo = f ? summarizeTranscript(f)?.title ?? null : null; } catch { /* transcripción ilegible */ }
-    const msj = (prompts.get(s.session_id) ?? []).filter((t) => t.startsWith(mes)).length;
+    const msj = (prompts.get(s.session_id) ?? []).filter((t) => mesDe(t) === mes).length;
     return { session_id: s.session_id, titulo, usd: r2(s.usd), mensajes: msj, usd_por_mensaje: msj ? r2(s.usd / msj) : null,
       lectura: r2(s.lectura), escritura: r2(s.escritura), salida: r2(s.salida), subagentes: r2(s.subagentes),
       recache: s.recache, recache_usd: r2(s.recache_usd), ctx_max: s.ctx_max, desde: s.desde, hasta: s.hasta };
@@ -171,8 +172,8 @@ export function analizarMes(mes, { raiz = path.join(CLAUDE_HOME, "projects"), tt
   const porPrincipal = {};
   for (const s of porSesion.values()) {
     const principal = Object.entries(s.porModelo).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "desconocido";
-    const msj = (prompts.get(s.session_id) ?? []).filter((t) => t.startsWith(mes)).length;
-    const cor = (correcciones.get(s.session_id) ?? []).filter((t) => t.startsWith(mes)).length;
+    const msj = (prompts.get(s.session_id) ?? []).filter((t) => mesDe(t) === mes).length;
+    const cor = (correcciones.get(s.session_id) ?? []).filter((t) => mesDe(t) === mes).length;
     const x = porPrincipal[principal] ??= { sesiones: 0, mensajes: 0, correcciones: 0, usd: 0 };
     x.sesiones++; x.mensajes += msj; x.correcciones += cor; x.usd += s.usd;
   }
@@ -189,7 +190,7 @@ export function analizarMes(mes, { raiz = path.join(CLAUDE_HOME, "projects"), tt
     top_sesiones: top,
     // Todas las sesiones del mes (para agrupar por proyecto e hilo en /api/flujos/costos).
     por_sesion: Object.fromEntries(sesiones.map((s) => [s.session_id, { usd: r2(s.usd),
-      mensajes: (prompts.get(s.session_id) ?? []).filter((t) => t.startsWith(mes)).length, recache_usd: r2(s.recache_usd) }])),
+      mensajes: (prompts.get(s.session_id) ?? []).filter((t) => mesDe(t) === mes).length, recache_usd: r2(s.recache_usd) }])),
     por_modelo_principal: Object.entries(porPrincipal).sort((a, b) => b[1].usd - a[1].usd).map(([modelo, x]) => ({
       modelo, sesiones: x.sesiones, mensajes: x.mensajes, usd: r2(x.usd), usd_por_mensaje: x.mensajes ? r2(x.usd / x.mensajes) : null,
       correcciones: x.correcciones, correcciones_pct: x.mensajes ? Math.round((100 * x.correcciones) / x.mensajes) : null })),

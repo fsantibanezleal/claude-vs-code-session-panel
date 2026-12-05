@@ -55,9 +55,9 @@ test("listFlujos: sueltos recibe lo que ningún proyecto tomó; incógnito no en
 
 test("armado: índice ordenado, ficha con tabla de hilos, mapa completo y respaldo por repo", () => {
   const items = {
-    [id("a")]: { fecha: "2026-11-01T00:00:00Z", repo: "repo1", tema: "Permisos UC", resumen: "pidió | MANAGE" },
-    [id("b")]: { fecha: "2026-11-20T00:00:00Z", repo: "repo1", titulo: "sin resumir aún" },
-    [id("c")]: { fecha: "2026-10-02T00:00:00Z", repo: null, tema: "VIGO", resumen: "recomendador" },
+    [id("a")]: { fecha: "2026-11-01T12:00:00Z", repo: "repo1", tema: "Permisos UC", resumen: "pidió | MANAGE" },
+    [id("b")]: { fecha: "2026-11-20T12:00:00Z", repo: "repo1", titulo: "sin resumir aún" },
+    [id("c")]: { fecha: "2026-10-02T12:00:00Z", repo: null, tema: "VIGO", resumen: "recomendador" },
   };
   const ind = S.armarIndice(items, "2026-11-30 10:00");
   const filas = ind.split("\n").filter((l) => /^\| 20/.test(l));
