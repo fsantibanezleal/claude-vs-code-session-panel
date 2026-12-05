@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **La comprobación de elevación ya no ejecuta un `net` cualquiera**: el panel preguntaba si corre como administrador
+  con `net session` usando el nombre `net`, que Windows busca en el `PATH`; un `net.exe` puesto antes en el `PATH`
+  se ejecutaba cada vez que arrancaba el panel. Ahora usa `%SystemRoot%\System32\net.exe` por
+  ruta absoluta.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

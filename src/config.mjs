@@ -204,10 +204,12 @@ export function publicConfig() {
  * terminales) sale elevado: VS Code muestra «[Administrator]». `net session` solo funciona elevado. Se mide una vez.
  */
 let elevado = null;
+/** net.exe by absolute path: a bare name is looked up on PATH, so a net.exe placed earlier on PATH would run. */
+export const NET_EXE = path.join(process.env.SystemRoot || "C:/Windows", "System32", "net.exe");
 export function panelElevado() {
   if (elevado !== null) return elevado;
   if (process.platform !== "win32") return (elevado = false);
-  try { execFileSync("net", ["session"], { stdio: "ignore", windowsHide: true, timeout: 5000 }); elevado = true; }
+  try { execFileSync(NET_EXE, ["session"], { stdio: "ignore", windowsHide: true, timeout: 5000 }); elevado = true; }
   catch { elevado = false; }
   return elevado;
 }
