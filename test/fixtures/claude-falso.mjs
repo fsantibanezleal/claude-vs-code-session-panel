@@ -1,7 +1,7 @@
 // CLI falso para test/agente.test.mjs: imita el protocolo stream-json de `claude -p` sin red ni modelo.
 // Según el texto del mensaje: PERMISO pide permiso de Bash, PREGUNTA usa AskUserQuestion, LARGO dice «largo» y espera
-// una interrupción (esa respuesta avisa que ya está esperando) y CONTROL manda un pedido de control no soportado.
-// Cualquier otro texto se devuelve como eco.
+// una interrupción (esa respuesta avisa que ya está esperando), CONTROL manda un pedido de control no soportado y
+// PLEGADO no recibe turno propio (sin resultado). Cualquier otro texto se devuelve como eco.
 // Acepta --session-id / --resume / --model / --permission-mode y los control_request set_model y set_permission_mode.
 import readline from "node:readline";
 
@@ -23,6 +23,8 @@ const pedir = (tool_name, input, permission_suggestions) => new Promise((resolve
 });
 
 async function turno(msg) {
+  // PLEGADO: un mensaje que el CLI integró en el turno anterior: no tiene turno (ni resultado) propio.
+  if (msg.includes("PLEGADO")) return;
   out({ type: "system", subtype: "init", session_id: sessionId, model, permissionMode: modo, cwd: process.cwd() });
   if (msg.includes("PERMISO")) {
     out({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "Bash", input: { command: "echo hola" } }] } });

@@ -194,6 +194,39 @@ test("interrumpir corta el turno; la sesión sigue viva", async () => {
   assert.deepEqual(g.interrumpir(sid), { ok: false, reason: "dormida" });
 });
 
+test("un mensaje escrito antes de que termine el turno anterior mantiene la sesión trabajando hasta su propio turno", async () => {
+  // El CLI encola el mensaje que llega durante un turno y lo corre después. El fin del primer turno dejaba la sesión
+  // «esperando» mientras corría el segundo: un cambio de esfuerzo relanzaba el proceso a mitad de ese turno.
+  const g = nuevo();
+  const { session_id: sid } = g.crear({ cwd: TMP, prompt: "uno", model: "sonnet", effort: "low" });
+  g.mensaje(sid, "LARGO");                       // escrito antes de que termine el turno de «uno»
+  await esperar(g, sid, (e) => e.tipo === "fin_turno");
+  assert.equal(g.estado(sid).estado, "trabajando", "queda un mensaje en curso");
+  await esperar(g, sid, (e) => e.tipo === "texto" && e.texto === "largo");
+  const desde = g.eventos(sid).at(-1).seq;
+  g.configurar(sid, { effort: "high" });
+  const aviso = await esperar(g, sid, (e) => e.tipo === "aviso" && e.texto.startsWith("Esfuerzo"), desde);
+  assert.equal(aviso.texto, "Esfuerzo high: se aplica al terminar este turno");
+  g.interrumpir(sid);
+  await esperar(g, sid, (e) => e.tipo === "cerrada", desde);
+  g.mensaje(sid, "tres");
+  await esperar(g, sid, (e) => e.tipo === "texto" && e.texto.startsWith("eco:tres"));
+  assert.equal(textos(g, sid).at(-1), "eco:tres|sonnet|default|resume|e=high");
+  await dormir(g, sid);
+});
+
+test("un mensaje que el CLI integró en el turno anterior termina como «esperando»", async () => {
+  const g = nuevo({ settleMs: 150 });
+  const { session_id: sid } = g.crear({ cwd: TMP, prompt: "uno" });
+  g.mensaje(sid, "PLEGADO");                     // sin turno propio: un solo resultado para los dos mensajes
+  await esperar(g, sid, (e) => e.tipo === "fin_turno");
+  assert.equal(g.estado(sid).estado, "trabajando", "justo después del primer resultado aún cuenta un mensaje");
+  const limite = Date.now() + 3000;
+  while (g.estado(sid).estado !== "esperando" && Date.now() < limite) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(g.estado(sid).estado, "esperando");
+  await dormir(g, sid);
+});
+
 test("inactividad: el proceso se duerme solo y el registro queda", async () => {
   const g = nuevo({ idleMs: 150 });
   const { session_id: sid } = g.crear({ cwd: TMP, prompt: "hola" });

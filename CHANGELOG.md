@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Sesión del panel «esperando» con un turno en curso**: si se enviaba un mensaje mientras terminaba el turno anterior
+  (el CLI lo encola y lo corre después), el resultado del primer turno dejaba la sesión como «esperando» durante el
+  segundo; un cambio de esfuerzo reiniciaba entonces el proceso a mitad del turno y el relanzamiento no terminaba. El
+  panel cuenta los mensajes en cola (`enCurso`) y la sesión sigue «trabajando» hasta el resultado del último; si el CLI
+  integró un mensaje en el turno anterior y no llega otro turno en 15 s, pasa a «esperando».
 - **`npm test` ya no se cuelga si falla el test de interrumpir** (`test/agente.test.mjs`): el test enviaba la
   interrupción tras una pausa fija de 150 ms, menos de lo que tarda en arrancar el CLI falso en un equipo lento (unos
   700 ms medidos); la interrupción llegaba antes de que empezara el turno y se perdía. Ahora espera a que el CLI falso

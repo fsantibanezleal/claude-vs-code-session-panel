@@ -147,10 +147,13 @@ function autoAceptarDesdeDb(sid) {
 
 /**
  * Gestor de sesiones del panel. exe/prefijo/env permiten usar un CLI falso en los tests.
- * @param {{ exe?: string, prefijo?: string[], env?: object, registro?: object, autoAceptar?: (sid: string) => boolean, idleMs?: number }} opts
+ * @param {{ exe?: string, prefijo?: string[], env?: object, registro?: object, autoAceptar?: (sid: string) => boolean, idleMs?: number, settleMs?: number }} opts
  */
 export function crearGestor({ exe = ESCRIBA.claude, prefijo = [], env, registro = crearRegistro(), autoAceptar = autoAceptarDesdeDb,
-  idleMs = CLI_SESIONES.idleMin * 60_000 } = {}) {
+  idleMs = CLI_SESIONES.idleMin * 60_000,
+  // Un turno terminó con otro mensaje aún en cola en el CLI: el turno siguiente debería empezar enseguida. Si en este
+  // tiempo no llega nada, el CLI integró ese mensaje en el turno que terminó y la sesión está esperando.
+  settleMs = 15_000 } = {}) {
   const vivos = new Map();          // session_id -> proceso y estado en memoria
   const baseEnv = env ?? Object.fromEntries(Object.entries(process.env)
     .filter(([k]) => !/^(VSCODE_|ELECTRON_|CHROME_CRASHPAD|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SESSION_ID|CLAUDE_CODE_SSE_PORT)/i.test(k)));
@@ -206,26 +209,48 @@ export function crearGestor({ exe = ESCRIBA.claude, prefijo = [], env, registro 
       return;
     }
     for (const ev of normalizar(m)) {
+      if (v.settle && ev.tipo !== "fin_turno") { clearTimeout(v.settle); v.settle = null; }   // corre el turno del mensaje en cola
       if (ev.tipo === "inicio") {
         if (ev.session_id && ev.session_id !== v.sid) emitir(v, { tipo: "aviso", texto: `El CLI abrió otra sesión (${ev.session_id})` });
         v.model = ev.model ?? v.model; v.modo = ev.modo ?? v.modo;
         if (!v.iniciada) { v.iniciada = true; registro.put({ session_id: v.sid, cwd: v.cwd, iniciada: true }); }
         continue;                                          // se repite en cada turno: no es noticia
       }
-      if (ev.tipo === "fin_turno") { v.costo += ev.costo; v.estado = v.pendientes.size ? "permiso" : "esperando"; }
-      emitir(v, ev);
       if (ev.tipo === "fin_turno") {
-        rearmar(v);
-        if (v.reiniciar && !v.pendientes.size) { clearTimeout(v.idle); v.proc?.stdin.end(); }
+        v.costo += ev.costo;
+        v.enCurso = Math.max(0, v.enCurso - 1);
+        v.estado = v.pendientes.size ? "permiso" : v.enCurso ? "trabajando" : "esperando";
       }
+      emitir(v, ev);
+      if (ev.tipo === "fin_turno") { if (v.enCurso) esperarTurno(v); else alTerminar(v); }
     }
+  }
+
+  /** Sin turnos pendientes: rearma la inactividad y cierra la entrada si hay un relanzamiento pedido (cambio de esfuerzo). */
+  function alTerminar(v) {
+    rearmar(v);
+    if (v.reiniciar && !v.pendientes.size) { clearTimeout(v.idle); v.proc?.stdin.end(); }
+  }
+
+  /** Terminó un turno con mensajes aún en cola: si en settleMs no empieza otro, el CLI los integró y la sesión espera. */
+  function esperarTurno(v) {
+    clearTimeout(v.settle);
+    v.settle = setTimeout(() => {
+      v.settle = null;
+      if (!v.proc || !v.enCurso) return;
+      v.enCurso = 0;
+      if (!v.pendientes.size) v.estado = "esperando";
+      alTerminar(v);
+    }, settleMs);
+    v.settle.unref?.();
   }
 
   /** Lanza el proceso de una sesión registrada (nueva: --session-id; si no, --resume). */
   function lanzar(reg, { nueva = false } = {}) {
     if (!reg.cwd || !fs.existsSync(reg.cwd)) throw err("cwd", `La carpeta de la sesión no existe: ${reg.cwd}`);
     const v = { sid: reg.session_id, cwd: reg.cwd, model: reg.model ?? null, modo: reg.modo ?? "default", effort: reg.effort ?? null, iniciada: !!reg.iniciada,
-      estado: "trabajando", costo: vivos.get(reg.session_id)?.costo ?? 0, reiniciar: false, cola: [], seq: vivos.get(reg.session_id)?.seq ?? 0, eventos: [], pendientes: new Map(), proc: null, idle: null, salida: null };
+      estado: "trabajando", costo: vivos.get(reg.session_id)?.costo ?? 0, reiniciar: false, cola: [], seq: vivos.get(reg.session_id)?.seq ?? 0, eventos: [], pendientes: new Map(), proc: null, idle: null, salida: null,
+      enCurso: 0, settle: null };   // enCurso: mensajes escritos al proceso cuyo turno no terminó (el CLI encola los que llegan en pleno turno)
     vivos.set(v.sid, v);
     const proc = spawn(exe, [...prefijo, ...argumentosCli({ sessionId: v.sid, nueva, model: reg.model, permissionMode: reg.modo, effort: reg.effort, allowedTools: leerReglas(reg) })],
       { cwd: v.cwd, env: baseEnv, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -241,8 +266,8 @@ export function crearGestor({ exe = ESCRIBA.claude, prefijo = [], env, registro 
     proc.stderr.on("data", (d) => { stderr = clip(stderr + d, 4000); });
     proc.on("error", (e) => { v.estado = "dormida"; emitir(v, { tipo: "error", texto: `No se pudo lanzar el CLI: ${e.message}` }); });
     proc.on("close", (code) => {
-      clearTimeout(v.idle);
-      v.estado = "dormida"; v.salida = code; v.pendientes.clear(); v.proc = null;
+      clearTimeout(v.idle); clearTimeout(v.settle);
+      v.enCurso = 0; v.estado = "dormida"; v.salida = code; v.pendientes.clear(); v.proc = null;
       emitir(v, { tipo: "cerrada", codigo: code, stderr: code ? clip(stderr.replace(/Warning: claude\.ai MCP servers blocked[^\n]*\n?/g, ""), 1000) : undefined });
       // Relanzamiento pedido (cambio de esfuerzo): el proceso nuevo retoma la sesión y recibe lo que quedó en cola.
       if (v.reiniciar || v.cola.length) {
@@ -250,7 +275,7 @@ export function crearGestor({ exe = ESCRIBA.claude, prefijo = [], env, registro 
         if (reg2 && v.cola.length) {
           try {
             const nv = lanzar(reg2, { nueva: !reg2.iniciada });
-            for (const t of v.cola) escribir(nv, { type: "user", message: { role: "user", content: t } });
+            for (const t of v.cola) { escribir(nv, { type: "user", message: { role: "user", content: t } }); nv.enCurso++; }
           } catch (e) { emitir(v, { tipo: "error", texto: `No se pudo relanzar: ${e.message}` }); }
         }
         v.cola = []; v.reiniciar = false;
@@ -319,6 +344,8 @@ export function crearGestor({ exe = ESCRIBA.claude, prefijo = [], env, registro 
       return { ok: true, en_cola: true };
     }
     escribir(v, { type: "user", message: { role: "user", content: t } });
+    v.enCurso++;
+    clearTimeout(v.settle); v.settle = null;
     if (v.estado !== "permiso") v.estado = "trabajando";
     clearTimeout(v.idle);
     emitir(v, { tipo: "usuario", texto: clip(t, 300) });
