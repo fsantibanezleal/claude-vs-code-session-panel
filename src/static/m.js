@@ -12,6 +12,7 @@ import { renderMarkdown } from "./markdown.js";
 import { CFG } from "./config.js";
 import { prompts, slugHilo } from "./prompts.js";
 import { PERFILES, perfil, sugerirPerfil } from "./perfiles.js";
+import { botonesAprobar, botonesOpcion, cuerpoRespuesta } from "./m-responder.js";
 import { describir, lanzarOpcion, lanzarTareas, motorDe, razonJefe } from "./jefe.js";
 
 // ---------- utilidades ----------
@@ -161,7 +162,7 @@ function tarjetaNecesita(x) {
     if (p.kind === "choice") {
       const q = (p.questions ?? [])[0];
       return `<div class="card urge">${head}<div class="what">${esc(q?.question ?? p.summary)}</div>
-        <div class="acts">${(q?.options ?? []).map((o) => `<button class="btn opt" data-opt="${esc(o.label)}" data-sid="${esc(id)}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("")}</div>
+        <div class="acts">${botonesOpcion(q, id, p.id)}</div>
         ${(p.questions ?? []).length > 1 ? `<div class="why">Tiene ${p.questions.length} preguntas: la primera aquí, el resto en el PC.</div>` : ""}
         <div class="acts">${abrir}</div></div>`;
     }
@@ -169,14 +170,12 @@ function tarjetaNecesita(x) {
     return `<div class="card urge">${head}<div class="what">${esc(p.summary ?? "Pide permiso")}</div>
       ${cuerpo ? `<pre data-expand>${esc(cuerpo)}</pre>` : ""}
       ${p.risky ? `<div class="why">⚠ Revísalo: ${esc(p.risk_reason ?? "comando con riesgo")}</div>` : ""}
-      <div class="acts"><button class="btn ok grow" data-keys="1" data-sid="${esc(id)}">${ICO.check}Aprobar</button>
-        <button class="btn no grow" data-keys="2" data-sid="${esc(id)}">${ICO.x}Rechazar</button></div>
+      ${botonesAprobar(id, p.id, ICO)}
       <div class="acts">${abrir}</div></div>`;
   }
   if (x.tipo === "input") {
     return `<div class="card urge">${head}<div class="what">${esc(s.needs_input_detail ?? "Espera tu respuesta en VS Code")}</div>
-      <div class="acts"><button class="btn ok grow" data-keys="1" data-sid="${esc(id)}">${ICO.check}Aprobar</button>
-        <button class="btn no grow" data-keys="2" data-sid="${esc(id)}">${ICO.x}Rechazar</button></div>
+      ${botonesAprobar(id, null, ICO)}
       <div class="acts">${abrir}</div></div>`;
   }
   // Terminó con una pregunta: lo último que dijo + respuestas rápidas.
@@ -210,7 +209,7 @@ function vistaInicio() {
     ${turno.length ? `<div class="sec">Tu turno <span class="n">${turno.length}</span>${turno.length > 5 ? `<button class="more" data-ir="chats">Ver todas</button>` : ""}</div>
       <div class="list">${turno.slice(0, 5).map((s) => filaSesion(s)).join("")}</div>` : ""}
     ${pausa ? `<div class="sec">En pausa <span class="n">${pausa}</span><button class="more" data-ir="chats">Ver en Chats</button></div>` : ""}`;
-  const firma = JSON.stringify(["I", S.pend.map((p) => [p.session_id, p.summary]), S.sesiones.map((s) => [s.session_id, s.state, s.last_activity, s.unseen, s.asks_question, s.last_action?.at])]);
+  const firma = JSON.stringify(["I", S.pend.map((p) => [p.session_id, p.id, p.summary]), S.sesiones.map((s) => [s.session_id, s.state, s.last_activity, s.unseen, s.asks_question, s.last_action?.at])]);
   // El «Jefe» queda fijo arriba (no se repinta, para no perder lo que escribes); solo cambia la lista.
   if (!$("#view #f-jefe")) {
     S.firma = "";
@@ -362,15 +361,15 @@ function pintarDock(s, pend) {
     if (pend.kind === "choice") {
       const q = (pend.questions ?? [])[0];
       html = `<div class="t"><i class="dot necesita_input"></i>${esc(q?.question ?? pend.summary)}</div>
-        <div class="acts">${(q?.options ?? []).map((o) => `<button class="btn opt" data-opt="${esc(o.label)}" data-sid="${esc(s?.session_id)}">${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ""}</button>`).join("")}</div>`;
+        <div class="acts">${botonesOpcion(q, s?.session_id, pend.id)}</div>`;
     } else {
       const cuerpo = d.command ?? d.plan ?? (pend.kind === "edit" ? d.file_path : d.input) ?? "";
       html = `<div class="t"><i class="dot necesita_input"></i>${esc(pend.summary ?? "Pide permiso")}</div>${cuerpo ? `<pre>${esc(cuerpo)}</pre>` : ""}
-        <div class="acts"><button class="btn ok grow" data-keys="1" data-sid="${esc(s?.session_id)}">${ICO.check}Aprobar</button><button class="btn no grow" data-keys="2" data-sid="${esc(s?.session_id)}">${ICO.x}Rechazar</button></div>`;
+        ${botonesAprobar(s?.session_id, pend.id, ICO)}`;
     }
   } else if (s?.state === "necesita_input") {
     html = `<div class="t"><i class="dot necesita_input"></i>${esc(s.needs_input_detail ?? "Espera tu respuesta")}</div>
-      <div class="acts"><button class="btn ok grow" data-keys="1" data-sid="${esc(s.session_id)}">${ICO.check}Aprobar</button><button class="btn no grow" data-keys="2" data-sid="${esc(s.session_id)}">${ICO.x}Rechazar</button></div>`;
+      ${botonesAprobar(s.session_id, null, ICO)}`;
   }
   if (ask.dataset.html !== html) { ask.innerHTML = html; ask.dataset.html = html; }
   ask.hidden = !html;
@@ -391,7 +390,8 @@ async function responder(sid, body) {
   btns.forEach((b) => { b.disabled = true; });
   toast(body.keys?.[0] === "2" ? "Rechazando…" : body.options ? "Eligiendo…" : "Aprobando…", 15000);
   const r = await post(`/api/sesiones/${sid}/responder`, body);
-  toast(r.ok ? "Listo" : `No se pudo: ${razon(r)}. Hazlo en el PC.`, r.ok ? 1800 : 6000);
+  if (r.reason === "changed") toast(`El pedido cambió${r.now ? `: ahora pide «${r.now}»` : ""}. Revísalo antes de responder.`, 6000);
+  else toast(r.ok ? "Listo" : `No se pudo: ${razon(r)}. Hazlo en el PC.`, r.ok ? 1800 : 6000);
   if (!r.ok) btns.forEach((b) => { b.disabled = false; });
   S.firma = ""; await refrescar(true);
 }
@@ -657,8 +657,8 @@ document.addEventListener("click", (e) => {
   const t = (sel) => e.target.closest(sel);
   let x;
   if (t("#sheet-bg")) { cerrarHoja(); return; }
-  if ((x = t("[data-keys]"))) { responder(x.dataset.sid, { keys: [x.dataset.keys] }); return; }
-  if ((x = t("[data-opt]"))) { responder(x.dataset.sid, { options: [x.dataset.opt] }); return; }
+  if ((x = t("[data-keys]"))) { responder(x.dataset.sid, cuerpoRespuesta({ keys: x.dataset.keys, expect: x.dataset.expect })); return; }
+  if ((x = t("[data-opt]"))) { responder(x.dataset.sid, cuerpoRespuesta({ opt: x.dataset.opt, expect: x.dataset.expect })); return; }
   if ((x = t("[data-rapida]"))) {
     const sid = x.dataset.sid;
     x.disabled = true;

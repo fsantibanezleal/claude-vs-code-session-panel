@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Aprobar desde el celular respondía lo que hubiera en turno, no lo que viste**: la versión del celular (`/m`) mandaba
+  solo las teclas, así que un toque tardío sobre un pedido que ya cambió aprobaba el nuevo. Ahora Aprobar, Rechazar y
+  cada opción de una pregunta llevan el id del pedido que se ve y lo mandan como `expect`; si la sesión ya está en
+  otro, el servidor contesta `changed`, no pulsa nada y la página avisa cuál es el pedido vigente. La tarjeta se
+  repinta también cuando cambia el pedido aunque su texto sea el mismo. Los botones salen de `src/static/m-responder.js`.
 - **Aprobar desde el panel respondía lo que hubiera en turno, no lo que viste**: si la sesión pasaba a otro pedido entre
   que lo leías y tu clic (o entre el aviso y el «Aprobar todos»), el clic aprobaba el nuevo sin que lo hubieras visto. Ahora
   los botones de la página (barra de permisos, Aprobar/Rechazar y elegir opción del chat) mandan el id del pedido que se ve
