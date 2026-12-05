@@ -548,7 +548,7 @@ function vistaBuscar() {
       : `<div class="list" style="margin-top:12px">${b.res.map((r) => `<button class="row" data-ir="s=${esc(r.session_id)}"><span class="main">
         <b><span>${esc(r.title ?? r.session_id.slice(0, 8))}</span><time>${esc(ago(r.last_activity))}</time></b>
         <span class="sub">${esc((r.repos ?? [])[0] ?? "")}${(r.repos ?? []).length ? " · " : ""}${r.total} coincidencia${r.total === 1 ? "" : "s"}</span>
-        ${(r.hits ?? []).slice(0, 2).map((h) => `<div class="hit">${h.role === "user" ? "<b>Tú:</b> " : ""}${marcar(h.snippet, b.q)}</div>`).join("")}</span></button>`).join("")}</div>`;
+        ${(r.hits ?? []).slice(0, 2).map((h) => `<div class="hit">${h.role === "tú" ? "<b>Tú:</b> " : ""}${marcar(h.snippet, b.q)}</div>`).join("")}</span></button>`).join("")}</div>`;
   if (!$("#view #f-buscar")) {
     S.firma = "";
     $("#view").innerHTML = `<form class="filter" id="f-buscar">${ICO.search}<input type="search" name="q" placeholder="Palabra o frase" value="${esc(b.q)}" enterkeyhint="search"></form>

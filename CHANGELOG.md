@@ -5,6 +5,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **La búsqueda del teléfono ya marca tus propias líneas con «Tú:»**: la página comparaba el rol con `"user"`, un valor
+  que el servidor nunca envía (envía `"tú"` y `"claude"`), así que ninguna coincidencia salía con la etiqueta.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,
