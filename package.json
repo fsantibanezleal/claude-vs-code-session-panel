@@ -31,6 +31,7 @@
     "check": "node scripts/check.mjs",
     "check:supply": "node scripts/check-supply-chain.mjs --check all --local",
     "smoke": "node scripts/smoke.mjs",
+    "upstream": "node scripts/upstream-status.mjs",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p tsconfig.json && tsc -p src/web/tsconfig.json && tsc -p packages/contracts/tsconfig.json",

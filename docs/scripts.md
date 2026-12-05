@@ -137,6 +137,20 @@ repository that passes and a mutation that fails (a tag-pinned `uses`, a git sou
 not allowlisted, a `^` range, an expired waiver, a missing `.npmrc` setting, a `createReadStream` with no `error`
 handler, a bare executable name in `spawn`...).
 
+## Following upstream
+
+This version tracks the original repository (the remote whose URL is `repository.url` in `package.json`). To see what
+upstream has that the current branch has not taken yet:
+
+```powershell
+npm run upstream            # fetch, then list per upstream branch the commits to review, with their files
+node scripts/upstream-status.mjs --no-fetch --json
+```
+
+Exit code 0 means nothing new, 1 means commits to review, 2 a usage or git error. A commit stops being listed once
+it is ported and the port records upstream as merged (`git merge -s ours <remote>/<branch>` after the hand port), so
+the list is always the work left. Tests: `test/scripts/upstream-status.test.mjs` (throwaway repositories).
+
 ## Before a push
 
 ```powershell

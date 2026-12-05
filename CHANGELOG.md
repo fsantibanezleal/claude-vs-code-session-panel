@@ -37,6 +37,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 - CI: every action pinned by commit SHA, read-only token, `npm audit` gates, `npm audit signatures`, PSScriptAnalyzer
   installed by exact version and verified by Authenticode signature, a Linux job, Node 26 reporting, a CycloneDX SBOM on
   tags and OSV-Scanner. Dependabot (weekly, grouped, 7-day cooldown), `SECURITY.md` and `CODEOWNERS`.
+- `npm run upstream` (`scripts/upstream-status.mjs`): fetches the original repository and lists, per upstream branch, the
+  commits this branch has not taken yet with their files (exit 1 when there is something to review); a hand port ends
+  with `git merge -s ours`, so the list is always the work left.
 
 ### Fixed
 
