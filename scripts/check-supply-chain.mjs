@@ -763,7 +763,20 @@ export function runChecks(opts) {
         else if (bom.bomFormat !== "CycloneDX")
           add("R12", "fail", `the SBOM is not CycloneDX (bomFormat ${strOf(bom.bomFormat) || "missing"})`);
         else {
-          const n = Array.isArray(bom.components) ? bom.components.length : 0;
+          // npm sbom also lists the workspace members (linked, ours); the lockfile count holds only registry packages.
+          const members = new Set(
+            Object.entries(obj(lock.packages))
+              .filter(([key, e]) => key !== "" && obj(e).link)
+              .map(([key]) => key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length)),
+          );
+          const fullName = (/** @type {unknown} */ c) => {
+            const x = obj(c);
+            const purl = strOf(x.purl).match(/^pkg:npm\/(.+)@[^@/]*$/);
+            if (purl) return decodeURIComponent(purl[1]);
+            return (strOf(x.group) ? `${strOf(x.group)}/` : "") + strOf(x.name);
+          };
+          const comps = Array.isArray(bom.components) ? bom.components : [];
+          const n = comps.filter((c) => !members.has(fullName(c))).length;
           if (n !== lockEntries.length)
             add("R12", "fail", `SBOM component count ${n} differs from the ${lockEntries.length} lockfile entries`, {
               file: "package-lock.json",

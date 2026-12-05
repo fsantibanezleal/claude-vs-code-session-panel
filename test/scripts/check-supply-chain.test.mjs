@@ -640,6 +640,31 @@ test("R12: no SBOM job fails; the component count must match the lockfile when t
   failsWith(repo(), "R12", /CycloneDX/, { run: notCdx });
 });
 
+test("R12: workspace members are not third-party components (npm sbom lists them, the lockfile count does not)", () => {
+  const lock = structuredClone(GOOD_LOCK);
+  Object.assign(lock.packages, {
+    "node_modules/@demo/contracts": { resolved: "packages/contracts", link: true },
+    "packages/contracts": { name: "@demo/contracts", version: "0.1.0" },
+  });
+  const withMember = (/** @type {object[]} */ extra) => () => ({
+    status: 0,
+    stdout: JSON.stringify({ bomFormat: "CycloneDX", components: [{ name: "tool", version: "1.2.3" }, ...extra] }),
+    stderr: "",
+  });
+  // The shape npm 11 prints for a scoped workspace member: no group, the scope only in purl and bom-ref.
+  const member = {
+    name: "contracts",
+    version: "0.1.0",
+    "bom-ref": "@demo/contracts@0.1.0",
+    purl: "pkg:npm/%40demo/contracts@0.1.0",
+  };
+  const fixture = repo({ "package-lock.json": JSON.stringify(lock) });
+  assert.equal(run(fixture, "R12", { run: withMember([member]) }).exit, 0);
+  failsWith(fixture, "R12", /component count 2 differs from the 1/, {
+    run: withMember([{ ...member, name: "other", "bom-ref": "other@0.1.0", purl: "pkg:npm/other@0.1.0" }]),
+  });
+});
+
 // --------------------------------------------------------------------------------------------------------------- R13
 test("R13: an OSV job with a SHA-pinned action passes; neither a job nor a recorded TODO fails; the TODO passes", () => {
   assert.equal(run(repo(), "R13").exit, 0);
