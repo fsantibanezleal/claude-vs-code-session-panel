@@ -6,7 +6,7 @@
  * - Corre en la raíz de este repo (sin CLAUDE.md propio): sus órdenes son `node src/cli.mjs …`.
  * - Las lecturas de la CLI van como --allowedTools (no piden permiso); lo que actúa pasa por el permiso normal del
  *   panel, que es la segunda confirmación.
- * - Su id se guarda en <DATA_DIR>/jarvis.json. «Conversación nueva» lo olvida y archiva la anterior.
+ * - Su id se guarda en <DATA_DIR>/jarvis.json. «Conversación nueva» cierra el proceso de la anterior, la archiva y la olvida.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -68,10 +68,16 @@ export function hablar(gestor, texto) {
   return { ...r, nueva: true };
 }
 
-/** Conversación nueva: archiva la anterior y la olvida (el próximo mensaje crea otra). */
+/**
+ * Conversación nueva: cierra el proceso de la anterior, la archiva y la olvida (el próximo mensaje crea otra). Sin cerrar
+ * el proceso la anterior seguiría corriendo con las instrucciones y reglas de Jarvis, sin que nadie la vea.
+ */
 export function reiniciarJarvis(gestor) {
   const id = jarvisId(gestor);
-  if (id) { try { setSessionMeta(id, { archived: true, pinned: false }); } catch { /* sin meta */ } }
+  if (id) {
+    try { gestor.dormir(id, { forzar: true }); } catch { /* ya cerrada */ }
+    try { setSessionMeta(id, { archived: true, pinned: false }); } catch { /* sin meta */ }
+  }
   guardar({ session_id: null, anterior: id ?? null, reiniciada: new Date().toISOString() });
   return { ok: true, anterior: id };
 }

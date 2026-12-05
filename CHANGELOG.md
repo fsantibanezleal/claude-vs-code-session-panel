@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **«Conversación nueva» de Jarvis dejaba corriendo el proceso de la conversación anterior**: la archivaba y la olvidaba,
+  pero su proceso de `claude -p` seguía vivo, con las instrucciones y reglas de Jarvis, sin que ninguna pantalla lo
+  mostrara. Ahora `reiniciarJarvis` cierra primero ese proceso (aunque esté en medio de un turno) y después la archiva
+  y la olvida.
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,
