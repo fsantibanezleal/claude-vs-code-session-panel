@@ -5,6 +5,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **La limpieza de adjuntos solo borra lo que escribió el panel**: al guardar un adjunto se borraban todos los archivos de
+  más de 30 días de todas las subcarpetas de la carpeta de adjuntos, que es configurable (`attachmentsDir`), así que podía
+  borrar archivos del usuario. Ahora solo toca las carpetas con id de sesión y, dentro de ellas, los archivos con el
+  nombre del panel (`aaaammdd-hhmmss_<nombre>`).
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

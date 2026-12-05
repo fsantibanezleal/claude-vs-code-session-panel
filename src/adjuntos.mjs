@@ -1,13 +1,15 @@
 /**
  * Adjuntos del panel: el archivo se guarda en ADJUNTOS.dir/<sesion>/ y su ruta se agrega al mensaje,
  * para que Claude lo abra con Read (que tambien lee imagenes y PDF). Nada se sube a otro servicio.
- * Los archivos de mas de ADJUNTOS.dias se borran al guardar uno nuevo.
+ * Los archivos del panel de mas de ADJUNTOS.dias se borran al guardar uno nuevo (solo los suyos: la carpeta es configurable).
  */
 import fs from "node:fs";
 import path from "node:path";
 import { ADJUNTOS } from "./config.mjs";
 
 const SID_RE = /^[0-9a-f-]{36}$/i;
+/** Nombre que el panel da a sus adjuntos: <aaaammdd>-<hhmmss>_<nombre> (ver guardarAdjunto). */
+const ARCHIVO_PANEL = /^\d{8}-\d{6}_/;
 
 export function nombreSeguro(name) {
   const base = path.basename(String(name ?? "")).replace(/[^\w.\- ]+/g, "_").replace(/^[.\s]+/, "").trim();
@@ -19,13 +21,15 @@ export function nombreSeguro(name) {
 function limpiar(dir = ADJUNTOS.dir, dias = ADJUNTOS.dias) {
   const corte = Date.now() - dias * 86400000;
   let sesiones = [];
-  try { sesiones = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return; }
+  try { sesiones = fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && SID_RE.test(d.name)); } catch { return; }
   for (const s of sesiones) {
     const sd = path.join(dir, s.name);
     try {
       for (const f of fs.readdirSync(sd)) {
+        if (!ARCHIVO_PANEL.test(f)) continue;
         const fp = path.join(sd, f);
-        if (fs.statSync(fp).mtimeMs < corte) fs.rmSync(fp, { force: true });
+        const st = fs.statSync(fp);
+        if (st.isFile() && st.mtimeMs < corte) fs.rmSync(fp, { force: true });
       }
       if (!fs.readdirSync(sd).length) fs.rmdirSync(sd);
     } catch {}
