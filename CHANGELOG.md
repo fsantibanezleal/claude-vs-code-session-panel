@@ -5,6 +5,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/). Versiones:
 ## [Sin publicar]
 
 ### Corregido
+- **Borrar un chat incógnito podía perder una línea de `history.jsonl`**: el archivo se leía, se reescribía sin las
+  líneas de la sesión y se renombraba encima, sin notar que Claude Code pudo agregar una línea en ese intervalo, que
+  se perdía. Ahora la reescritura mide tamaño y fecha antes de leer y justo antes de renombrar; si el archivo cambió,
+  empieza de nuevo con el contenido nuevo (hasta 5 intentos; si sigue cambiando lo deja como está y `borrarRastro`
+  devuelve `historial_en_uso`).
 - **VS Code se abría como «[Administrator]»** tras «Reiniciar VS Code»: si el panel corría elevado (arrancado desde
   una consola de administrador, p. ej. una terminal de un VS Code elevado), Start-Process heredaba la elevación y el
   ciclo se repetía. Ahora `vscode.ps1` abre VS Code con `explorer.exe` (token normal) cuando está elevado,

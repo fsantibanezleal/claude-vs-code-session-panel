@@ -172,3 +172,54 @@ test("incógnito: borrarRastro quita transcripción, subagentes, debug, file-his
   assert.match(hist, /otro/);
   assert.equal(I.borrarRastro("../../etc").ok, false);
 });
+
+// Claude Code agrega líneas a history.jsonl mientras corre: la reescritura revisa que el archivo no haya cambiado justo
+// antes de renombrar y, si cambió, vuelve a empezar con el contenido nuevo. El test agrega la línea mientras se escribe
+// el temporal (después de leer el historial, antes del renombrado), que es la carrera real.
+const HISTORIAL = path.join(HOME, "history.jsonl");
+const escribirHistorial = (sid, otro) => fs.writeFileSync(HISTORIAL, [{ display: "secreto", sessionId: sid }, { display: "otro", sessionId: otro }].map((x) => JSON.stringify(x)).join("\n") + "\n");
+/** Borra el rastro de sid con fs envuelto: al escribir el temporal llama a alEscribir(n) (n = 1, 2, ...) y cuenta los renombrados. */
+function borrarConCarrera(sid, alEscribir) {
+  const escribir = fs.writeFileSync, renombrar = fs.renameSync;
+  let escritos = 0, renombrados = 0;
+  fs.writeFileSync = (f, ...r) => { const x = escribir(f, ...r); if (String(f).endsWith(".tmp-incognito")) alEscribir(++escritos); return x; };
+  fs.renameSync = (a, b) => { if (String(a).endsWith(".tmp-incognito")) renombrados++; return renombrar(a, b); };
+  try { I.borrarRastro(sid); } finally { fs.writeFileSync = escribir; fs.renameSync = renombrar; }
+  return { escritos, renombrados };
+}
+const agregar = (display, sessionId) => fs.appendFileSync(HISTORIAL, JSON.stringify({ display, sessionId }) + "\n");
+
+test("incógnito: reescribir history.jsonl sin cambios del archivo borra solo las líneas de la sesión", () => {
+  const sid = id(7), otro = id(8);
+  escribirHistorial(sid, otro);
+  const r = borrarConCarrera(sid, () => {});
+  assert.deepEqual(r, { escritos: 1, renombrados: 1 }, "la reescritura pasó por el temporal y el renombrado");
+  const hist = fs.readFileSync(HISTORIAL, "utf8");
+  assert.doesNotMatch(hist, /secreto/);
+  assert.match(hist, /otro/);
+  assert.equal(fs.existsSync(`${HISTORIAL}.tmp-incognito`), false);
+});
+
+test("incógnito: una línea que Claude Code agrega a history.jsonl durante la reescritura no se pierde", () => {
+  const sid = id(7), otro = id(8);
+  escribirHistorial(sid, otro);
+  const r = borrarConCarrera(sid, (n) => { if (n === 1) agregar("nuevo de Claude Code", otro); });
+  const hist = fs.readFileSync(HISTORIAL, "utf8");
+  assert.match(hist, /nuevo de Claude Code/, "la línea agregada sobrevive");
+  assert.match(hist, /otro/);
+  assert.doesNotMatch(hist, /secreto/, "las líneas de la sesión se borraron igual");
+  assert.deepEqual(r, { escritos: 2, renombrados: 1 }, "el primer intento se abandonó y el segundo renombró");
+  assert.equal(fs.existsSync(`${HISTORIAL}.tmp-incognito`), false, "no queda el temporal");
+});
+
+test("incógnito: un history.jsonl que no deja de crecer queda como está tras unos reintentos, sin perder líneas", () => {
+  const sid = id(7), otro = id(8);
+  escribirHistorial(sid, otro);
+  const r = borrarConCarrera(sid, (n) => agregar(`mas ${n}`, otro));
+  assert.equal(r.renombrados, 0, "nunca renombró sobre un archivo que cambió");
+  assert.ok(r.escritos > 1 && r.escritos <= 10, `reintentó un número acotado de veces (${r.escritos})`);
+  const hist = fs.readFileSync(HISTORIAL, "utf8");
+  assert.match(hist, /secreto/, "no se reescribió");
+  for (let i = 1; i <= r.escritos; i++) assert.match(hist, new RegExp(`mas ${i}"`), `la línea ${i} sigue`);
+  assert.equal(fs.existsSync(`${HISTORIAL}.tmp-incognito`), false);
+});

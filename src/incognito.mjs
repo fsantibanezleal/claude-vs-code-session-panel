@@ -22,6 +22,7 @@ import { collectSessions, esIncognito, openSessionsDb } from "./core.mjs";
 export { esIncognito };
 const SID = /^[0-9a-f-]{36}$/i;
 const GRACIA_S = 120, TICK_MS = 60_000;
+const HISTORIAL_INTENTOS = 5;   // veces que la reescritura de history.jsonl vuelve a empezar si el archivo creció mientras tanto
 const ms = (iso) => Date.parse(iso ?? 0) || 0;
 
 /** Borra con reintentos (VS Code puede tener el archivo abierto un momento despues de cerrar la pestaña). */
@@ -32,16 +33,30 @@ function quitar(p, borrados) {
   }
 }
 
-/** Quita de history.jsonl las lineas de la sesion (solo reescribe si la contiene). */
+/**
+ * Quita de history.jsonl las lineas de la sesion (solo reescribe si la contiene). Claude Code agrega lineas a ese archivo
+ * mientras corre, asi que la reescritura es optimista: mide tamaño y fecha antes de leer y los vuelve a medir justo antes
+ * de renombrar; si cambiaron, descarta el intento y repite con el contenido nuevo (HISTORIAL_INTENTOS veces como mucho;
+ * despues deja el archivo como esta). Devuelve false si no pudo reescribirlo.
+ */
 function limpiarHistorial(sid, borrados) {
   const p = path.join(CLAUDE_HOME, "history.jsonl");
-  let text; try { text = fs.readFileSync(p, "utf8"); } catch { return; }
-  if (!text.includes(sid)) return;
-  const keep = text.split("\n").filter((l) => { try { return JSON.parse(l).sessionId !== sid; } catch { return true; } });
   const tmp = `${p}.tmp-incognito`;
-  fs.writeFileSync(tmp, keep.join("\n"), "utf8");
-  fs.renameSync(tmp, p);
-  borrados.push(`${p} (lineas de ${sid.slice(0, 8)})`);
+  for (let intento = 0; intento < HISTORIAL_INTENTOS; intento++) {
+    let text, visto; try { visto = fs.statSync(p); text = fs.readFileSync(p, "utf8"); } catch { return true; }
+    if (!text.includes(sid)) return true;
+    const keep = text.split("\n").filter((l) => { try { return JSON.parse(l).sessionId !== sid; } catch { return true; } });
+    fs.writeFileSync(tmp, keep.join("\n"), "utf8");
+    const ahora = fs.statSync(p);
+    if (ahora.size !== visto.size || ahora.mtimeMs !== visto.mtimeMs || Buffer.byteLength(text) !== visto.size) {
+      fs.rmSync(tmp, { force: true });   // creció mientras trabajaba: se empieza de nuevo con lo nuevo
+      continue;
+    }
+    fs.renameSync(tmp, p);
+    borrados.push(`${p} (lineas de ${sid.slice(0, 8)})`);
+    return true;
+  }
+  return false;
 }
 
 function limpiarDb(sid) {
@@ -75,10 +90,10 @@ export function borrarRastro(sessionId, transcript = null) {
   quitar(path.join(CLAUDE_HOME, "session-env", sid), borrados);
   try { for (const f of fs.readdirSync(path.join(CLAUDE_HOME, "todos"))) if (f.toLowerCase().startsWith(sid)) quitar(path.join(CLAUDE_HOME, "todos", f), borrados); } catch { /* sin todos */ }
   quitar(path.join(ADJUNTOS.dir, sid), borrados);          // adjuntos que el panel le envio
-  limpiarHistorial(sid, borrados);
+  const historialOk = limpiarHistorial(sid, borrados);
   limpiarDb(sid);
   const pendiente = transcripts.some((f) => fs.existsSync(f));
-  return { ok: !pendiente, sid, borrados, reason: pendiente ? "transcripcion_en_uso" : undefined };
+  return { ok: !pendiente && historialOk, sid, borrados, reason: pendiente ? "transcripcion_en_uso" : historialOk ? undefined : "historial_en_uso" };
 }
 
 /** Sesiones incógnito ya cerradas que hay que borrar. esPropia(sid): la maneja el CLI del panel (dormida no es cerrada). */
